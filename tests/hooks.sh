@@ -1486,17 +1486,19 @@ tl() { # instance: a t3_thread_launch's exit code under T3
   python3 -c 'import json,sys; print(json.dumps({"tool_name":"mcp__t3-code__t3_thread_launch","tool_input":{"title":"tl","message":"Research the cache","modelSelection":{"instanceId":sys.argv[1],"model":"m"}}}))' "$1" \
     | T3CODE_THREAD_ID=th python3 "$R/hooks/pre-agent-dedupe.py" 2>"$T/err"; echo $?; }
 res() { impl "{\"providerInstanceId\":\"$1\"}" '' research 'Research the cache'; }
-check "BLOCK: an instance whose newest session left no record, naming the caller's own instance of its driver" "2 1" \
-  "$(res claude_2) $(grep -c "^BLOCKED: T3's instance claude_2 ran its newest session without mergeworthy, so this agent could run without its skills and hooks: set target.providerInstanceId to claudeAgent\.$" "$T/err")"
-check "BLOCK: an Antigravity instance whose newest session left no record, naming that driver's most recently recorded instance" "2 1" \
-  "$(res agy_x) $(grep -c "instance agy_x ran its newest session without mergeworthy.*providerInstanceId to agy_y\.$" "$T/err")"
+adv() { grep -o 'providerInstanceId \(to \)\{0,1\}[A-Za-z0-9_]*' "$T/err" | head -n1 | awk '{print $NF}'; }  # the instance the last refusal names first
+again() { impl "{\"providerInstanceId\":\"$(adv)\"}" '' "${1:-research}" "${2:-Research the cache}"; }  # [role task]: that launch retried there
+check "BLOCK: an instance whose newest session left no record, naming the caller's own instance of its driver, which passes" "2 1 0" \
+  "$(res claude_2) $(grep -c "^BLOCKED: T3's instance claude_2 ran its newest session without mergeworthy, so this agent could run without its skills and hooks: set target.providerInstanceId to claudeAgent\.$" "$T/err") $(again)"
+check "BLOCK: an Antigravity instance whose newest session left no record, naming that driver's most recently recorded instance, which passes" "2 1 0" \
+  "$(res agy_x) $(grep -c "instance agy_x ran its newest session without mergeworthy.*providerInstanceId to agy_y\.$" "$T/err") $(again)"
 check "a t3_thread_launch, a top-level thread the user asks for (perhaps the owner's plain A/B one), is never refused for its instance" "0 0" "$(tl claude_2) $(tl agy_x)"
 check "a launch on an instance that follows (cx, agy_y), on codex by id or driverKind, an id with no session or no target passes" "0 0 0 0 0 0" \
   "$(res cx) $(res agy_y) $(res codex) $(impl '{"driverKind":"codex"}' '' research 'Research the cache') $(res nosuch) $(impl '{}' '' research 'Research the cache')"
-check "BLOCK: a driverKind alone of a judged driver, as T3 picks the instance: claudeAgent named the caller's own, antigravity agy_y" "2 1 2 1" \
-  "$(impl '{"driverKind":"claudeAgent"}' '' research 'Research the cache') $(grep -c "^BLOCKED: driverKind claudeAgent alone lets T3 pick an instance, which may load no mergeworthy.*providerInstanceId to claudeAgent\.$" "$T/err") $(impl '{"driverKind":"antigravity"}' '' research 'Research the cache') $(grep -c "driverKind antigravity alone.*providerInstanceId to agy_y\.$" "$T/err")"
+check "BLOCK: a driverKind alone of a judged driver, as T3 picks the instance: claudeAgent named the caller's own, antigravity agy_y; each passes" "2 1 0 2 1 0" \
+  "$(impl '{"driverKind":"claudeAgent"}' '' research 'Research the cache') $(grep -c "^BLOCKED: driverKind claudeAgent alone lets T3 pick an instance, which may load no mergeworthy.*providerInstanceId to claudeAgent\.$" "$T/err") $(again) $(impl '{"driverKind":"antigravity"}' '' research 'Research the cache') $(grep -c "driverKind antigravity alone.*providerInstanceId to agy_y\.$" "$T/err") $(again)"
 check "BLOCK: an instance whose only session is still starting is unseen, refused with a target that passes" "2 1 0" \
-  "$(res cnew) $(grep -c "instance cnew has no session yet that shows it loads mergeworthy.*providerInstanceId to claudeAgent\.$" "$T/err") $(res claudeAgent)"
+  "$(res cnew) $(grep -c "instance cnew has no session yet that shows it loads mergeworthy.*providerInstanceId to claudeAgent\.$" "$T/err") $(again)"
 check "an instance with no session at all, named by its id alone, passes: nothing here knows its driver (an accepted edge, T3 checks the id)" 0 "$(res claude_new)"
 ledger "claudeAgent claudeAgent s-mw 600 th" "shared claudeAgent s-sh 800" "shared codex s-sh2 210" "moved claudeAgent s-mv 300"
 check "an id that ran Claude and now runs Codex is judged as Codex, by its newest session or by a driverKind it names before any Codex session: all pass" "0 0 0" \
@@ -1505,7 +1507,7 @@ check "BLOCK: a review or an implementer on an id no session shows and no driver
   "$(rev '{"providerInstanceId":"new_claude"}' 'Review it') $(grep -c "no session here shows which driver T3's instance new_claude runs.*name it in target.driverKind" "$T/err") $(rev '{"providerInstanceId":"new_claude","driverKind":"claudeAgent"}' 'Review it') $(rev '{"providerInstanceId":"new_claude","driverKind":"codex"}' 'Review it') $(impl '{"providerInstanceId":"new_agy"}' '' implementation "You implement the cache$AFX") $(impl '{"providerInstanceId":"new_agy","driverKind":"antigravity"}' '' implementation "You implement the cache$AFX") $(grep -c 'no implementer runs on Antigravity' "$T/err") $(res new_claude)"
 ledger "claudeAgent claudeAgent s-mw 600 th" "claudeAgent claudeAgent s-mwp 190" "cx claudeAgent s-cx 300" "claude_2 claudeAgent s-plain 400"
 check "BLOCK: once the caller's own instance ran a newer session without mergeworthy, a refusal names cx, which passes" "2 1 0" \
-  "$(res claude_2) $(grep -c 'providerInstanceId to cx\.$' "$T/err") $(res cx)"
+  "$(res claude_2) $(grep -c 'providerInstanceId to cx\.$' "$T/err") $(again)"
 ledger "claudeAgent claudeAgent s-mw 600 th" "flip claudeAgent s-fy 350"; rec s-fy
 fl() { # [task]: a research delegate_task on flip with clientRequestId flip-cache, registered when it passes
   local j; j=$(python3 -c 'import json,sys; print(json.dumps({"tool_name":"mcp__t3-code__delegate_task","session_id":"fl","tool_input":{"task":sys.argv[1],"title":"flip cache","role":"research","clientRequestId":"flip-cache","target":{"providerInstanceId":"flip"}}}))' "${1:-Research the flip cache}")
@@ -1522,7 +1524,7 @@ ledger "mwx claudeAgent s-m 300"; rec s-m
 r="$(res mwx)"; ledger "mwx claudeAgent s-m 300" "mwx claudeAgent s-m2 5"; r="$r $(res mwx)"; ledger "mwx claudeAgent s-m 300" "mwx claudeAgent s-m2 120"
 check "removing mergeworthy from mwx: a launch passes, as one more does while its plain session is starting; then it is refused" "0 0 2" "$r $(res mwx)"
 ledger "claudeAgent claudeAgent s-mw 600 th" "padd claudeAgent s-pa 900"
-r="$(res padd) $(grep -c 'instance padd ran its newest session without mergeworthy.*providerInstanceId to claudeAgent\.$' "$T/err") $(res claudeAgent)"
+r="$(res padd) $(grep -c 'instance padd ran its newest session without mergeworthy.*providerInstanceId to claudeAgent\.$' "$T/err") $(again)"
 ledger "claudeAgent claudeAgent s-mw 600 th" "padd claudeAgent s-pa 900" "padd claudeAgent s-pa2 120"; rec s-pa2
 check "adding mergeworthy to padd: refused, naming claudeAgent, which passes, until a session on padd leaves its record" "2 1 0 0" "$r $(res padd)"
 echo 'not a database' > "$HOME/.t3/userdata/statev2.sqlite"
@@ -1575,14 +1577,14 @@ check "a Codex account with room (none in limited.json, a reset past) or no limi
 # a refusal names one target every check lets through: of the driver it asks for, the caller's own instance or the most recently recorded one
 ledger "claude_x claudeAgent s-x 300" "claude_p claudeAgent s-p 200" "agy_m antigravity s-am 300" "agy_p antigravity s-ap 200" "cdx codex c-1 300"; rec s-x s-am
 one() { echo "$(grep -c '^BLOCKED.*providerInstanceId' "$T/err") $(grep -c "$1" "$T/err")"; }  # the last message's refusals naming a target, and those naming $1
-# (this implementer brief names no approach, which another check refuses: the rows count the refusals naming a target)
-check "BLOCK: an implementer on agy_p or on driverKind antigravity alone is told one target, claude_x, which no target check then refuses" "2 1 1 2 1 1 0 0" \
-  "$(impl '{"providerInstanceId":"agy_p"}') $(one 'no implementer runs on Antigravity (mergeworthy:delegate §Model class): set target.providerInstanceId to claude_x\.$') $(impl '{"driverKind":"antigravity"}') $(one 'providerInstanceId to claude_x\.$') $(impl '{"providerInstanceId":"claude_x"}' >/dev/null; one 'claude_x')"
+IB="You implement the cache$AFX"; revagain() { rev "{\"providerInstanceId\":\"$(adv)\"}" 'Review it'; }  # a review retried where the last refusal says
+check "BLOCK: an implementer on agy_p or on driverKind antigravity alone is told one target, claude_x, which then passes" "2 1 1 0 2 1 1 0" \
+  "$(impl '{"providerInstanceId":"agy_p"}' '' implementation "$IB") $(one 'no implementer runs on Antigravity (mergeworthy:delegate §Model class): set target.providerInstanceId to claude_x\.$') $(again implementation "$IB") $(impl '{"driverKind":"antigravity"}' '' implementation "$IB") $(one 'providerInstanceId to claude_x\.$') $(again implementation "$IB")"
 lim $((now + 3600)) $((now + 3600))
-check "BLOCK: a review on claude_p while every Codex account is used up is told one target, claude_x, which then passes without a Fallback line; one on codex is told claude_x; one on cdx, a Codex instance whose accounts may be others, passes" "2 1 1 0 2 1 1 0" \
-  "$(rev '{"providerInstanceId":"claude_p"}' 'Review it') $(one "instance claude_p ran its newest session without mergeworthy.*providerInstanceId to claude_x\.$") $(rev '{"providerInstanceId":"claude_x"}' 'Review it') $(rev '{"providerInstanceId":"codex"}' 'Review it') $(one 'target.providerInstanceId claude_x)') $(rev '{"providerInstanceId":"cdx"}' 'Review it')"
+check "BLOCK: a review on claude_p while every Codex account is used up is told one target, claude_x, which then passes without a Fallback line; one on codex is told claude_x, which passes; one on cdx, a Codex instance whose accounts may be others, passes" "2 1 1 0 2 1 1 0 0" \
+  "$(rev '{"providerInstanceId":"claude_p"}' 'Review it') $(one "instance claude_p ran its newest session without mergeworthy.*providerInstanceId to claude_x\.$") $(revagain) $(rev '{"providerInstanceId":"codex"}' 'Review it') $(one 'target.providerInstanceId claude_x)') $(revagain) $(rev '{"providerInstanceId":"cdx"}' 'Review it')"
 rm "$CX/profiles/limited.json"
-check "BLOCK: a review on claude_p with codex free is told cdx, the Codex instance with the newest session" "2 1 1" "$(rev '{"providerInstanceId":"claude_p"}' 'Review it') $(one 'set target.providerInstanceId to cdx\. Only when that call failed, launch on Claude (claude_x)')"
+check "BLOCK: a review on claude_p with codex free is told cdx, the Codex instance with the newest session, which passes" "2 1 1 0" "$(rev '{"providerInstanceId":"claude_p"}' 'Review it') $(one 'set target.providerInstanceId to cdx\. Only when that call failed, launch on Claude (claude_x)') $(revagain)"
 rm "$HOME/.t3/userdata/statev2.sqlite"; (cd "$HOME/.mergeworthy/sessions" && rm s-c s-a s-mw s-cx s-y s-m s-pa2 s-h s-lmw s-x s-am s-fy)
 unset CODEX_HOME
 agent_rnd() { # description prompt
