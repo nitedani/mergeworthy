@@ -110,6 +110,14 @@ def caller():
     return r and r[:2]
 
 
+def unlisted():
+    """Under T3, the line a session says at start when T3's session list holds no session of its own thread (T3's state moved or its
+    schema changed), so the instance check judges nothing; else None."""
+    if under_t3() and not caller():
+        return (f"mergeworthy: T3's session list ({userdata('statev2.sqlite')}) holds no session of this thread, so the check that keeps "
+                "delegated agents on instances that load mergeworthy lets every launch through; tell the user.")
+
+
 def instead(kind):
     """The one instance a refused launch on driver `kind` is sent to: the caller's own when it runs that driver; else, for a judged
     driver, the one whose newest counted session left a record most recently, or None; else that driver's newest, or its id."""
