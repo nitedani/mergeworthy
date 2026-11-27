@@ -2,7 +2,8 @@
 """T3 Code: whether the session runs under it, and its delegated tasks as the session's transcript reports them: its tool calls
 and results (delegate_task, task_status, t3_thread_send) and T3's notices. A thread is all its tasks: the first, each message sent
 to it, each turn T3 continues on its own (provider-continuation)."""
-import contextlib, functools, hashlib, json, os, pathlib, re, shlex, sqlite3
+import contextlib, functools, hashlib, json, os, pathlib, re, shlex, sqlite3, time
+import session_catalog
 
 # T3's notice is `Delegated task <id>[ (<title>)][ in child thread <thread id>] [<status>]:` with its result, or
 # `Delegated task <id> reached a terminal state` for a task it no longer knows (its formatter, delegatedCompletionWakeDetail)
@@ -78,6 +79,69 @@ def here(environment):
 def state_uri():
     """T3 Code's state database as a read-only SQLite URI."""
     return pathlib.Path(userdata('statev2.sqlite')).absolute().as_uri() + '?mode=ro'
+
+
+def _db(ask, default):
+    """ask(read-only connection to T3 Code's state), or default on an error. The connection is closed after: an unclosed one stays
+    open until the cycle collector runs, so a watcher that asks for days runs out of file handles."""
+    try: c = sqlite3.connect(state_uri(), uri=True, timeout=2)
+    except sqlite3.Error: return default
+    try:
+        return ask(c)
+    except sqlite3.Error:
+        return default
+    finally:
+        c.close()
+
+
+# T3's session list: one row per session with its instance, driver, native session id and start time; every column it names is here
+SESSIONS = ("select provider_instance_id, driver, json_extract(payload_json, '$.nativeThreadRef.nativeId') native, "
+            "json_extract(payload_json, '$.createdAt') at from orchestration_v2_projection_provider_threads")
+GRACE = 60  # seconds a starting session may take to leave its record
+
+
+def _iso(t):
+    return time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime(t))
+
+
+@functools.cache
+def sessions():
+    """The session list's sessions younger than a record is kept, newest first, as (instance, driver, native session id, whether
+    that id has a record); [] when T3's state can't be read."""
+    rows = _db(lambda c: c.execute(f'{SESSIONS} where at >= ? and native is not null order by at desc', (_iso(time.time() - session_catalog.KEEP),)).fetchall(), [])
+    try: records = set(os.listdir(session_catalog.folder()))
+    except OSError: records = set()
+    young = _iso(time.time() - GRACE)
+    return [(i, d, n, n in records) for i, d, n, at in rows if n in records or at < young]
+
+
+def witness(instance):
+    """follows, plain or unseen: whether instance `instance`'s newest counted session (any but an unrecorded one in its grace)
+    left the record a mergeworthy session writes at start, or none is counted."""
+    return next((('follows' if r else 'plain') for i, _, _, r in sessions() if i == instance), 'unseen')
+
+
+def judged(driver):
+    """Whether a counted session of driver `driver` left a record, so its instances are judged by witness."""
+    return any(r for _, d, _, r in sessions() if d == driver)
+
+
+@functools.cache
+def caller():
+    """(instance, driver) of the hook's own T3 thread (T3CODE_THREAD_ID), from its newest session there, or None."""
+    r = _db(lambda c: c.execute(f'{SESSIONS} where thread_id = ? order by at desc limit 1', (os.environ.get('T3CODE_THREAD_ID'),)).fetchone(), None)
+    return r and r[:2]
+
+
+def instead(driver):
+    """The one instance a refused launch on driver `driver` is sent to: the caller's own when it runs that driver; else, for a judged
+    driver, the one whose newest counted session left a record most recently, or None; else that driver's newest, or its id."""
+    if (own := caller()) and own[1] == driver: return own[0]
+    newest = {}
+    for i, d, _, r in sessions():
+        if d == driver: newest.setdefault(i, r)
+    if judged(driver): return next((i for i, r in newest.items() if r), None)
+    return next(iter(newest), driver)
 
 
 @functools.cache

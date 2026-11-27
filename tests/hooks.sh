@@ -1443,6 +1443,36 @@ echo '{"providerInstances":{"antigravity":{"driver":"codex"},"antigravity_2":{"d
 check "BLOCK: an implementer on a target naming the antigravity driver alone, while the instance id antigravity runs Codex, as the Antigravity instance does" "2 2" \
   "$(impl '{"driverKind":"antigravity"}') $(impl '{"providerInstanceId":"antigravity_2"}')"
 rm "$HOME/.t3/userdata/settings.json"
+# whether an instance follows mergeworthy is witnessed by its sessions: its newest one in T3's session list left the record each
+# mergeworthy session writes at start. ledger rows: `instance driver native-id age-in-seconds [thread]`; rec: the ids with a record
+ledger() {
+  python3 - "$HOME/.t3/userdata/statev2.sqlite" "$@" <<'EOF2'
+import json, sqlite3, sys, time
+c = sqlite3.connect(sys.argv[1]); c.execute('drop table if exists orchestration_v2_projection_provider_threads')
+c.execute('create table orchestration_v2_projection_provider_threads (provider_thread_id text, thread_id text, driver text, provider_instance_id text, payload_json text)')
+for n, row in enumerate(sys.argv[2:]):
+    i, d, native, age, *thread = row.split()
+    at = time.strftime('%Y-%m-%dT%H:%M:%S.000Z', time.gmtime(time.time() - float(age)))
+    c.execute('insert into orchestration_v2_projection_provider_threads values (?, ?, ?, ?, ?)', (f'p{n}', thread[0] if thread else f't{n}', d, i, json.dumps({'nativeThreadRef': {'nativeId': native}, 'createdAt': at})))
+c.commit()
+EOF2
+}
+rec() { mkdir -p "$HOME/.mergeworthy/sessions"; for s; do echo 'v graph startup -' > "$HOME/.mergeworthy/sessions/$s"; done; }
+wit() { PYTHONPATH="$R/hooks" python3 -c 'import sys, t3_tasks as t; print(*[getattr(t, f)(a) for f, a in (x.split(":") for x in sys.argv[1:])])' "$@"; }  # function:argument ...
+mkdir -p "$HOME/.t3/userdata"
+ledger "claudeAgent claudeAgent s-mw 600 th" "cx claudeAgent s-cx 300" "cx claudeAgent s-cx-young 5" "claude_2 claudeAgent s-plain 400" "cnew claudeAgent s-new 5" \
+  "cold claudeAgent s-old $((31 * 86400))" "agy antigravity s-agy 100" "codex codex c1 900" "codex_b codex c2 120"
+rec s-mw s-cx s-agy s-old
+check "the witness: a recorded newest session follows, an unrecorded one is plain; one starting (unrecorded, under a minute) or older than a record is kept isn't counted, nor is an id with no session" \
+  "follows follows plain unseen unseen unseen" "$(wit witness:claudeAgent witness:cx witness:claude_2 witness:cnew witness:cold witness:nosuch)"
+check "a driver is judged when a counted session of it left a record: claudeAgent and antigravity are, codex isn't" "True True False" "$(wit judged:claudeAgent judged:antigravity judged:codex)"
+check "a refusal's one instance: the caller's own for its driver, else that driver's most recently recorded one; for an unjudged driver its newest" "claudeAgent cx agy codex_b" \
+  "$(T3CODE_THREAD_ID=th wit instead:claudeAgent) $(wit instead:claudeAgent instead:antigravity instead:codex)"
+ledger "agy antigravity s-agy 900" "agy antigravity s-agy-new 300" "agy_2 antigravity s-agy2 200"
+check "a judged driver none of whose instances follows now (agy's newest session left no record) has no instance to send a refusal to" "True plain plain None" "$(wit judged:antigravity witness:agy witness:agy_2 instead:antigravity)"
+echo 'not a database' > "$HOME/.t3/userdata/statev2.sqlite"
+check "an unreadable session list judges nothing, and names the driver's own id" "unseen False claudeAgent" "$(wit witness:claudeAgent judged:claudeAgent instead:claudeAgent)"
+rm "$HOME/.t3/userdata/statev2.sqlite"; (cd "$HOME/.mergeworthy/sessions" && rm s-mw s-cx s-agy s-old)
 # whether an instance loads mergeworthy comes from its own config, whatever its id or name: a Claude config dir's settings.json and
 # the --settings layers in launchArgs, an Antigravity profile's plugins folder
 mkdir -p "$T/mwc" "$T/mwe" "$T/mwp/.claude-plugin" "$T/otherp/.claude-plugin" "$HOME/.t3/userdata/providers/antigravity/$(printf agy_y | sha256sum | cut -d' ' -f1)/config/plugins/mergeworthy"
