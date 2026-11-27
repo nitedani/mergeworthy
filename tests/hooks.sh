@@ -1529,14 +1529,13 @@ check "the steward reads T3's state under a T3CODE_HOME with a space, # or ?, an
 # a target in another linked T3 environment runs on that machine's instances, whose sessions aren't here: not judged here
 echo env-here > "$HOME/.t3/userdata/environment-id"
 ledger "claudeAgent claudeAgent s-lc 300" "mw claudeAgent s-lmw 200" "shared claudeAgent s-lsh 200"; rec s-lmw
-echo '{"providerInstances":{"shared":{"driver":"claudeAgent"}}}' > "$HOME/.t3/userdata/settings.json"
 check "a delegate_task on claudeAgent in another environment passes; BLOCK: the same in this environment, by its id or none, naming mw" "0 2 2 1" \
   "$(impl '{"environmentId":"env-other","providerInstanceId":"claudeAgent"}' '' research 'Research the cache') $(impl '{"environmentId":"env-here","providerInstanceId":"claudeAgent"}' '' research 'Research the cache') $(impl '{"providerInstanceId":"claudeAgent"}' '' research 'Research the cache') $(grep -c 'providerInstanceId to mw\.$' "$T/err")"
 check "BLOCK: an implementer on Antigravity in another environment is told that environment's claudeAgent, not this one's mw" "2 1" \
   "$(impl '{"environmentId":"env-other","driverKind":"antigravity"}') $(grep -c 'no implementer runs on Antigravity (mergeworthy:delegate §Model class): set target.providerInstanceId to claudeAgent\.$' "$T/err")"
 check "a review in another environment on an id this machine runs on Claude, named with driverKind codex, runs on Codex there and passes" 0 \
   "$(rev '{"environmentId":"env-other","providerInstanceId":"shared","driverKind":"codex"}' 'Review it')"
-rm "$HOME/.t3/userdata/environment-id" "$HOME/.t3/userdata/settings.json" "$HOME/.t3/userdata/statev2.sqlite"
+rm "$HOME/.t3/userdata/environment-id" "$HOME/.t3/userdata/statev2.sqlite"
 check "an exploring research agent on claudeAgent passes" 0 "$(rev '{"providerInstanceId":"claudeAgent"}' 'Explore it' research)"
 python3 -c 'import json; print(json.dumps({"tool_name":"mcp__t3-code__delegate_task","tool_input":{"task":"Review it","role":"review","target":{"providerInstanceId":"claudeAgent"},"clientRequestId":"r-1"}}))' \
   | T3CODE_THREAD_ID=th python3 "$R/hooks/pre-agent-dedupe.py" 2>"$T/err"
