@@ -111,11 +111,13 @@ def caller():
 
 
 def unlisted():
-    """Under T3, the line a session says at start when T3's session list holds no session of its own thread (T3's state moved or its
-    schema changed), so the instance check judges nothing; else None."""
-    if under_t3() and not caller():
-        return (f"mergeworthy: T3's session list ({userdata('statev2.sqlite')}) holds no session of this thread, so the check that keeps "
-                "delegated agents on instances that load mergeworthy lets every launch through; tell the user.")
+    """Under T3, the line a session says at start when T3's session list can't be read (its state moved or its schema changed), so the
+    instance check judges nothing, or holds no session of its own thread, so no refusal names its own instance; else None."""
+    if not under_t3() or caller(): return None
+    where = f"mergeworthy: T3's session list ({userdata('statev2.sqlite')})"
+    if _db(lambda c: c.execute(f'{SESSIONS} limit 1').fetchall(), None) is None:
+        return f"{where} can't be read, so the check that keeps delegated agents on instances that load mergeworthy lets every launch through; tell the user."
+    return f"{where} holds no session of this thread, so a refused delegation is never sent to this session's own instance."
 
 
 def instead(kind):

@@ -106,11 +106,12 @@ check "session-start writes the options it is given" 'MERGEWORTHY_BADGE=off' "$(
 rm -f "$HOME/.mergeworthy/settings.env"
 check "session-start still carries the always-on rules" yes "$(CLAUDE_PLUGIN_ROOT="$R" bash "$R/hooks/session-start" 2>/dev/null </dev/null | grep -q '^## Always-on rules (mergeworthy)' && echo yes || echo no)"
 # under T3 a session finds its own thread in T3's session list, which the instance check reads, or says so at start
-ssrow() { CLAUDE_PLUGIN_ROOT="$R" bash "$R/hooks/session-start" 2>/dev/null </dev/null | grep -c "^mergeworthy: T3's session list (.*statev2.sqlite) holds no session of this thread"; }
-r="$(T3CODE_THREAD_ID=th-ss ssrow) $(ssrow)"; mkdir -p "$HOME/.t3/userdata"
+ssrow() { CLAUDE_PLUGIN_ROOT="$R" bash "$R/hooks/session-start" 2>/dev/null </dev/null | sed -n "s/^mergeworthy: T3's session list (.*statev2.sqlite) \([^,]*\),.*/\1/p"; }
+r="$(T3CODE_THREAD_ID=th-ss ssrow)|$(ssrow)"; mkdir -p "$HOME/.t3/userdata"
 python3 -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute("create table orchestration_v2_projection_provider_threads (thread_id text, driver text, provider_instance_id text, payload_json text)")
 c.execute("insert into orchestration_v2_projection_provider_threads values (?, ?, ?, ?)", ("th-ss", "claudeAgent", "claudeAgent", "{}")); c.commit()' "$HOME/.t3/userdata/statev2.sqlite"
-check "under T3 a session whose thread T3's session list doesn't hold says so at start; outside T3, or with its thread there, it says nothing" "1 0 0" "$r $(T3CODE_THREAD_ID=th-ss ssrow)"
+check "under T3 a session says at start that T3's session list can't be read, or holds no session of its thread; outside T3, or with its thread there, it says nothing" \
+  "can't be read||holds no session of this thread|" "$r|$(T3CODE_THREAD_ID=th-other ssrow)|$(T3CODE_THREAD_ID=th-ss ssrow)"
 rm "$HOME/.t3/userdata/statev2.sqlite"
 # an installed version older than the session's plugin (no hooks/bin-links): its bin/ commands still go on PATH
 OLDV="$T/old-install"; mkdir -p "$OLDV/bin"; touch "$OLDV/always-on.md"; : > "$OLDV/bin/old-only-tool"
@@ -5670,7 +5671,7 @@ check "agy: SessionStart links the bin/ commands an agy session runs (pr-steps, 
   "$HOME/.mergeworthy/current/bin/pr-steps $HOME/.mergeworthy/current/bin/gate-pass $HOME/.mergeworthy/current/bin/gh-watch-start" \
   "$(readlink "$HOME/.local/bin/pr-steps") $(readlink "$HOME/.local/bin/gate-pass") $(readlink "$HOME/.local/bin/gh-watch-start")"
 check "agy: under T3 a SessionStart whose thread T3's session list doesn't hold says so; outside T3 it says nothing" "1 0" \
-  "$(T3CODE_THREAD_ID=th-agy agy_ev SessionStart | inj | grep -c "T3's session list .* holds no session of this thread") $(agy_ev SessionStart | inj | grep -c "T3's session list")"
+  "$(T3CODE_THREAD_ID=th-agy agy_ev SessionStart | inj | grep -c "T3's session list .* \(can't be read\|holds no session of this thread\)") $(agy_ev SessionStart | inj | grep -c "T3's session list")"
 # two sessions starting at once both record their catalog while both clear the same expired records
 SD="$HOME/.mergeworthy/sessions"; mkdir -p "$SD"; for i in $(seq 1500); do : > "$SD/old-$i"; done; touch -d 2000-01-01 "$SD"/old-*; rm -f "$SD/ag-a" "$SD/ag-b"
 for c in ag-a ag-b; do echo "{\"conversationId\":\"$c\",\"hookEventName\":\"SessionStart\"}" | python3 "$R/hooks/agy.py" SessionStart > "$T/$c.out" & done; wait
