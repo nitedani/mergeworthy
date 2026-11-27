@@ -198,7 +198,7 @@ elif delegated and 'antigravity' in drivers and (k.builds or not req.providers):
     why += [] if req.providers else ["with no target this launch would run on this session's Antigravity"]
     sys.stderr.write(f"BLOCKED: {'; '.join(why)}: set target.providerInstanceId to {targets('codex' if req.role == 'review' and not k.builds else 'claudeAgent')}.\n")
     refused()
-elif req.role == 'review' and req.t3 and (reset := codex_reset()) and 'codex' in drivers:
+elif req.role == 'review' and req.t3 and (reset := codex_reset()) and 'codex' in req.providers:
     at = time.localtime(reset)
     sys.stderr.write(f"BLOCKED: claude-swap reads every saved Codex account as used up until {time.strftime('%H:%M' if at[:3] == time.localtime()[:3] else '%a %H:%M', at)}, so this launch would fail. "
                      f"Launch the review on Claude (target.providerInstanceId {targets('claudeAgent')}); it needs no Fallback line while that holds.\n")
