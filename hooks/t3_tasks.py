@@ -136,10 +136,10 @@ def driver(instance, kind=None):
     return r and r[1] or kind or instance
 
 
-def runs_plain(instance, kind=None):
-    """Whether a launch naming instance `instance`, or driver `kind` alone, may run without mergeworthy: its driver is judged and the
-    instance doesn't follow, or only the driver is named and T3 picks the instance."""
-    return bool(instance or kind) and judged(driver(instance, kind)) and (not instance or witness(instance) != 'follows')
+def runs_plain(instance, kind):
+    """Whether a launch on driver `kind` naming instance `instance`, or none, may run without mergeworthy: the driver is judged and
+    the instance doesn't follow, or no instance is named and T3 picks one."""
+    return bool(kind) and judged(kind) and (not instance or witness(instance) != 'follows')
 
 
 def result(content):

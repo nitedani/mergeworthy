@@ -67,11 +67,12 @@ class Request:
         self.providers = {target.get('providerInstanceId'), target.get('driverKind')} - {None, ''}
         self.instance = str(target.get('providerInstanceId') or '')  # the T3 provider instance delegate_task's target names
         self.environment = target.get('environmentId')  # the linked T3 environment it runs in, if not this one
-        # the drivers it runs on, as T3 Code picks them: the named instance's (another environment's by what the launch names), else
-        # any instance of the driver it names
+        self.here = here(self.environment)  # it runs on this machine, whose T3 session list the instance check reads
+        # the driver it runs on, as T3 Code picks it: the named instance's (another environment's by what the launch names), else
+        # any instance of the driver it names, else None
         self.kind = k = target.get('driverKind')
-        i = target.get('providerInstanceId')
-        self.drivers = {driver(i, k) if here(self.environment) else k or i} if i else {k} if k else set()
+        self.driver = (driver(self.instance, k) if self.here else k or self.instance) if self.instance else k or None
+        self.drivers = {self.driver} - {None}
         # the Agent tool's `effort`, delegate_task's target.options or t3_thread_launch's modelSelection.options, as a list of
         # {id, value} or an object, `effort`, `reasoningEffort` or Antigravity's `thought_level`
         opts = (ti.get('target') or ti.get('modelSelection') or {}).get('options') or {}
