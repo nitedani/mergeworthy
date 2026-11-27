@@ -1500,6 +1500,8 @@ check "an instance with no session at all, named by its id alone, passes: nothin
 ledger "claudeAgent claudeAgent s-mw 600 th" "shared claudeAgent s-sh 800" "shared codex s-sh2 210" "moved claudeAgent s-mv 300"
 check "an id that ran Claude and now runs Codex is judged as Codex, by its newest session or by a driverKind it names before any Codex session: all pass" "0 0 0" \
   "$(res shared) $(impl '{"providerInstanceId":"shared","driverKind":"codex"}' '' research 'Research the cache') $(impl '{"providerInstanceId":"moved","driverKind":"codex"}' '' research 'Research the cache')"
+check "BLOCK: a review or an implementer on an id no session shows and no driverKind names is asked for one; named, the provider rules decide; research passes" "2 1 2 0 2 2 1 0" \
+  "$(rev '{"providerInstanceId":"new_claude"}' 'Review it') $(grep -c "no session here shows which driver T3's instance new_claude runs.*name it in target.driverKind" "$T/err") $(rev '{"providerInstanceId":"new_claude","driverKind":"claudeAgent"}' 'Review it') $(rev '{"providerInstanceId":"new_claude","driverKind":"codex"}' 'Review it') $(impl '{"providerInstanceId":"new_agy"}' '' implementation "You implement the cache$AFX") $(impl '{"providerInstanceId":"new_agy","driverKind":"antigravity"}' '' implementation "You implement the cache$AFX") $(grep -c 'no implementer runs on Antigravity' "$T/err") $(res new_claude)"
 ledger "claudeAgent claudeAgent s-mw 600 th" "claudeAgent claudeAgent s-mwp 190" "cx claudeAgent s-cx 300" "claude_2 claudeAgent s-plain 400"
 check "BLOCK: once the caller's own instance ran a newer session without mergeworthy, a refusal names cx, which passes" "2 1 0" \
   "$(res claude_2) $(grep -c 'providerInstanceId to cx\.$' "$T/err") $(res cx)"

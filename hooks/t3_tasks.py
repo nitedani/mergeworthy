@@ -126,12 +126,10 @@ def instead(kind):
     return next((i for i in candidates if not runs_plain(i, kind)), None if judged(kind) else kind)
 
 
-def driver(instance, kind=None):
-    """The driver a launch on T3 Code's provider instance `instance` runs on: the driver `kind` it names (T3 refuses a launch whose
-    instance runs another), else that of the instance's newest session in T3's session list, else the id itself, as a built-in
-    instance's id is its driver's."""
-    r = None if kind else _db(lambda c: c.execute(f'{SESSIONS} where provider_instance_id = ? order by at desc limit 1', (instance,)).fetchone(), None)
-    return kind or r and r[1] or instance
+def driver(instance):
+    """The driver of T3 Code's provider instance `instance` by its newest session in T3's session list, or None."""
+    r = _db(lambda c: c.execute(f'{SESSIONS} where provider_instance_id = ? order by at desc limit 1', (instance,)).fetchone(), None)
+    return r and r[1]
 
 
 def runs_plain(instance, kind):

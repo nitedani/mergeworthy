@@ -188,7 +188,12 @@ def codex_reset():
 # names the driver's own id
 targets = lambda kind: (t3_tasks.instead(kind) if req.here else kind) or f"an instance of {kind} that loads mergeworthy, which no session here has shown yet: open one thread on such an instance first"
 drivers = req.drivers or {'antigravity' if os.environ.get('MERGEWORTHY_HOST') == 'antigravity' else 'claudeAgent'}
-if req.t3 and str(req.tool).endswith('delegate_task') and 'antigravity' in drivers and (k.builds or not req.providers):
+delegated = req.t3 and str(req.tool).endswith('delegate_task')
+if delegated and (k.builds or req.role == 'review') and req.instance and not req.driver and req.instance not in ('antigravity', 'claudeAgent', 'codex'):
+    sys.stderr.write(f"BLOCKED: no session here shows which driver T3's instance {req.instance} runs, which decides where an implementer or a review may run: "
+                     "name it in target.driverKind, as T3 lists the instance.\n")
+    refused()
+elif delegated and 'antigravity' in drivers and (k.builds or not req.providers):
     why = ["no implementer runs on Antigravity (mergeworthy:delegate §Model class)"] if k.builds else []
     why += [] if req.providers else ["with no target this launch would run on this session's Antigravity"]
     sys.stderr.write(f"BLOCKED: {'; '.join(why)}: set target.providerInstanceId to {targets('codex' if req.role == 'review' and not k.builds else 'claudeAgent')}.\n")
@@ -204,7 +209,7 @@ elif req.role == 'review' and req.t3 and not reset and 'claudeAgent' in drivers 
                      f"Only when that call failed, launch on Claude ({targets('claudeAgent')}) with `Fallback: <what failed>` in the task or the brief file it names.\n")
     refused()
 # an agent runs only on a T3 instance whose newest session loaded mergeworthy; a t3_thread_launch (the user's) and a linked environment pass
-elif req.t3 and str(req.tool).endswith('delegate_task') and req.here and t3_tasks.runs_plain(req.instance, req.driver):
+elif delegated and req.here and t3_tasks.runs_plain(req.instance, req.driver):
     what = (f"driverKind {req.kind} alone lets T3 pick an instance, which may load no mergeworthy" if not req.instance else
             f"T3's instance {req.instance} ran its newest session without mergeworthy" if t3_tasks.witness(req.instance, req.driver) == 'plain' else
             f"T3's instance {req.instance} has no session yet that shows it loads mergeworthy")
