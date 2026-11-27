@@ -114,7 +114,7 @@ fi
 # T3's session list: the instance `antigravity` runs Codex
 rm -r "$HOME/.t3/userdata/providers"; python3 -c 'import json, sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute("create table orchestration_v2_projection_provider_threads (thread_id text, driver text, provider_instance_id text, payload_json text)")
 c.execute("insert into orchestration_v2_projection_provider_threads values (?, ?, ?, ?)", ("t", "codex", "antigravity", json.dumps({"nativeThreadRef": {"nativeId": "n"}, "createdAt": "2026-11-01T00:00:00Z"}))); c.commit()' "$HOME/.t3/userdata/statev2.sqlite"
-bash "$R/bin/mergeworthy-update" > "$T/out" 2>&1; check "an instance \`antigravity\` whose sessions run another driver gets no link" no "$([ -e "$HOME/.t3/userdata/providers" ] && echo yes || echo no)"
+bash "$R/bin/mergeworthy-update" > "$T/out" 2>&1; check "an instance \`antigravity\` whose sessions run another driver still gets the link: only T3's Antigravity driver reads that profile" "$HOME/.mergeworthy/current/agy" "$(readlink "$(prof antigravity)/mergeworthy")"
 rm -r "$HOME/.t3" "$NEW/hooks" "$NEW/agy" "$T/bin/agy"
 
 # a watcher whose every thread closed retires right after its restart: it writes its folder's `retired` and stops its unit

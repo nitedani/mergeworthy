@@ -5,9 +5,8 @@
 # nothing. Run by session-start, mergeworthy-update, the installer and learn-units; without T3 Code, agy or the installed plugin it
 # changes nothing. A copied plugin (a folder) where the link goes is the person's own: kept, a warning on stderr, exit 0. Anything
 # else there that isn't a link (a file) is kept too, and fails the link, as any other failure to link does: exit 1.
-# T3's state folder as t3_tasks.userdata() resolves T3CODE_HOME, when T3's settings run the instance on Antigravity (or name none)
-t3=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import t3_tasks
-print(t3_tasks.userdata() if t3_tasks.driver("antigravity") == "antigravity" else "")' "$(dirname "$(readlink -f "$0")")")
+# T3's state folder as t3_tasks.userdata() resolves T3CODE_HOME; only T3's Antigravity driver reads the profiles under it
+t3=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import t3_tasks; print(t3_tasks.userdata())' "$(dirname "$(readlink -f "$0")")")
 [ -n "$t3" ] && [ -d "$t3" ] && command -v agy >/dev/null && [ -f ~/.mergeworthy/current/agy/hooks.json ] || exit 0
 dir=$t3/providers/antigravity/$(printf antigravity | sha256sum | cut -d' ' -f1)/config/plugins
 [ "$(readlink "$dir/mergeworthy")" = "$HOME/.mergeworthy/current/agy" ] && exit 0
