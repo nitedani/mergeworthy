@@ -1500,6 +1500,9 @@ check "an instance with no session at all, named by its id alone, passes: nothin
 ledger "claudeAgent claudeAgent s-mw 600 th" "shared claudeAgent s-sh 800" "shared codex s-sh2 210" "moved claudeAgent s-mv 300"
 check "an id that ran Claude and now runs Codex is judged as Codex, by its newest session or by a driverKind it names before any Codex session: all pass" "0 0 0" \
   "$(res shared) $(impl '{"providerInstanceId":"shared","driverKind":"codex"}' '' research 'Research the cache') $(impl '{"providerInstanceId":"moved","driverKind":"codex"}' '' research 'Research the cache')"
+ledger "claudeAgent claudeAgent s-mw 600 th" "claudeAgent claudeAgent s-mwp 190" "cx claudeAgent s-cx 300" "claude_2 claudeAgent s-plain 400"
+check "BLOCK: once the caller's own instance ran a newer session without mergeworthy, a refusal names cx, which passes" "2 1 0" \
+  "$(res claude_2) $(grep -c 'providerInstanceId to cx\.$' "$T/err") $(res cx)"
 ledger "agy_y antigravity s-y 900" "agy_y antigravity s-y2 300" "agy_x antigravity s-x 250"
 check "BLOCK: when no instance of a judged driver follows now, the refusal says so" "2 1" \
   "$(res agy_x) $(grep -c 'set target.providerInstanceId to an instance of antigravity that loads mergeworthy, which no session here has shown yet: open one thread on such an instance first\.$' "$T/err")"

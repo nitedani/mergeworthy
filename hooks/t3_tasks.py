@@ -119,14 +119,11 @@ def unlisted():
 
 
 def instead(kind):
-    """The one instance a refused launch on driver `kind` is sent to: the caller's own when it runs that driver; else, for a judged
-    driver, the one whose newest counted session left a record most recently, or None; else that driver's newest, or its id."""
-    if (own := caller()) and own[1] == kind: return own[0]
-    newest = {}
-    for i, d, _, r in sessions():
-        if d == kind: newest.setdefault(i, r)
-    if judged(kind): return next((i for i, r in newest.items() if r), None)
-    return next(iter(newest), kind)
+    """The one instance a refused launch on driver `kind` is sent to, among those the instance check lets through: the caller's own
+    when it runs that driver, else the one with that driver's newest session; else None for a judged driver, else its id."""
+    own = caller()
+    candidates = ([own[0]] if own and own[1] == kind else []) + list(dict.fromkeys(i for i, d, _, _ in sessions() if d == kind))
+    return next((i for i in candidates if not runs_plain(i, kind)), None if judged(kind) else kind)
 
 
 def driver(instance, kind=None):
