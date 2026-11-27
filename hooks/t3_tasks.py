@@ -92,10 +92,10 @@ def sessions():
     return [(i, d, n, n in records) for i, d, n, at in rows if n in records or at < young]
 
 
-def witness(instance):
-    """follows, plain or unseen: whether instance `instance`'s newest counted session (any but an unrecorded one in its grace)
-    left the record a mergeworthy session writes at start, or none is counted."""
-    return next((('follows' if r else 'plain') for i, _, _, r in sessions() if i == instance), 'unseen')
+def witness(instance, kind):
+    """follows, plain or unseen: whether instance `instance`'s newest counted session on driver `kind` (any but an unrecorded one in
+    its grace) left the record a mergeworthy session writes at start, or none is counted."""
+    return next((('follows' if r else 'plain') for i, d, _, r in sessions() if (i, d) == (instance, kind)), 'unseen')
 
 
 def judged(kind):
@@ -130,16 +130,17 @@ def instead(kind):
 
 
 def driver(instance, kind=None):
-    """The driver of T3 Code's provider instance `instance` (claudeAgent, codex, antigravity) by a session of it in T3's session list;
-    else the driver `kind` the launch names, else the id itself, as a built-in instance's id is its driver's."""
-    r = _db(lambda c: c.execute(f'{SESSIONS} where provider_instance_id = ? limit 1', (instance,)).fetchone(), None) if instance else None
-    return r and r[1] or kind or instance
+    """The driver a launch on T3 Code's provider instance `instance` runs on: the driver `kind` it names (T3 refuses a launch whose
+    instance runs another), else that of the instance's newest session in T3's session list, else the id itself, as a built-in
+    instance's id is its driver's."""
+    r = None if kind else _db(lambda c: c.execute(f'{SESSIONS} where provider_instance_id = ? order by at desc limit 1', (instance,)).fetchone(), None)
+    return kind or r and r[1] or instance
 
 
 def runs_plain(instance, kind):
     """Whether a launch on driver `kind` naming instance `instance`, or none, may run without mergeworthy: the driver is judged and
     the instance doesn't follow, or no instance is named and T3 picks one."""
-    return bool(kind) and judged(kind) and (not instance or witness(instance) != 'follows')
+    return bool(kind) and judged(kind) and (not instance or witness(instance, kind) != 'follows')
 
 
 def result(content):

@@ -206,7 +206,7 @@ elif req.role == 'review' and req.t3 and not reset and 'claudeAgent' in drivers 
 # an agent runs only on a T3 instance whose newest session loaded mergeworthy; a t3_thread_launch (the user's) and a linked environment pass
 elif req.t3 and str(req.tool).endswith('delegate_task') and req.here and t3_tasks.runs_plain(req.instance, req.driver):
     what = (f"driverKind {req.kind} alone lets T3 pick an instance, which may load no mergeworthy" if not req.instance else
-            f"T3's instance {req.instance} ran its newest session without mergeworthy" if t3_tasks.witness(req.instance) == 'plain' else
+            f"T3's instance {req.instance} ran its newest session without mergeworthy" if t3_tasks.witness(req.instance, req.driver) == 'plain' else
             f"T3's instance {req.instance} has no session yet that shows it loads mergeworthy")
     sys.stderr.write(f"BLOCKED: {what}, so this agent could run without its skills and hooks: "
                      f"set target.providerInstanceId to {targets(req.driver)}.\n")

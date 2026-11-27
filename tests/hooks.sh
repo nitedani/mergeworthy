@@ -1436,20 +1436,20 @@ c.commit()
 EOF2
 }
 rec() { mkdir -p "$HOME/.mergeworthy/sessions"; for s; do echo 'v graph startup -' > "$HOME/.mergeworthy/sessions/$s"; done; }
-wit() { PYTHONPATH="$R/hooks" python3 -c 'import sys, t3_tasks as t; print(*[getattr(t, f)(a) for f, a in (x.split(":") for x in sys.argv[1:])])' "$@"; }  # function:argument ...
+wit() { PYTHONPATH="$R/hooks" python3 -c 'import sys, t3_tasks as t; print(*[getattr(t, f)(*a.split(",")) for f, a in (x.split(":") for x in sys.argv[1:])])' "$@"; }  # function:argument[,argument] ...
 mkdir -p "$HOME/.t3/userdata"
 ledger "claudeAgent claudeAgent s-mw 600 th" "cx claudeAgent s-cx 300" "cx claudeAgent s-cx-young 5" "claude_2 claudeAgent s-plain 400" "cnew claudeAgent s-new 5" \
   "cold claudeAgent s-old $((31 * 86400))" "agy antigravity s-agy 100" "codex codex c1 900" "codex_b codex c2 120"
 rec s-mw s-cx s-agy s-old
 check "the witness: a recorded newest session follows, an unrecorded one is plain; one starting (unrecorded, under a minute) or older than a record is kept isn't counted, nor is an id with no session" \
-  "follows follows plain unseen unseen unseen" "$(wit witness:claudeAgent witness:cx witness:claude_2 witness:cnew witness:cold witness:nosuch)"
+  "follows follows plain unseen unseen unseen" "$(wit witness:claudeAgent,claudeAgent witness:cx,claudeAgent witness:claude_2,claudeAgent witness:cnew,claudeAgent witness:cold,claudeAgent witness:nosuch,claudeAgent)"
 check "a driver is judged when a counted session of it left a record: claudeAgent and antigravity are, codex isn't" "True True False" "$(wit judged:claudeAgent judged:antigravity judged:codex)"
 check "a refusal's one instance: the caller's own for its driver, else that driver's most recently recorded one; for an unjudged driver its newest" "claudeAgent cx agy codex_b" \
   "$(T3CODE_THREAD_ID=th wit instead:claudeAgent) $(wit instead:claudeAgent instead:antigravity instead:codex)"
 ledger "agy antigravity s-agy 900" "agy antigravity s-agy-new 300" "agy_2 antigravity s-agy2 200"
-check "a judged driver none of whose instances follows now (agy's newest session left no record) has no instance to send a refusal to" "True plain plain None" "$(wit judged:antigravity witness:agy witness:agy_2 instead:antigravity)"
+check "a judged driver none of whose instances follows now (agy's newest session left no record) has no instance to send a refusal to" "True plain plain None" "$(wit judged:antigravity witness:agy,antigravity witness:agy_2,antigravity instead:antigravity)"
 echo 'not a database' > "$HOME/.t3/userdata/statev2.sqlite"
-check "an unreadable session list judges nothing, and names the driver's own id" "unseen False claudeAgent" "$(wit witness:claudeAgent judged:claudeAgent instead:claudeAgent)"
+check "an unreadable session list judges nothing, and names the driver's own id" "unseen False claudeAgent" "$(wit witness:claudeAgent,claudeAgent judged:claudeAgent instead:claudeAgent)"
 rm "$HOME/.t3/userdata/statev2.sqlite"; (cd "$HOME/.mergeworthy/sessions" && rm s-mw s-cx s-agy s-old)
 # the instances the rows below launch on: claudeAgent and antigravity load mergeworthy (their newest sessions left records), their twins don't
 ledger "claudeAgent claudeAgent s-c 300" "antigravity antigravity s-a 300" "antigravity_2 antigravity s-a2 300" "claude_2 claudeAgent s-c2 300"; rec s-c s-a
@@ -1497,6 +1497,9 @@ check "BLOCK: a driverKind alone of a judged driver, as T3 picks the instance: c
 check "BLOCK: an instance whose only session is still starting is unseen, refused with a target that passes" "2 1 0" \
   "$(res cnew) $(grep -c "instance cnew has no session yet that shows it loads mergeworthy.*providerInstanceId to claudeAgent\.$" "$T/err") $(res claudeAgent)"
 check "an instance with no session at all, named by its id alone, passes: nothing here knows its driver (an accepted edge, T3 checks the id)" 0 "$(res claude_new)"
+ledger "claudeAgent claudeAgent s-mw 600 th" "shared claudeAgent s-sh 800" "shared codex s-sh2 210" "moved claudeAgent s-mv 300"
+check "an id that ran Claude and now runs Codex is judged as Codex, by its newest session or by a driverKind it names before any Codex session: all pass" "0 0 0" \
+  "$(res shared) $(impl '{"providerInstanceId":"shared","driverKind":"codex"}' '' research 'Research the cache') $(impl '{"providerInstanceId":"moved","driverKind":"codex"}' '' research 'Research the cache')"
 ledger "agy_y antigravity s-y 900" "agy_y antigravity s-y2 300" "agy_x antigravity s-x 250"
 check "BLOCK: when no instance of a judged driver follows now, the refusal says so" "2 1" \
   "$(res agy_x) $(grep -c 'set target.providerInstanceId to an instance of antigravity that loads mergeworthy, which no session here has shown yet: open one thread on such an instance first\.$' "$T/err")"
