@@ -5,7 +5,7 @@ path names it a brief, ticket or prompt; never an installed skill or a project f
 checkouts its brief names, and those it says it works in."""
 import os, re
 from shellcmd import transcript
-from t3_tasks import driver, under_t3
+from t3_tasks import driver, here, under_t3
 from work_folder import git_top, task_of
 
 MW = os.path.abspath(os.path.expanduser('~/.mergeworthy')) + os.sep
@@ -67,9 +67,11 @@ class Request:
         self.providers = {target.get('providerInstanceId'), target.get('driverKind')} - {None, ''}
         self.instance = str(target.get('providerInstanceId') or '')  # the T3 provider instance delegate_task's target names
         self.environment = target.get('environmentId')  # the linked T3 environment it runs in, if not this one
-        # the drivers it runs on, as T3 Code picks them: the named instance's, else any instance of the driver it names
+        # the drivers it runs on, as T3 Code picks them: the named instance's (another environment's by what the launch names), else
+        # any instance of the driver it names
         self.kind = k = target.get('driverKind')
-        self.drivers = {driver(i, k)} if (i := target.get('providerInstanceId')) else {k} if k else set()
+        i = target.get('providerInstanceId')
+        self.drivers = {driver(i, k) if here(self.environment) else k or i} if i else {k} if k else set()
         # the Agent tool's `effort`, delegate_task's target.options or t3_thread_launch's modelSelection.options, as a list of
         # {id, value} or an object, `effort`, `reasoningEffort` or Antigravity's `thought_level`
         opts = (ti.get('target') or ti.get('modelSelection') or {}).get('options') or {}

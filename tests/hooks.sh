@@ -1414,39 +1414,10 @@ check "BLOCK: a review on claudeAgent whose task, or the brief file it names, on
 impl() { # target-JSON [host] [role] [task]: a delegate_task's exit code under T3
   python3 -c 'import json,sys; print(json.dumps({"tool_name":"mcp__t3-code__delegate_task","session_id":"ag","tool_input":{"task":sys.argv[3],"title":"ag "+sys.argv[2],"role":sys.argv[2],"target":json.loads(sys.argv[1])}}))' "$1" "${3:-implementation}" "${4:-You implement the cache}" \
   | T3CODE_THREAD_ID=th MERGEWORTHY_HOST="${2:-}" python3 "$R/hooks/pre-agent-dedupe.py" 2>"$T/err"; echo $?; }
-mkdir -p "$HOME/.t3/userdata" "$T/mwon"; echo '{"enabledPlugins":{"mergeworthy@mergeworthy":true}}' > "$T/mwon/settings.json"
-# the default antigravity instance's profile loads mergeworthy; a folder made here goes when these rows end (session-start warns of a copy)
-AGM="$AGP/mergeworthy"; agm_made=; [ -e "$AGM" ] || { mkdir -p "$AGM"; agm_made=1; }
-printf '{"providerInstances":{"antigravity":{"driver":"antigravity","enabled":true},"antigravity_2":{"driver":"antigravity"},"claude_2":{"driver":"claudeAgent"},"claudeAgent":{"driver":"claudeAgent","config":{"homePath":"%s"}}}}' "$T/mwon" > "$HOME/.t3/userdata/settings.json"
-check "BLOCK: under Antigravity an implementer with no target, naming claudeAgent; an implementer on an Antigravity target by instance or driver, under either host; an implementer brief in role general; role implementation with any task, refused as an implementer" "2 1 2 2 2 2 1 2 1" \
-  "$(impl '{}' antigravity) $(grep -c 'no implementer runs on Antigravity.*with no target.*set target.providerInstanceId to claudeAgent' "$T/err") $(impl '{"providerInstanceId":"antigravity_2"}') $(impl '{"driverKind":"antigravity"}') $(impl '{"providerInstanceId":"antigravity"}' antigravity) $(impl '{"providerInstanceId":"antigravity"}' '' general 'You implement the cache') $(grep -c 'no implementer runs on Antigravity' "$T/err") $(impl '{"providerInstanceId":"antigravity"}' '' implementation 'Build the cache') $(grep -c 'no implementer runs on Antigravity' "$T/err")"
-check "on an Antigravity target a review, a design, research and a finality branch pass" "0 0 0 0" \
-  "$(impl '{"providerInstanceId":"antigravity"}' '' review 'Review it') $(impl '{"providerInstanceId":"antigravity"}' '' design 'Design the cache') $(impl '{"providerInstanceId":"antigravity"}' '' research 'Research the cache') $(impl '{"providerInstanceId":"antigravity"}' '' general 'Draft the ideal cache design
-Fan-out: finality step 3')"
-check "BLOCK: under Antigravity a review or research with no target would run there, naming codex for the review and claudeAgent for research" "2 1 2 1" \
-  "$(impl '{}' antigravity review 'Review it') $(grep -c "^BLOCKED: with no target this launch would run on this session's Antigravity: set target.providerInstanceId to codex" "$T/err") $(impl '{}' antigravity research 'Research the cache') $(grep -c "^BLOCKED: with no target this launch would run on this session's Antigravity: set target.providerInstanceId to claudeAgent" "$T/err")"
-check "under Antigravity a launch on claudeAgent passes, and so does one with no target under Claude Code; a review on claude_2 (a Claude instance) still needs its Fallback line" "0 0 2" \
-  "$(impl '{"providerInstanceId":"claudeAgent"}' antigravity research 'Research the cache') $(impl '{}' '' research 'Research the cache') $(rev '{"providerInstanceId":"claude_2"}' 'Review it')"
-# delegate §Model class's per-provider seat: one brief's problem, a research launch per provider, each with its own title, clientRequestId and
-# output; its brief names a linked checkout, which a writer role would hold for the first launch alone
-check "the seat fixture's checkout is set up" 0 "$(git init -q -b main "$T/seatr" && git -C "$T/seatr" -c user.name=t -c user.email=t@t commit -q --allow-empty -m one && git -C "$T/seatr" worktree add -q -b seat "$T/seatw"; echo $?)"
-printf 'Debate the cache question; read the code in %s.\nTopic: cache debate\nFan-out: design step 3\n' "$T/seatw" > "$T/fx/seat-brief.md"
-seat() { # provider [task] [role]: a debater launch's exit code, registered when it passes
-  local j; j=$(python3 -c 'import json,sys; print(json.dumps({"tool_name":"mcp__t3-code__delegate_task","session_id":"seat","tool_input":{"task":sys.argv[2],"title":"cache debate "+sys.argv[1],"role":sys.argv[3],"clientRequestId":"cache-debate-"+sys.argv[1],"target":{"providerInstanceId":sys.argv[1]}}}))' "$1" "${2:-Follow $T/fx/seat-brief.md; output to $T/fx/cache.$1.debate.md}" "${3:-research}")
-  printf '%s' "$j" | T3CODE_THREAD_ID=th python3 "$R/hooks/pre-agent-dedupe.py" 2>"$T/err"; local r=$?; [ $r = 0 ] && printf '%s' "$j" | T3CODE_THREAD_ID=th python3 "$R/hooks/pre-agent-dedupe.py" register; echo $r; }
-check "a seat's three research launches, one per provider (claudeAgent, codex, antigravity), naming one linked checkout, all pass; BLOCK: a fourth with the claudeAgent launch's task under another title" "0 0 0 2 1" \
-  "$(seat claudeAgent) $(seat codex) $(seat antigravity) $(seat claude_2 "Follow $T/fx/seat-brief.md; output to $T/fx/cache.claudeAgent.debate.md") $(grep -c 'same work under another title' "$T/err")"
-for p in claudeAgent codex antigravity; do python3 "$R/bin/agent-job" done "$T/fx/cache.$p.debate.md" >/dev/null; done
-check "BLOCK: the same seat in the writer role design: the second launch waits for the first's checkout" "0 2 1" "$(seat claudeAgent '' design) $(seat codex '' design) $(grep -c 'another writer is working in a worktree' "$T/err")"
-python3 "$R/bin/agent-job" done "$T/fx/cache.claudeAgent.debate.md" >/dev/null
-echo '{"providerInstances":{"antigravity":{"driver":"codex"},"antigravity_2":{"driver":"antigravity"}}}' > "$HOME/.t3/userdata/settings.json"
-check "BLOCK: an implementer on a target naming the antigravity driver alone, while the instance id antigravity runs Codex, as the Antigravity instance does" "2 2" \
-  "$(impl '{"driverKind":"antigravity"}') $(impl '{"providerInstanceId":"antigravity_2"}')"
-rm "$HOME/.t3/userdata/settings.json"
 # whether an instance follows mergeworthy is witnessed by its sessions: its newest one in T3's session list left the record each
-# mergeworthy session writes at start. ledger rows: `instance driver native-id age-in-seconds [thread]`; rec: the ids with a record
+# mergeworthy session writes at start. ledger rows (into $LDB, else ~/.t3's): `instance driver native-id age-in-seconds [thread]`; rec: the ids with a record
 ledger() {
-  python3 - "$HOME/.t3/userdata/statev2.sqlite" "$@" <<'EOF2'
+  python3 - "${LDB:-$HOME/.t3/userdata/statev2.sqlite}" "$@" <<'EOF2'
 import json, sqlite3, sys, time
 c = sqlite3.connect(sys.argv[1]); c.execute('drop table if exists orchestration_v2_projection_provider_threads')
 c.execute('create table orchestration_v2_projection_provider_threads (provider_thread_id text, thread_id text, driver text, provider_instance_id text, payload_json text)')
@@ -1473,70 +1444,71 @@ check "a judged driver none of whose instances follows now (agy's newest session
 echo 'not a database' > "$HOME/.t3/userdata/statev2.sqlite"
 check "an unreadable session list judges nothing, and names the driver's own id" "unseen False claudeAgent" "$(wit witness:claudeAgent judged:claudeAgent instead:claudeAgent)"
 rm "$HOME/.t3/userdata/statev2.sqlite"; (cd "$HOME/.mergeworthy/sessions" && rm s-mw s-cx s-agy s-old)
-# whether an instance loads mergeworthy comes from its own config, whatever its id or name: a Claude config dir's settings.json and
-# the --settings layers in launchArgs, an Antigravity profile's plugins folder
-mkdir -p "$T/mwc" "$T/mwe" "$T/mwp/.claude-plugin" "$T/otherp/.claude-plugin" "$HOME/.t3/userdata/providers/antigravity/$(printf agy_y | sha256sum | cut -d' ' -f1)/config/plugins/mergeworthy"
-echo '{"name":"mergeworthy"}' > "$T/mwp/.claude-plugin/plugin.json"; echo '{"name":"other"}' > "$T/otherp/.claude-plugin/plugin.json"
-echo '{"enabledPlugins":{"mergeworthy@mergeworthy":true}}' > "$T/mwc/settings.json"; echo '{"enabledPlugins":{"mergeworthy@mergeworthy":false}}' > "$T/mwc/off.json"
-python3 -c 'import json,sys; t=sys.argv[1]; ev=lambda d: [{"name":"CLAUDE_CONFIG_DIR","value":t+d,"sensitive":False}]; print(json.dumps({"providerInstances":{
-  "cm":{"driver":"claudeAgent","environment":ev("/mwc"),"config":{}},
-  "myclaude":{"driver":"claudeAgent","environment":ev("/mwc"),"config":{"launchArgs":"--settings '"'"'{\"enabledPlugins\":{\"mergeworthy@mergeworthy\":false}}'"'"'"}},
-  "cfile":{"driver":"claudeAgent","config":{"homePath":t+"/mwc","launchArgs":["--settings="+t+"/mwc/off.json"]}},
-  "cbare":{"driver":"claudeAgent","environment":ev("/mwe"),"config":{}},
-  "chome":{"driver":"claudeAgent","environment":ev("/mwc"),"config":{"homePath":t+"/mwe"}},
-  "cpdir":{"driver":"claudeAgent","environment":ev("/mwe"),"config":{"launchArgs":"--plugin-dir "+t+"/mwp"}},
-  "cpother":{"driver":"claudeAgent","environment":ev("/mwe"),"config":{"launchArgs":["--plugin-dir="+t+"/otherp"]}},
-  "cgone":{"driver":"claudeAgent","enabled":False,"environment":ev("/mwc"),"config":{}},
-  "agy_x":{"driver":"antigravity","enabled":True},"agy_y":{"driver":"antigravity","enabled":True},"cx":{"driver":"codex"}}}))' "$T" > "$HOME/.t3/userdata/settings.json"
+# the instances the rows below launch on: claudeAgent and antigravity load mergeworthy (their newest sessions left records), their twins don't
+ledger "claudeAgent claudeAgent s-c 300" "antigravity antigravity s-a 300" "antigravity_2 antigravity s-a2 300" "claude_2 claudeAgent s-c2 300"; rec s-c s-a
+check "BLOCK: under Antigravity an implementer with no target, naming claudeAgent; an implementer on an Antigravity target by instance or driver, under either host; an implementer brief in role general; role implementation with any task, refused as an implementer" "2 1 2 2 2 2 1 2 1" \
+  "$(impl '{}' antigravity) $(grep -c 'no implementer runs on Antigravity.*with no target.*set target.providerInstanceId to claudeAgent' "$T/err") $(impl '{"providerInstanceId":"antigravity_2"}') $(impl '{"driverKind":"antigravity"}') $(impl '{"providerInstanceId":"antigravity"}' antigravity) $(impl '{"providerInstanceId":"antigravity"}' '' general 'You implement the cache') $(grep -c 'no implementer runs on Antigravity' "$T/err") $(impl '{"providerInstanceId":"antigravity"}' '' implementation 'Build the cache') $(grep -c 'no implementer runs on Antigravity' "$T/err")"
+check "on an Antigravity target a review, a design, research and a finality branch pass" "0 0 0 0" \
+  "$(impl '{"providerInstanceId":"antigravity"}' '' review 'Review it') $(impl '{"providerInstanceId":"antigravity"}' '' design 'Design the cache') $(impl '{"providerInstanceId":"antigravity"}' '' research 'Research the cache') $(impl '{"providerInstanceId":"antigravity"}' '' general 'Draft the ideal cache design
+Fan-out: finality step 3')"
+check "BLOCK: under Antigravity a review or research with no target would run there, naming codex for the review and claudeAgent for research" "2 1 2 1" \
+  "$(impl '{}' antigravity review 'Review it') $(grep -c "^BLOCKED: with no target this launch would run on this session's Antigravity: set target.providerInstanceId to codex" "$T/err") $(impl '{}' antigravity research 'Research the cache') $(grep -c "^BLOCKED: with no target this launch would run on this session's Antigravity: set target.providerInstanceId to claudeAgent" "$T/err")"
+check "under Antigravity a launch on claudeAgent passes, and so does one with no target under Claude Code; a review on claude_2 (a Claude instance) still needs its Fallback line" "0 0 2" \
+  "$(impl '{"providerInstanceId":"claudeAgent"}' antigravity research 'Research the cache') $(impl '{}' '' research 'Research the cache') $(rev '{"providerInstanceId":"claude_2"}' 'Review it')"
+# delegate §Model class's per-provider seat: one brief's problem, a research launch per provider, each with its own title, clientRequestId and
+# output; its brief names a linked checkout, which a writer role would hold for the first launch alone
+check "the seat fixture's checkout is set up" 0 "$(git init -q -b main "$T/seatr" && git -C "$T/seatr" -c user.name=t -c user.email=t@t commit -q --allow-empty -m one && git -C "$T/seatr" worktree add -q -b seat "$T/seatw"; echo $?)"
+printf 'Debate the cache question; read the code in %s.\nTopic: cache debate\nFan-out: design step 3\n' "$T/seatw" > "$T/fx/seat-brief.md"
+seat() { # provider [task] [role]: a debater launch's exit code, registered when it passes
+  local j; j=$(python3 -c 'import json,sys; print(json.dumps({"tool_name":"mcp__t3-code__delegate_task","session_id":"seat","tool_input":{"task":sys.argv[2],"title":"cache debate "+sys.argv[1],"role":sys.argv[3],"clientRequestId":"cache-debate-"+sys.argv[1],"target":{"providerInstanceId":sys.argv[1]}}}))' "$1" "${2:-Follow $T/fx/seat-brief.md; output to $T/fx/cache.$1.debate.md}" "${3:-research}")
+  printf '%s' "$j" | T3CODE_THREAD_ID=th python3 "$R/hooks/pre-agent-dedupe.py" 2>"$T/err"; local r=$?; [ $r = 0 ] && printf '%s' "$j" | T3CODE_THREAD_ID=th python3 "$R/hooks/pre-agent-dedupe.py" register; echo $r; }
+check "a seat's three research launches, one per provider (claudeAgent, codex, antigravity), naming one linked checkout, all pass; BLOCK: a fourth with the claudeAgent launch's task under another title" "0 0 0 2 1" \
+  "$(seat claudeAgent) $(seat codex) $(seat antigravity) $(seat claude_2 "Follow $T/fx/seat-brief.md; output to $T/fx/cache.claudeAgent.debate.md") $(grep -c 'same work under another title' "$T/err")"
+for p in claudeAgent codex antigravity; do python3 "$R/bin/agent-job" done "$T/fx/cache.$p.debate.md" >/dev/null; done
+check "BLOCK: the same seat in the writer role design: the second launch waits for the first's checkout" "0 2 1" "$(seat claudeAgent '' design) $(seat codex '' design) $(grep -c 'another writer is working in a worktree' "$T/err")"
+python3 "$R/bin/agent-job" done "$T/fx/cache.claudeAgent.debate.md" >/dev/null
+ledger "antigravity codex s-ax 300" "antigravity_2 antigravity s-a2 300"
+check "BLOCK: an implementer on a target naming the antigravity driver alone, while the instance id antigravity runs Codex, as the Antigravity instance does" "2 2" \
+  "$(impl '{"driverKind":"antigravity"}') $(impl '{"providerInstanceId":"antigravity_2"}')"
+# whether a launch's instance loads mergeworthy is what its own sessions left, whatever its id, name or config
+ledger "claudeAgent claudeAgent s-mw 600 th" "cx claudeAgent s-cx 300" "claude_2 claudeAgent s-plain 400" "cnew claudeAgent s-new 5" \
+  "agy_y antigravity s-y 200" "agy_x antigravity s-x 250" "codex codex c-1 900"
+rec s-mw s-cx s-y
 tl() { # instance: a t3_thread_launch's exit code under T3
   python3 -c 'import json,sys; print(json.dumps({"tool_name":"mcp__t3-code__t3_thread_launch","tool_input":{"title":"tl","message":"Research the cache","modelSelection":{"instanceId":sys.argv[1],"model":"m"}}}))' "$1" \
     | T3CODE_THREAD_ID=th python3 "$R/hooks/pre-agent-dedupe.py" 2>"$T/err"; echo $?; }
 res() { impl "{\"providerInstanceId\":\"$1\"}" '' research 'Research the cache'; }
-check "BLOCK: a Claude instance whose inline --settings JSON or --settings= file disables the plugin, or whose config dir doesn't enable it, naming the enabled ones that load it" "2 1 2 1 2 1" \
-  "$(res myclaude) $(grep -c "^BLOCKED: T3's instance myclaude doesn't load mergeworthy.*set target.providerInstanceId to cm or cpdir\.$" "$T/err") $(res cfile) $(grep -c 'instance cfile.*providerInstanceId to cm or cpdir\.$' "$T/err") $(res cbare) $(grep -c 'instance cbare.*providerInstanceId to cm or cpdir\.$' "$T/err")"
-check "a t3_thread_launch, a top-level thread the user asks for (perhaps the owner's plain A/B one), is never refused for its instance" "0 0" "$(tl myclaude) $(tl agy_x)"
-check "BLOCK: a Claude instance whose homePath doesn't enable the plugin while its environment's CLAUDE_CONFIG_DIR does: T3 takes homePath first" "2 1" \
-  "$(res chome) $(grep -c 'instance chome.*providerInstanceId to cm or cpdir\.$' "$T/err")"
-python3 -c 'import json,sys; t=sys.argv[1]; print(json.dumps({"providerInstances":{"cplain":{"driver":"claudeAgent","config":{}},"cmw":{"driver":"claudeAgent","config":{"homePath":t+"/mwc"}},"cown":{"driver":"claudeAgent","environment":[{"name":"CLAUDE_CONFIG_DIR","value":t+"/mwe"}],"config":{}}}}))' "$T" > "$T/mw-env.json"
-cp "$HOME/.t3/userdata/settings.json" "$T/mw-main.json"; cp "$T/mw-env.json" "$HOME/.t3/userdata/settings.json"
-# T3 runs each Claude with its own environment, the instance's config dir merged over it: the hook reads T3's from the server its
-# server-runtime.json names, when that runs T3's binary from its data directory. A fake T3: a copy of python3 there, holding $1
-PY3=$(readlink -f "$(command -v python3)"); mkdir -p "$HOME/.t3/runtime/versions/v"; cp "$PY3" "$HOME/.t3/runtime/versions/v/t3"; cp "$PY3" "$T/not-t3"
-t3srv() { # T3's CLAUDE_CONFIG_DIR [binary]: start a fake T3 server holding it and record it in server-runtime.json
-  [ -z "${T3PID:-}" ] || kill "$T3PID"; env -u CLAUDE_CONFIG_DIR ${1:+CLAUDE_CONFIG_DIR=$1} "${2:-$HOME/.t3/runtime/versions/v/t3}" -c 'import time; time.sleep(600)' & T3PID=$!
-  local i=0; while [ "$(readlink "/proc/$T3PID/exe")" != "$(readlink -f "${2:-$HOME/.t3/runtime/versions/v/t3}")" ] && [ $i -lt 100 ]; do sleep 0.02; i=$((i+1)); done  # env has exec'd it
-  printf '{"pid":%s}' "$T3PID" > "$HOME/.t3/userdata/server-runtime.json"; }
-t3srv ""
-check "BLOCK: a session on cmw (homePath, so its own CLAUDE_CONFIG_DIR is cmw's) delegating to cplain, which T3 runs on ~/.claude, is told cmw" "2 1" \
-  "$(CLAUDE_CONFIG_DIR="$T/mwc" res cplain) $(grep -c "instance cplain doesn't load mergeworthy.*providerInstanceId to cmw\.$" "$T/err")"
-t3srv "$T/mwc"
-check "with T3's own CLAUDE_CONFIG_DIR enabling the plugin cplain passes, whatever the session's; BLOCK: an instance's environment entry wins over it" "0 2 1" \
-  "$(CLAUDE_CONFIG_DIR="$T/mwe" res cplain) $(res cown) $(grep -c 'instance cown.*providerInstanceId to cplain or cmw or claudeAgent\.$' "$T/err")"
-t3srv "$T/mwc" "$T/not-t3"
-check "BLOCK: a pid in server-runtime.json running another binary than T3's is not read" 2 "$(res cplain)"
-kill "$T3PID"; unset T3PID; rm "$HOME/.t3/userdata/server-runtime.json"
-check "with no T3 server to read the hook reads ~/.claude" 2 "$(CLAUDE_CONFIG_DIR="$T/mwc" res cplain)"
-cp "$T/mw-main.json" "$HOME/.t3/userdata/settings.json"
-check "a Claude instance loading the plugin by --plugin-dir passes; BLOCK: one whose --plugin-dir= holds another plugin" "0 2 1" \
-  "$(res cpdir) $(res cpother) $(grep -c 'instance cpother.*providerInstanceId to cm or cpdir\.$' "$T/err")"
-check "BLOCK: an Antigravity instance with no mergeworthy in its profile's plugins, naming the one that has it" "2 1" \
-  "$(res agy_x) $(grep -c "instance agy_x doesn't load mergeworthy.*set target.providerInstanceId to agy_y\.$" "$T/err")"
-check "a launch on an instance that loads mergeworthy (cm, agy_y), on codex by id or driverKind, an id T3 doesn't know or no target passes" "0 0 0 0 0 0" \
-  "$(res cm) $(res agy_y) $(tl cx) $(impl '{"driverKind":"codex"}' '' research 'Research the cache') $(res nosuch) $(impl '{}' '' research 'Research the cache')"
-check "BLOCK: a driverKind alone while an enabled instance of it loads no mergeworthy (T3 may pick it), naming the instances that do" "2 1 2 1" \
-  "$(impl '{"driverKind":"claudeAgent"}' '' research 'Research the cache') $(grep -c "^BLOCKED: driverKind claudeAgent alone may run on T3's instance myclaude or cfile or cbare or chome or cpother or claudeAgent, which doesn't load mergeworthy.*providerInstanceId to cm or cpdir\.$" "$T/err") $(impl '{"driverKind":"antigravity"}' '' research 'Research the cache') $(grep -c "instance agy_x, which.*providerInstanceId to agy_y\.$" "$T/err")"
-echo '{"providerInstances":{"agy_y":{"driver":"antigravity","enabled":true},"agy_off":{"driver":"antigravity","enabled":false}}}' > "$HOME/.t3/userdata/settings.json"
-check "a driverKind alone passes when every enabled instance of it loads mergeworthy" 0 "$(impl '{"driverKind":"antigravity"}' '' research 'Research the cache')"
-echo '{"providerInstances":{"agy_x":{"driver":"antigravity"}}}' > "$HOME/.t3/userdata/settings.json"
-check "BLOCK: when no instance of the driver loads mergeworthy, the refusal says so" "2 1" "$(res agy_x) $(grep -c 'set target.providerInstanceId to an instance of antigravity that loads mergeworthy, which none does now\.$' "$T/err")"
-rm "$HOME/.t3/userdata/settings.json"
-check "with no settings file nothing is refused for its instance" "0 0" "$(res myclaude) $(res agy_x)"
-[ -z "$agm_made" ] || rmdir "$AGM"
+check "BLOCK: an instance whose newest session left no record, naming the caller's own instance of its driver" "2 1" \
+  "$(res claude_2) $(grep -c "^BLOCKED: T3's instance claude_2 ran its newest session without mergeworthy, so this agent could run without its skills and hooks: set target.providerInstanceId to claudeAgent\.$" "$T/err")"
+check "BLOCK: an Antigravity instance whose newest session left no record, naming that driver's most recently recorded instance" "2 1" \
+  "$(res agy_x) $(grep -c "instance agy_x ran its newest session without mergeworthy.*providerInstanceId to agy_y\.$" "$T/err")"
+check "a t3_thread_launch, a top-level thread the user asks for (perhaps the owner's plain A/B one), is never refused for its instance" "0 0" "$(tl claude_2) $(tl agy_x)"
+check "a launch on an instance that follows (cx, agy_y), on codex by id or driverKind, an id with no session or no target passes" "0 0 0 0 0 0" \
+  "$(res cx) $(res agy_y) $(res codex) $(impl '{"driverKind":"codex"}' '' research 'Research the cache') $(res nosuch) $(impl '{}' '' research 'Research the cache')"
+check "BLOCK: a driverKind alone of a judged driver, as T3 picks the instance: claudeAgent named the caller's own, antigravity agy_y" "2 1 2 1" \
+  "$(impl '{"driverKind":"claudeAgent"}' '' research 'Research the cache') $(grep -c "^BLOCKED: driverKind claudeAgent alone lets T3 pick an instance, which may load no mergeworthy.*providerInstanceId to claudeAgent\.$" "$T/err") $(impl '{"driverKind":"antigravity"}' '' research 'Research the cache') $(grep -c "driverKind antigravity alone.*providerInstanceId to agy_y\.$" "$T/err")"
+check "BLOCK: an instance whose only session is still starting is unseen, refused with a target that passes" "2 1 0" \
+  "$(res cnew) $(grep -c "instance cnew has no session yet that shows it loads mergeworthy.*providerInstanceId to claudeAgent\.$" "$T/err") $(res claudeAgent)"
+check "an instance with no session at all, named by its id alone, passes: nothing here knows its driver (an accepted edge, T3 checks the id)" 0 "$(res claude_new)"
+ledger "agy_y antigravity s-y 900" "agy_y antigravity s-y2 300" "agy_x antigravity s-x 250"
+check "BLOCK: when no instance of a judged driver follows now, the refusal says so" "2 1" \
+  "$(res agy_x) $(grep -c 'set target.providerInstanceId to an instance of antigravity that loads mergeworthy, which no session here has shown yet: open one thread on such an instance first\.$' "$T/err")"
+# the accepted edges: removing mergeworthy from an instance lets launches through until one of its sessions shows it; adding it refuses
+# the instance, with a target that passes, until one session has started there
+ledger "mwx claudeAgent s-m 300"; rec s-m
+r="$(res mwx)"; ledger "mwx claudeAgent s-m 300" "mwx claudeAgent s-m2 5"; r="$r $(res mwx)"; ledger "mwx claudeAgent s-m 300" "mwx claudeAgent s-m2 120"
+check "removing mergeworthy from mwx: a launch passes, as one more does while its plain session is starting; then it is refused" "0 0 2" "$r $(res mwx)"
+ledger "claudeAgent claudeAgent s-mw 600 th" "padd claudeAgent s-pa 900"
+r="$(res padd) $(grep -c 'instance padd ran its newest session without mergeworthy.*providerInstanceId to claudeAgent\.$' "$T/err") $(res claudeAgent)"
+ledger "claudeAgent claudeAgent s-mw 600 th" "padd claudeAgent s-pa 900" "padd claudeAgent s-pa2 120"; rec s-pa2
+check "adding mergeworthy to padd: refused, naming claudeAgent, which passes, until a session on padd leaves its record" "2 1 0 0" "$r $(res padd)"
+echo 'not a database' > "$HOME/.t3/userdata/statev2.sqlite"
+check "with T3's session list unreadable nothing is refused for its instance" "0 0" "$(res claude_2) $(res agy_x)"
+rm "$HOME/.t3/userdata/statev2.sqlite"
 # T3 keeps its state under $T3CODE_HOME/userdata when that is set
-mkdir -p "$T/t3h/userdata/providers/antigravity/$(printf agy_h | sha256sum | cut -d' ' -f1)/config/plugins/mergeworthy"
-printf '{"providerInstances":{"c_h":{"driver":"claudeAgent","config":{"launchArgs":"--settings %s"}},"agy_h":{"driver":"antigravity","enabled":true},"agy_hp":{"driver":"antigravity","enabled":true}}}' "$T/mwc/off.json" > "$T/t3h/userdata/settings.json"
-check "BLOCK: under T3CODE_HOME its settings and Antigravity profiles count: c_h and agy_hp refused, agy_h, linked there, passes" "2 2 1 0" \
-  "$(T3CODE_HOME="$T/t3h" res c_h) $(T3CODE_HOME="$T/t3h" res agy_hp) $(grep -c 'instance agy_hp.*providerInstanceId to agy_h\.$' "$T/err") $(T3CODE_HOME="$T/t3h" res agy_h)"
+mkdir -p "$T/t3h/userdata"; LDB="$T/t3h/userdata/statev2.sqlite" ledger "agy_h antigravity s-h 300" "agy_hp antigravity s-hp 200"; rec s-h
+check "BLOCK: under T3CODE_HOME its session list counts: agy_hp refused naming agy_h, which passes" "2 1 0" \
+  "$(T3CODE_HOME="$T/t3h" res agy_hp) $(grep -c 'instance agy_hp.*providerInstanceId to agy_h\.$' "$T/err") $(T3CODE_HOME="$T/t3h" res agy_h)"
 mkdir -p "$T/t3a/userdata"; T3CODE_HOME="$T/t3a" PATH="$T/agybin:$PATH" bash "$R/hooks/agy-link" 2>/dev/null
 check "agy-link links the plugin into the antigravity profile under T3CODE_HOME" "0 $HOME/.mergeworthy/current/agy" "$? $(readlink "$T/t3a/userdata/providers/antigravity/$(printf antigravity | sha256sum | cut -d' ' -f1)/config/plugins/mergeworthy")"
 # T3CODE_HOME as T3's resolveBaseDir reads it: trimmed, a leading ~/ for the home folder, made absolute (not ~user)
@@ -1554,24 +1526,17 @@ mkdir -p "$T/T3 b/userdata"; python3 -c 'import sqlite3, sys; c = sqlite3.connec
 c.execute("""insert into orchestration_v2_projection_provider_threads values ('"'p1', 'wrong-thr', '{\"nativeThreadRef\":{\"nativeId\":\"s-s\"}}'"')"""); c.commit()' "$T/T3 b/userdata/statev2.sqlite"
 check "the steward reads T3's state under a T3CODE_HOME with a space, # or ?, and under one spelled %20 next to one with a space" "['thr-s'] ['thr-s'] ['thr-s']" \
   "$(for d in 'T3 #2' 'T3?backup' 'T3%20b'; do T3CODE_HOME="$T/$d" PYTHONPATH="$R/hooks" python3 -c 'import steward; print(steward.threads("s-s"))'; done | paste -sd' ')"
-# a project can turn an instance on or off for its threads (projectSettingsOverrides), as T3's resolveProjectProviderInstanceEnabled does
-python3 -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute("create table orchestration_v2_projection_threads (thread_id text, project_id text)")
-c.execute("insert into orchestration_v2_projection_threads values (?, ?)", ("th", sys.argv[2])); c.commit()' "$HOME/.t3/userdata/statev2.sqlite" proj-a
-mkdir -p "$HOME/.t3/userdata/providers/antigravity/$(printf agy_on | sha256sum | cut -d' ' -f1)/config/plugins/mergeworthy"
-echo '{"providerInstances":{"agy_pr":{"driver":"antigravity"},"agy_on":{"driver":"antigravity","enabled":true}},"projectSettingsOverrides":{"proj-a":{"providerInstances":{"agy_pr":{"enabled":true}}},"proj-b":{"providerInstances":{"agy_on":{"enabled":false}}}}}' > "$HOME/.t3/userdata/settings.json"
-check "BLOCK: a driverKind alone in a project that turns on agy_pr (off by default), which loads no mergeworthy, naming agy_on" "2 1" \
-  "$(impl '{"driverKind":"antigravity"}' '' research 'Research the cache') $(grep -c "may run on T3's instance agy_pr, which doesn't load mergeworthy.*providerInstanceId to agy_on\.$" "$T/err")"
-python3 -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute("update orchestration_v2_projection_threads set project_id = ?", (sys.argv[2],)); c.commit()' "$HOME/.t3/userdata/statev2.sqlite" proj-b
-check "in a project that leaves agy_pr off and turns agy_on off, a driverKind antigravity alone passes" 0 "$(impl '{"driverKind":"antigravity"}' '' research 'Research the cache')"
-rm "$HOME/.t3/userdata/statev2.sqlite" "$HOME/.t3/userdata/settings.json"
-# a target in another linked T3 environment runs on that machine's instances, whose settings aren't here: not judged here
+# a target in another linked T3 environment runs on that machine's instances, whose sessions aren't here: not judged here
 echo env-here > "$HOME/.t3/userdata/environment-id"
-printf '{"providerInstances":{"mw":{"driver":"claudeAgent","config":{"homePath":"%s"}}}}' "$T/mwon" > "$HOME/.t3/userdata/settings.json"
+ledger "claudeAgent claudeAgent s-lc 300" "mw claudeAgent s-lmw 200" "shared claudeAgent s-lsh 200"; rec s-lmw
+echo '{"providerInstances":{"shared":{"driver":"claudeAgent"}}}' > "$HOME/.t3/userdata/settings.json"
 check "a delegate_task on claudeAgent in another environment passes; BLOCK: the same in this environment, by its id or none, naming mw" "0 2 2 1" \
   "$(impl '{"environmentId":"env-other","providerInstanceId":"claudeAgent"}' '' research 'Research the cache') $(impl '{"environmentId":"env-here","providerInstanceId":"claudeAgent"}' '' research 'Research the cache') $(impl '{"providerInstanceId":"claudeAgent"}' '' research 'Research the cache') $(grep -c 'providerInstanceId to mw\.$' "$T/err")"
 check "BLOCK: an implementer on Antigravity in another environment is told that environment's claudeAgent, not this one's mw" "2 1" \
   "$(impl '{"environmentId":"env-other","driverKind":"antigravity"}') $(grep -c 'no implementer runs on Antigravity (mergeworthy:delegate §Model class): set target.providerInstanceId to claudeAgent\.$' "$T/err")"
-rm "$HOME/.t3/userdata/environment-id" "$HOME/.t3/userdata/settings.json"
+check "a review in another environment on an id this machine runs on Claude, named with driverKind codex, runs on Codex there and passes" 0 \
+  "$(rev '{"environmentId":"env-other","providerInstanceId":"shared","driverKind":"codex"}' 'Review it')"
+rm "$HOME/.t3/userdata/environment-id" "$HOME/.t3/userdata/settings.json" "$HOME/.t3/userdata/statev2.sqlite"
 check "an exploring research agent on claudeAgent passes" 0 "$(rev '{"providerInstanceId":"claudeAgent"}' 'Explore it' research)"
 python3 -c 'import json; print(json.dumps({"tool_name":"mcp__t3-code__delegate_task","tool_input":{"task":"Review it","role":"review","target":{"providerInstanceId":"claudeAgent"},"clientRequestId":"r-1"}}))' \
   | T3CODE_THREAD_ID=th python3 "$R/hooks/pre-agent-dedupe.py" 2>"$T/err"
@@ -1585,29 +1550,18 @@ printf '{"a":{"until":%s}}' $((now + 3600)) > "$CX/profiles/limited.json"; r="$(
 lim $((now - 60)) $((now + 3600)); r="$r $(rev '{"providerInstanceId":"codex"}' 'Review it') $(rev '{"providerInstanceId":"claudeAgent"}' 'Review it')"
 rm "$CX/profiles/limited.json"; r="$r $(rev '{"providerInstanceId":"codex"}' 'Review it') $(rev '{"providerInstanceId":"claudeAgent"}' 'Review it')"
 check "a Codex account with room (none in limited.json, a reset past) or no limited.json: a review on codex passes, one on claudeAgent without a Fallback line is refused" "0 2 0 2 0 2" "$r"
-# a refusal names a target every check lets through: the instances that load mergeworthy of the driver it asks for
-mkdir -p "$HOME/.t3/userdata/providers/antigravity/$(printf agy_m | sha256sum | cut -d' ' -f1)/config/plugins/mergeworthy"
-printf '{"providerInstances":{"claude_x":{"driver":"claudeAgent","config":{"homePath":"%s"}},"claude_p":{"driver":"claudeAgent","config":{}},"agy_m":{"driver":"antigravity","enabled":true},"agy_p":{"driver":"antigravity","enabled":true},"cdx":{"driver":"codex"}}}' "$T/mwon" > "$HOME/.t3/userdata/settings.json"
+# a refusal names one target every check lets through: of the driver it asks for, the caller's own instance or the most recently recorded one
+ledger "claude_x claudeAgent s-x 300" "claude_p claudeAgent s-p 200" "agy_m antigravity s-am 300" "agy_p antigravity s-ap 200" "cdx codex c-1 300"; rec s-x s-am
 one() { echo "$(grep -c '^BLOCKED.*providerInstanceId' "$T/err") $(grep -c "$1" "$T/err")"; }  # the last message's refusals naming a target, and those naming $1
 # (this implementer brief names no approach, which another check refuses: the rows count the refusals naming a target)
 check "BLOCK: an implementer on agy_p or on driverKind antigravity alone is told one target, claude_x, which no target check then refuses" "2 1 1 2 1 1 0 0" \
   "$(impl '{"providerInstanceId":"agy_p"}') $(one 'no implementer runs on Antigravity (mergeworthy:delegate §Model class): set target.providerInstanceId to claude_x\.$') $(impl '{"driverKind":"antigravity"}') $(one 'providerInstanceId to claude_x\.$') $(impl '{"providerInstanceId":"claude_x"}' >/dev/null; one 'claude_x')"
 lim $((now + 3600)) $((now + 3600))
 check "BLOCK: a review on claude_p while every Codex account is used up is told one target, claude_x, which then passes without a Fallback line; one on codex is told claude_x" "2 1 1 0 2 1 1" \
-  "$(rev '{"providerInstanceId":"claude_p"}' 'Review it') $(one "instance claude_p doesn't load mergeworthy.*providerInstanceId to claude_x\.$") $(rev '{"providerInstanceId":"claude_x"}' 'Review it') $(rev '{"providerInstanceId":"cdx"}' 'Review it') $(one 'target.providerInstanceId claude_x)')"
+  "$(rev '{"providerInstanceId":"claude_p"}' 'Review it') $(one "instance claude_p ran its newest session without mergeworthy.*providerInstanceId to claude_x\.$") $(rev '{"providerInstanceId":"claude_x"}' 'Review it') $(rev '{"providerInstanceId":"cdx"}' 'Review it') $(one 'target.providerInstanceId claude_x)')"
 rm "$CX/profiles/limited.json"
-check "BLOCK: a review on claude_p with codex free is told cdx or codex (T3's default instance, unlisted)" "2 1 1" "$(rev '{"providerInstanceId":"claude_p"}' 'Review it') $(one 'set target.providerInstanceId to cdx or codex\. Only when that call failed, launch on Claude (claude_x)')"
-# T3 also runs the default instance of each built-in driver its settings leave out (claudeAgent, codex; antigravity's is off by default)
-echo '{"enabledPlugins":{"mergeworthy@mergeworthy":true}}' > "$HOME/.claude/settings.json"
-printf '{"providerInstances":{"c_twin":{"driver":"claudeAgent","config":{"launchArgs":"--settings %s"}}}}' "$T/mwc/off.json" > "$HOME/.t3/userdata/settings.json"
-check "BLOCK: with mergeworthy on in ~/.claude and only a twin listed, the twin is told the unlisted default claudeAgent, which passes" "2 1 0" \
-  "$(res c_twin) $(grep -c "instance c_twin doesn't load mergeworthy.*providerInstanceId to claudeAgent\.$" "$T/err") $(res claudeAgent)"
-rm "$HOME/.claude/settings.json"
-printf '{"providerInstances":{"c_mw":{"driver":"claudeAgent","config":{"launchArgs":"--plugin-dir %s"}},"a_mw":{"driver":"antigravity","enabled":true}}}' "$T/mwp" > "$HOME/.t3/userdata/settings.json"
-mkdir -p "$HOME/.t3/userdata/providers/antigravity/$(printf a_mw | sha256sum | cut -d' ' -f1)/config/plugins/mergeworthy"
-check "BLOCK: with ~/.claude loading nothing and only a mergeworthy instance listed, the unlisted default claudeAgent, by id or by driverKind alone, is told c_mw; a driverKind antigravity passes, T3's default antigravity being off" "2 1 2 1 0" \
-  "$(res claudeAgent) $(grep -c "instance claudeAgent doesn't load mergeworthy.*providerInstanceId to c_mw\.$" "$T/err") $(impl '{"driverKind":"claudeAgent"}' '' research 'Research the cache') $(grep -c "instance claudeAgent, which.*providerInstanceId to c_mw\.$" "$T/err") $(impl '{"driverKind":"antigravity"}' '' research 'Research the cache')"
-rm "$HOME/.t3/userdata/settings.json"
+check "BLOCK: a review on claude_p with codex free is told cdx, the Codex instance with the newest session" "2 1 1" "$(rev '{"providerInstanceId":"claude_p"}' 'Review it') $(one 'set target.providerInstanceId to cdx\. Only when that call failed, launch on Claude (claude_x)')"
+rm "$HOME/.t3/userdata/statev2.sqlite"; (cd "$HOME/.mergeworthy/sessions" && rm s-c s-a s-mw s-cx s-y s-m s-pa2 s-h s-lmw s-x s-am)
 unset CODEX_HOME
 agent_rnd() { # description prompt
   local j; j=$(python3 -c 'import json,sys; print(json.dumps({"tool_name":"Agent","tool_input":{"description":sys.argv[1],"prompt":sys.argv[2]}}))' "$1" "$2")

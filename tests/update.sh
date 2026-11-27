@@ -62,7 +62,6 @@ check "~/.mergeworthy/current points at the new version" "$NEW" "$(readlink "$HO
 bash "$R/bin/mergeworthy-update" > "$T/out" 2>&1; check "every unit back active: exit" 0 $?
 # T3 Code's Antigravity instance `antigravity` gets the installed version's agy plugin as a link; antigravity_2 and ~/.gemini get nothing
 mkdir -p "$NEW/hooks" "$NEW/agy" "$HOME/.t3/userdata"; cp "$R/hooks/agy-link" "$R/hooks/t3_tasks.py" "$R/hooks/session_catalog.py" "$NEW/hooks/"; echo '{}' > "$NEW/agy/hooks.json"; printf '#!/bin/sh\n' > "$T/bin/agy"; chmod +x "$T/bin/agy"
-echo '{"providerInstances":{"antigravity":{"driver":"antigravity"},"antigravity_2":{"driver":"antigravity"}}}' > "$HOME/.t3/userdata/settings.json"
 prof() { echo "$HOME/.t3/userdata/providers/antigravity/$(printf '%s' "$1" | sha256sum | cut -d' ' -f1)/config/plugins"; }
 bash "$R/bin/mergeworthy-update" > "$T/out" 2>&1
 check "the antigravity instance's profile links the installed agy plugin; antigravity_2's and ~/.gemini have none" "$HOME/.mergeworthy/current/agy no no" \
@@ -112,8 +111,10 @@ if [ -d "$R/cli/node_modules" ]; then
     "$rc $(grep -c 'local/bin/gate-pass.*Permission denied' "$T/out") $(readlink "$(prof antigravity)/mergeworthy") $(grep -c '^codex plugin add' "$T/calls")"
   rm -rf "$HOME/.codex"; rm "$NEW/bin/zz-linked" "$HOME/.local/bin/zz-linked"; ln -sfn "$NEW" "$HOME/.mergeworthy/current"
 fi
-rm -r "$HOME/.t3/userdata/providers"; echo '{"providerInstances":{"antigravity":{"driver":"codex"}}}' > "$HOME/.t3/userdata/settings.json"
-bash "$R/bin/mergeworthy-update" > "$T/out" 2>&1; check "an instance \`antigravity\` on another driver gets no link" no "$([ -e "$HOME/.t3/userdata/providers" ] && echo yes || echo no)"
+# T3's session list: the instance `antigravity` runs Codex
+rm -r "$HOME/.t3/userdata/providers"; python3 -c 'import json, sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute("create table orchestration_v2_projection_provider_threads (thread_id text, driver text, provider_instance_id text, payload_json text)")
+c.execute("insert into orchestration_v2_projection_provider_threads values (?, ?, ?, ?)", ("t", "codex", "antigravity", json.dumps({"nativeThreadRef": {"nativeId": "n"}, "createdAt": "2026-11-01T00:00:00Z"}))); c.commit()' "$HOME/.t3/userdata/statev2.sqlite"
+bash "$R/bin/mergeworthy-update" > "$T/out" 2>&1; check "an instance \`antigravity\` whose sessions run another driver gets no link" no "$([ -e "$HOME/.t3/userdata/providers" ] && echo yes || echo no)"
 rm -r "$HOME/.t3" "$NEW/hooks" "$NEW/agy" "$T/bin/agy"
 
 # a watcher whose every thread closed retires right after its restart: it writes its folder's `retired` and stops its unit
@@ -166,7 +167,6 @@ check "the old script's update to this version: exit, both learning units remove
 # it repoints current, then runs the new tree's hooks/learn-units, which links it
 cp "$R/tests/fixtures/mergeworthy-update-fb5d9a0" "$PRE/bin/mergeworthy-update"; mkdir -p "$NEW/agy" "$HOME/.t3/userdata"
 cp "$R/hooks/learn-units" "$R/hooks/agy-link" "$R/hooks/t3_tasks.py" "$R/hooks/session_catalog.py" "$NEW/hooks/"; echo '{}' > "$NEW/agy/hooks.json"; printf '#!/bin/sh\n' > "$T/bin/agy"; chmod +x "$T/bin/agy"
-echo '{"providerInstances":{"antigravity":{"driver":"antigravity"},"antigravity_2":{"driver":"antigravity"}}}' > "$HOME/.t3/userdata/settings.json"
 ln -sfn "$PRE" "$HOME/.mergeworthy/current"; bash "$HOME/.local/bin/mergeworthy-update" > "$T/out" 2>&1; rc=$?
 check "main's mergeworthy-update to this version: exit, current, the antigravity instance linked in that run, antigravity_2 not" "0 $NEW $HOME/.mergeworthy/current/agy no" \
   "$rc $(readlink "$HOME/.mergeworthy/current") $(readlink "$(prof antigravity)/mergeworthy") $([ -e "$(prof antigravity_2)" ] && echo yes || echo no)"

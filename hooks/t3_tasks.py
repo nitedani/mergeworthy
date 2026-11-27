@@ -166,13 +166,6 @@ def enabled(instance, o):
     return next((v for v in (o.get('enabled'), flag) if isinstance(v, bool)), o.get('driver') not in OFF_BY_DEFAULT)
 
 
-def driver(instance, kind=None):
-    """The driver T3 Code runs provider instance `instance` with (claudeAgent, codex, antigravity), from its settings; else the driver
-    `kind` the launch names, else the id itself, as a built-in instance's id is its driver's."""
-    try: return (instances() or {})[instance]['driver']
-    except (KeyError, TypeError): return kind or instance
-
-
 @functools.cache
 def t3_claude_config_dir():
     """CLAUDE_CONFIG_DIR in T3 Code's own environment, which it passes to each Claude it starts: read in /proc from the server its
@@ -240,6 +233,19 @@ def without_mergeworthy(instance, kind=None):
     healthy one when the parent's runs another driver)."""
     known = instances() or {}
     return [i for i in ([instance] if instance else _enabled(known, kind)) if i in known and not loads_mergeworthy(i, known[i])]
+
+
+def driver(instance, kind=None):
+    """The driver of T3 Code's provider instance `instance` (claudeAgent, codex, antigravity) by a session of it in T3's session list;
+    else the driver `kind` the launch names, else the id itself, as a built-in instance's id is its driver's."""
+    r = _db(lambda c: c.execute(f'{SESSIONS} where provider_instance_id = ? limit 1', (instance,)).fetchone(), None) if instance else None
+    return r and r[1] or kind or instance
+
+
+def runs_plain(instance, kind=None):
+    """Whether a launch naming instance `instance`, or driver `kind` alone, may run without mergeworthy: its driver is judged and the
+    instance doesn't follow, or only the driver is named and T3 picks the instance."""
+    return bool(instance or kind) and judged(driver(instance, kind)) and (not instance or witness(instance) != 'follows')
 
 
 def result(content):

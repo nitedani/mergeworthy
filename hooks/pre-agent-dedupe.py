@@ -183,11 +183,11 @@ def codex_reset():
     return min(until) if until and min(until) > time.time() else None
 # Implementers run on Claude, reviews first on Codex (mergeworthy:delegate §Model class, §Reviewers), whichever host the session runs
 # on: a delegate_task with no target runs on the launching session's provider, Antigravity's under hooks/agy.py (MERGEWORTHY_HOST);
-# an Antigravity seat names its target, so a launch without one is refused there too. Each refusal names the instances of the
-# driver it asks for that load mergeworthy, so the target it names passes the instance check below
-# a linked environment's instances are in its own settings, which this machine can't read: there the driver's own id is named
+# an Antigravity seat names its target, so a launch without one is refused there too. Each refusal names one instance of the driver
+# it asks for that passes the instance check below (t3_tasks.instead); another linked environment's sessions aren't here, so there it
+# names the driver's own id
 here = t3_tasks.here(req.environment)
-targets = lambda kind: (' or '.join(t3_tasks.mergeworthy_instances(kind)) if here else kind) or f"an instance of {kind} that loads mergeworthy, which none does now"
+targets = lambda kind: (t3_tasks.instead(kind) if here else kind) or f"an instance of {kind} that loads mergeworthy, which no session here has shown yet: open one thread on such an instance first"
 drivers = req.drivers or {'antigravity' if os.environ.get('MERGEWORTHY_HOST') == 'antigravity' else 'claudeAgent'}
 if req.t3 and str(req.tool).endswith('delegate_task') and 'antigravity' in drivers and (k.builds or not req.providers):
     why = ["no implementer runs on Antigravity (mergeworthy:delegate §Model class)"] if k.builds else []
@@ -204,10 +204,12 @@ elif req.role == 'review' and req.t3 and not reset and 'claudeAgent' in drivers 
     sys.stderr.write(f"BLOCKED: an independent check starts on another company's model (mergeworthy:delegate §Reviewers): set target.providerInstanceId to {targets('codex')}. "
                      f"Only when that call failed, launch on Claude ({targets('claudeAgent')}) with `Fallback: <what failed>` in the task or the brief file it names.\n")
     refused()
-# an agent never runs on a T3 instance that loads no mergeworthy; a t3_thread_launch (the user's) and a linked environment pass
-elif req.t3 and str(req.tool).endswith('delegate_task') and here and (plain := t3_tasks.without_mergeworthy(req.instance, req.kind)):
-    what = f"T3's instance {req.instance}" if req.instance else f"driverKind {req.kind} alone may run on T3's instance {' or '.join(plain)}, which"
-    sys.stderr.write(f"BLOCKED: {what} doesn't load mergeworthy, so this agent would run without its skills and hooks: "
+# an agent runs only on a T3 instance whose newest session loaded mergeworthy; a t3_thread_launch (the user's) and a linked environment pass
+elif req.t3 and str(req.tool).endswith('delegate_task') and here and t3_tasks.runs_plain(req.instance, req.kind):
+    what = (f"driverKind {req.kind} alone lets T3 pick an instance, which may load no mergeworthy" if not req.instance else
+            f"T3's instance {req.instance} ran its newest session without mergeworthy" if t3_tasks.witness(req.instance) == 'plain' else
+            f"T3's instance {req.instance} has no session yet that shows it loads mergeworthy")
+    sys.stderr.write(f"BLOCKED: {what}, so this agent could run without its skills and hooks: "
                      f"set target.providerInstanceId to {targets(t3_tasks.driver(req.instance, req.kind))}.\n")
     refused()
 # T3 answers a delegate_task whose clientRequestId it has seen with that earlier task's result, without running anything.
