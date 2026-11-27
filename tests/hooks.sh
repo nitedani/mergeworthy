@@ -1402,7 +1402,7 @@ check "a retry of the same clientRequestId within 10 minutes passes" 0 "$(cid r-
 python3 -c 'import json,os,time; p=os.path.expanduser("~/.claude/agent-client-request-ids.json"); d=json.load(open(p)); d["r-1"]=time.time()-3600; json.dump(d,open(p,"w"))'
 check "BLOCK: a clientRequestId reused later (T3 replays the old result)" 2 "$(cid r-1)"
 for i in $(seq 40); do (cid_in "c-$i" | python3 "$R/hooks/pre-agent-dedupe.py" register 2>/dev/null || echo crash) & done > "$T/cid.out"; wait
-check "40 launches registering at once: none crashes, none is lost" "0 40" "$(grep -c crash "$T/cid.out") $(python3 -c 'import json,os; print(sum(k.startswith("c-") for k in json.load(open(os.path.expanduser("~/.claude/agent-client-request-ids.json")))))')"
+check "40 launches registering at once: none crashes, none is lost, each with its id and its exact request" "0 40 40" "$(grep -c crash "$T/cid.out") $(python3 -c 'import json,os; ids = [k for k in json.load(open(os.path.expanduser("~/.claude/agent-client-request-ids.json"))) if k.startswith("c-")]; print(sum(" " not in k for k in ids), sum(" " in k for k in ids))')"
 rnd() { # clientRequestId task [role]: a review round's exit code, registered when it passes
   local j; j=$(python3 -c 'import json,sys; print(json.dumps({"tool_name":"mcp__t3-code__delegate_task","tool_input":{"task":sys.argv[2],"role":sys.argv[3],"clientRequestId":sys.argv[1]}}))' "$1" "$2" "${3:-review}")
   printf '%s' "$j" | python3 "$R/hooks/pre-agent-dedupe.py" 2>"$T/err"; local r=$?; [ $r = 0 ] && printf '%s' "$j" | python3 "$R/hooks/pre-agent-dedupe.py" register; echo $r; }
@@ -1506,6 +1506,13 @@ check "BLOCK: a review or an implementer on an id no session shows and no driver
 ledger "claudeAgent claudeAgent s-mw 600 th" "claudeAgent claudeAgent s-mwp 190" "cx claudeAgent s-cx 300" "claude_2 claudeAgent s-plain 400"
 check "BLOCK: once the caller's own instance ran a newer session without mergeworthy, a refusal names cx, which passes" "2 1 0" \
   "$(res claude_2) $(grep -c 'providerInstanceId to cx\.$' "$T/err") $(res cx)"
+ledger "claudeAgent claudeAgent s-mw 600 th" "flip claudeAgent s-fy 350"; rec s-fy
+fl() { # [task]: a research delegate_task on flip with clientRequestId flip-cache, registered when it passes
+  local j; j=$(python3 -c 'import json,sys; print(json.dumps({"tool_name":"mcp__t3-code__delegate_task","session_id":"fl","tool_input":{"task":sys.argv[1],"title":"flip cache","role":"research","clientRequestId":"flip-cache","target":{"providerInstanceId":"flip"}}}))' "${1:-Research the flip cache}")
+  printf '%s' "$j" | T3CODE_THREAD_ID=th python3 "$R/hooks/pre-agent-dedupe.py" 2>"$T/err"; local r=$?; [ $r = 0 ] && printf '%s' "$j" | T3CODE_THREAD_ID=th python3 "$R/hooks/pre-agent-dedupe.py" register; python3 "$R/bin/agent-job" done 'flip cache' >/dev/null 2>&1; echo $r; }
+r="$(fl)"; ledger "claudeAgent claudeAgent s-mw 600 th" "flip claudeAgent s-fy 350" "flip claudeAgent s-fn 90"
+check "a retry of a registered request on an instance that has since run a session without mergeworthy passes (T3 answers it with that task); BLOCK: its id with another task" "0 0 2 1" \
+  "$r $(fl) $(fl 'Research the flip cache again') $(grep -c 'instance flip ran its newest session without mergeworthy' "$T/err")"
 ledger "agy_y antigravity s-y 900" "agy_y antigravity s-y2 300" "agy_x antigravity s-x 250"
 check "BLOCK: when no instance of a judged driver follows now, the refusal says so" "2 1" \
   "$(res agy_x) $(grep -c 'set target.providerInstanceId to an instance of antigravity that loads mergeworthy, which no session here has shown yet: open one thread on such an instance first\.$' "$T/err")"
@@ -1576,7 +1583,7 @@ check "BLOCK: a review on claude_p while every Codex account is used up is told 
   "$(rev '{"providerInstanceId":"claude_p"}' 'Review it') $(one "instance claude_p ran its newest session without mergeworthy.*providerInstanceId to claude_x\.$") $(rev '{"providerInstanceId":"claude_x"}' 'Review it') $(rev '{"providerInstanceId":"codex"}' 'Review it') $(one 'target.providerInstanceId claude_x)') $(rev '{"providerInstanceId":"cdx"}' 'Review it')"
 rm "$CX/profiles/limited.json"
 check "BLOCK: a review on claude_p with codex free is told cdx, the Codex instance with the newest session" "2 1 1" "$(rev '{"providerInstanceId":"claude_p"}' 'Review it') $(one 'set target.providerInstanceId to cdx\. Only when that call failed, launch on Claude (claude_x)')"
-rm "$HOME/.t3/userdata/statev2.sqlite"; (cd "$HOME/.mergeworthy/sessions" && rm s-c s-a s-mw s-cx s-y s-m s-pa2 s-h s-lmw s-x s-am)
+rm "$HOME/.t3/userdata/statev2.sqlite"; (cd "$HOME/.mergeworthy/sessions" && rm s-c s-a s-mw s-cx s-y s-m s-pa2 s-h s-lmw s-x s-am s-fy)
 unset CODEX_HOME
 agent_rnd() { # description prompt
   local j; j=$(python3 -c 'import json,sys; print(json.dumps({"tool_name":"Agent","tool_input":{"description":sys.argv[1],"prompt":sys.argv[2]}}))' "$1" "$2")

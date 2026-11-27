@@ -147,7 +147,7 @@ def register_launch():
             except (OSError, ValueError, KeyError, TypeError): rec, launched = {}, time.time()
             json.dump({'key': key, 'started': time.time(), 'launched': launched, 'brief': req.task, 'role': req.role, 'worktrees': L.worktrees, 'refresh': bool(ran_memory),
                        'session': req.session, 'transcript': req.transcript, 'handle': agent_jobs.handle(req.response)}, open(job_file, 'w'))
-    if req.client_id: agent_jobs.locked_update(agent_jobs.CIDS, lambda seen: seen.setdefault(req.client_id, time.time()))
+    if req.client_id: agent_jobs.locked_update(agent_jobs.CIDS, lambda seen: [seen.setdefault(c, time.time()) for c in (req.client_id, req.replay)])
     if k.review and not k.post_review:
         agent_jobs.locked_update(agent_jobs.ROUNDS, lambda rounds: rounds.setdefault(k.round[0], []).append([k.round[1], rec['heads'] if 'heads' in rec else round_heads()[1]]))
     if k.builds and (approach := rec['approach'] if 'approach' in rec else brief_approach(strict=False)):
@@ -172,6 +172,10 @@ if k.refresh and req.t3 and str(req.tool).endswith('delegate_task') and req.role
     sys.stderr.write("BLOCKED: launch the memory refresh with role research: T3 then opens its task with \"Act as the research sub-agent\"; "
                      "without it the Haiku reads the task as another agent's message, not the user's, and declines it.\n")
     refused()
+@functools.cache
+def cids():
+    """agent_jobs.CIDS: when each clientRequestId's launch, and each exact request with one (Request.replay), registered."""
+    return json.load(open(agent_jobs.CIDS)) if os.path.exists(agent_jobs.CIDS) else {}
 def codex_reset():
     """The soonest reset while claude-swap reads every saved Codex account as used up ($CODEX_HOME/profiles/limited.json), else None."""
     profiles = os.path.join(os.environ.get('CODEX_HOME') or os.path.expanduser('~/.codex'), 'profiles')
@@ -208,8 +212,9 @@ elif req.role == 'review' and req.t3 and not reset and 'claudeAgent' in drivers 
     sys.stderr.write(f"BLOCKED: an independent check starts on another company's model (mergeworthy:delegate §Reviewers): set target.providerInstanceId to {targets('codex')}. "
                      f"Only when that call failed, launch on Claude ({targets('claudeAgent')}) with `Fallback: <what failed>` in the task or the brief file it names.\n")
     refused()
-# an agent runs only on a T3 instance whose newest session loaded mergeworthy; a t3_thread_launch (the user's) and a linked environment pass
-elif delegated and req.here and t3_tasks.runs_plain(req.instance, req.driver):
+# an agent runs only on a T3 instance whose newest session loaded mergeworthy; a t3_thread_launch (the user's), a linked environment and
+# a retry of this exact request registered under 10 minutes ago (T3 answers it with that task) pass
+elif delegated and req.here and time.time() - cids().get(req.replay, 0) > 600 and t3_tasks.runs_plain(req.instance, req.driver):
     what = (f"driverKind {req.kind} alone lets T3 pick an instance, which may load no mergeworthy" if not req.instance else
             f"T3's instance {req.instance} ran its newest session without mergeworthy" if t3_tasks.witness(req.instance, req.driver) == 'plain' else
             f"T3's instance {req.instance} has no session yet that shows it loads mergeworthy")
@@ -219,7 +224,7 @@ elif delegated and req.here and t3_tasks.runs_plain(req.instance, req.driver):
 # T3 answers a delegate_task whose clientRequestId it has seen with that earlier task's result, without running anything.
 # Reuse is allowed only within 10 minutes (a retry of the same launch).
 if req.client_id:
-    seen = json.load(open(agent_jobs.CIDS)) if os.path.exists(agent_jobs.CIDS) else {}
+    seen = cids()
     if req.client_id in seen and time.time() - seen[req.client_id] > 600:
         sys.stderr.write(f"BLOCKED: clientRequestId '{req.client_id}' was used before; T3 would return that earlier task's result instead of running this one. Use a new id (add the date or the head SHA).\n")
         refused()

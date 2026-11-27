@@ -3,7 +3,7 @@
 brief, what the agent is told (the launch's own text plus each file it executes: one it says to follow, execute or do, or whose
 path names it a brief, ticket or prompt; never an installed skill or a project file), the other .md files it names, the
 checkouts its brief names, and those it says it works in."""
-import os, re
+import hashlib, json, os, re
 from shellcmd import transcript
 from t3_tasks import driver, here, under_t3
 from work_folder import git_top, task_of
@@ -62,6 +62,7 @@ class Request:
         self.title = str(ti.get('title') or self.description).strip()  # the Agent tool names its launch by its description
         self.client_id = str(ti.get('clientRequestId') or '')
         self.round_name = (self.client_id or self.description).strip()
+        self.replay = self.client_id and f'{self.client_id} {hashlib.sha256(json.dumps(ti, sort_keys=True).encode()).hexdigest()[:16]}'  # this exact request
         self.role, self.background = ti.get('role'), ti.get('run_in_background') is not False
         target = ti.get('target') or {}
         self.providers = {target.get('providerInstanceId'), target.get('driverKind')} - {None, ''}
