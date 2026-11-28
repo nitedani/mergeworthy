@@ -2045,6 +2045,13 @@ while re.search(r'<[^<>\n]+>', body): body = re.sub(r'<[^<>\n]+>', 'it', body)
 print(body)
 PY
 check "the implementer template filled as it says passes, by Agent" 0 "$(flaunch Agent '' "$AF/brief-tpl.md")"
+check "the newest record passes when its Approach path is in backticks" 0 \
+  "$(abrief $'You implement the fix in '"$AT"$'.\nApproach: `'"$T/ab1.md"'`')"
+AN="$T/abr-nested"; git init -q "$AN"; git -C "$AN" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a
+mkdir -p "$T/notes.md"; cp "$T/ab1.md" "$T/notes.md/approach.md"
+(cd "$AN" && bash "$R/bin/pr-steps" approach "$T/notes.md/approach.md" >/dev/null)
+check "the newest record passes when its Approach path goes through a directory named notes.md" 0 \
+  "$(abrief $'You implement the fix in '"$AN"$'.\nApproach: '"$T/notes.md/approach.md")"
 # a brief file the launch says to do, in the work folder's briefs/, is the brief every rule reads: its Approach, project file and standard lines count
 LB="$HOME/.mergeworthy/work/lb/briefs"; mkdir -p "$LB"
 printf 'You implement the fix in %s.\nThe project file: ~/.mergeworthy/projects/o/r.md\nStandard: ~/.mergeworthy/current/skills/code/SKILL.md%s\n' "$T/oc" "$AFX" > "$LB/impl-race.md"

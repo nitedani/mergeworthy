@@ -62,7 +62,7 @@ def round_heads():
 def brief_approach(strict=True):
     """(record file, its newest line's time, the unchanged reason or '') of an implementer brief's Approach line; when it has none,
     None, refusing first when strict (the PRE call)."""
-    m = re.search(r'^[ \t>*-]*Approach:\s*(\S+\.md)\b(.*)$', brief, re.M)
+    m = re.search(r'^[ \t>*-]*Approach:\s*[`\'"]?([^\s`\'"]+\.md)\b[`\'"]?(.*)$', brief, re.M)
     if not m:
         if strict:
             sys.stderr.write("BLOCKED: an implementer brief names the approach it builds (mergeworthy:pull-request step 5, delegate/implementer.md): "
