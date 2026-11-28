@@ -10,7 +10,7 @@ PostToolUse hook's block reason and context to the model, continuing a turn that
 its continuation; nothing is refused for it. agy's own subagents (swarm) run no hooks, so they are refused."""
 import datetime, json, os, re, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-import session_catalog
+import session_catalog, t3_tasks
 HERE = os.path.dirname(os.path.realpath(__file__))
 ROOT = os.path.dirname(HERE)
 TOOLS = {'run_command': 'Bash', 'read_file': 'Read', 'write_file': 'Write', 'edit_file': 'Edit'}
@@ -293,12 +293,12 @@ def main(name, d):
     ev = Event(d)
     if name == 'SessionStart':
         # of Claude Code's SessionStart duties (hooks/session-start), the ones agy needs: old files pruned, the bin/ commands on
-        # PATH, the catalog recorded, and the hooks hooks.json runs through hooks/run; session-start itself, which prints the
-        # always-on rules agy loads from agy/rules, doesn't run
+        # PATH, the catalog recorded, the T3 session list's fault said (t3_tasks.unlisted), and the hooks hooks.json runs through
+        # hooks/run; session-start itself, which prints the always-on rules agy loads from agy/rules, doesn't run
         prune(DIR)
         subprocess.run([os.path.join(HERE, 'bin-links')])
         session_catalog.record(ev.session, ROOT, 'startup')
-        return answer(name, run('SessionStart', {**ev.base('SessionStart'), 'source': 'startup'})[1])
+        return answer(name, run('SessionStart', {**ev.base('SessionStart'), 'source': 'startup'})[1] + list(filter(None, [t3_tasks.unlisted()])))
     if not os.path.exists(session_catalog.path(ev.session)):  # a conversation reopened (session/load, resume) after its record went
         session_catalog.record(ev.session, ROOT, 'resume')
     c = d.get('toolCall') or {}
