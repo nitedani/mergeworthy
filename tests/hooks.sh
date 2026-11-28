@@ -2045,6 +2045,8 @@ while re.search(r'<[^<>\n]+>', body): body = re.sub(r'<[^<>\n]+>', 'it', body)
 print(body)
 PY
 check "the implementer template filled as it says passes, by Agent" 0 "$(flaunch Agent '' "$AF/brief-tpl.md")"
+printf 'You implement the fix in %s.\nApproach: `%s`\n' "$AT" "$T/ab1.md.bak" > "$AF/brief-bak.md"
+check "a backticked backup path does not pass as the newest Approach record" 2 "$(flaunch Agent '' "$AF/brief-bak.md")"
 check "the newest record passes when its Approach path is in backticks" 0 \
   "$(abrief $'You implement the fix in '"$AT"$'.\nApproach: `'"$T/ab1.md"'`')"
 AN="$T/abr-nested"; git init -q "$AN"; git -C "$AN" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a
@@ -2052,6 +2054,11 @@ mkdir -p "$T/notes.md"; cp "$T/ab1.md" "$T/notes.md/approach.md"
 (cd "$AN" && bash "$R/bin/pr-steps" approach "$T/notes.md/approach.md" >/dev/null)
 check "the newest record passes when its Approach path goes through a directory named notes.md" 0 \
   "$(abrief $'You implement the fix in '"$AN"$'.\nApproach: '"$T/notes.md/approach.md")"
+AQ="$T/abr-apostrophe"; git init -q "$AQ"; git -C "$AQ" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a
+mkdir -p "$T/O'Brien"; cp "$T/ab1.md" "$T/O'Brien/approach.md"
+(cd "$AQ" && bash "$R/bin/pr-steps" approach "$T/O'Brien/approach.md" >/dev/null)
+check "the newest record passes when its bare Approach path contains an apostrophe" 0 \
+  "$(abrief $'You implement the fix in '"$AQ"$'.\nApproach: '"$T/O'Brien/approach.md")"
 # a brief file the launch says to do, in the work folder's briefs/, is the brief every rule reads: its Approach, project file and standard lines count
 LB="$HOME/.mergeworthy/work/lb/briefs"; mkdir -p "$LB"
 printf 'You implement the fix in %s.\nThe project file: ~/.mergeworthy/projects/o/r.md\nStandard: ~/.mergeworthy/current/skills/code/SKILL.md%s\n' "$T/oc" "$AFX" > "$LB/impl-race.md"
