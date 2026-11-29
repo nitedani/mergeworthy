@@ -8,6 +8,7 @@ R=$(readlink -f "${1:-$(dirname "$0")/..}")
 export MERGEWORTHY_PYDEPS=${MERGEWORTHY_PYDEPS:-$HOME/.mergeworthy/pydeps}  # the shell parser the hooks run, installed once outside the temp HOME
 unset T3CODE_THREAD_ID  # a run from a T3 session tests the same hooks as one outside it; the T3 cases set it
 T=$(mktemp -d); export HOME="$T/home"; mkdir -p "$HOME/.claude" "$T/bin" "$T/fx"
+unset T3CODE_HOME  # T3 Code's data directory, which a run under T3 inherits; the cases use $HOME/.t3
 cat > "$T/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 # stub gh: answers `gh api <path>` from $FX/<path with / ? & = replaced by _>; exit 1 when the fixture is missing (a 404)
@@ -104,6 +105,14 @@ CLAUDE_PLUGIN_ROOT="$R" CLAUDE_PLUGIN_OPTION_BADGE=off bash "$R/hooks/session-st
 check "session-start writes the options it is given" 'MERGEWORTHY_BADGE=off' "$(cat "$HOME/.mergeworthy/settings.env")"
 rm -f "$HOME/.mergeworthy/settings.env"
 check "session-start still carries the always-on rules" yes "$(CLAUDE_PLUGIN_ROOT="$R" bash "$R/hooks/session-start" 2>/dev/null </dev/null | grep -q '^## Always-on rules (mergeworthy)' && echo yes || echo no)"
+# under T3 a session finds its own thread in T3's session list, which the instance check reads, or says so at start
+ssrow() { CLAUDE_PLUGIN_ROOT="$R" bash "$R/hooks/session-start" 2>/dev/null </dev/null | sed -n "s/^mergeworthy: T3's session list (.*statev2.sqlite) \([^,]*\),.*/\1/p"; }
+r="$(T3CODE_THREAD_ID=th-ss ssrow)|$(ssrow)"; mkdir -p "$HOME/.t3/userdata"
+python3 -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute("create table orchestration_v2_projection_provider_threads (thread_id text, driver text, provider_instance_id text, payload_json text)")
+c.execute("insert into orchestration_v2_projection_provider_threads values (?, ?, ?, ?)", ("th-ss", "claudeAgent", "claudeAgent", "{}")); c.commit()' "$HOME/.t3/userdata/statev2.sqlite"
+check "under T3 a session says at start that T3's session list can't be read, or holds no session of its thread; outside T3, or with its thread there, it says nothing" \
+  "can't be read||holds no session of this thread|" "$r|$(T3CODE_THREAD_ID=th-other ssrow)|$(T3CODE_THREAD_ID=th-ss ssrow)"
+rm "$HOME/.t3/userdata/statev2.sqlite"
 # an installed version older than the session's plugin (no hooks/bin-links): its bin/ commands still go on PATH
 OLDV="$T/old-install"; mkdir -p "$OLDV/bin"; touch "$OLDV/always-on.md"; : > "$OLDV/bin/old-only-tool"
 mkdir -p "$HOME/.claude/plugins"; echo "{\"plugins\":{\"mergeworthy@mergeworthy\":[{\"installPath\":\"$OLDV\"}]}}" > "$HOME/.claude/plugins/installed_plugins.json"
@@ -706,6 +715,16 @@ printf 'The lint says:\n\n```\nsay what is being done ('"'"'I'"'"'ll merge …'"
 check "an \"I'll\" inside a fenced code block is a tool's output, not a promise" 0 "$(gp)"
 printf 'The build fails:\n\n```\n3 foo();\n  ~~~\n```\n\nI'"'"'ll fix it in a follow-up PR.\n' > "$GD/r.md"; touch -d '+160 seconds' "$GD/r.md"
 check "BLOCK: a promise after a code block whose output holds a fence-like line (tsc's ~~~ underline)" "1 1" "$(gp) $(grep -c 'promises work' "$T/gp.out")"
+printf 'The benchmark ran client and server in separate processes on loopback.\n' > "$GD/r.md"; touch -d '+161 seconds' "$GD/r.md"
+check "a draft about separate processes passes gate-pass" 0 "$(gp)"
+printf 'The fix goes in a follow-up PR.\n' > "$GD/r.md"
+check "BLOCK: a follow-up PR needs a PROMISED line" "1 1" "$(gp) $(grep -c 'promises work' "$T/gp.out")"
+printf 'The fixes go in separate PRs.\n' > "$GD/r.md"
+check "BLOCK: separate PRs need a PROMISED line" "1 1" "$(gp) $(grep -c 'promises work' "$T/gp.out")"
+printf 'I’ll open a PR for the benchmark.\n' > "$GD/r.md"
+check "BLOCK: the draft's own ‘I’ll’ needs a PROMISED line" "1 1" "$(gp) $(grep -c 'promises work' "$T/gp.out")"
+printf 'Reply `merge` and I’ll squash-merge it.\n' > "$GD/r.md"
+check "a squash-merge offer with a curly apostrophe passes gate-pass" 0 "$(gp)"
 printf -- '- Run it:\n- ```bash\n  # I'"'"'ll open a PR for it\n  ```\n' > "$GD/r.md"; touch -d '+162 seconds' "$GD/r.md"
 check "an \"I'll\" inside a code block opened on a list line is not a promise" 0 "$(gp)"
 printf -- '- ```bash\n\t# I'"'"'ll open a PR for it\n\t```\n' > "$GD/r.md"; touch -d '+163 seconds' "$GD/r.md"
@@ -1393,7 +1412,7 @@ check "a retry of the same clientRequestId within 10 minutes passes" 0 "$(cid r-
 python3 -c 'import json,os,time; p=os.path.expanduser("~/.claude/agent-client-request-ids.json"); d=json.load(open(p)); d["r-1"]=time.time()-3600; json.dump(d,open(p,"w"))'
 check "BLOCK: a clientRequestId reused later (T3 replays the old result)" 2 "$(cid r-1)"
 for i in $(seq 40); do (cid_in "c-$i" | python3 "$R/hooks/pre-agent-dedupe.py" register 2>/dev/null || echo crash) & done > "$T/cid.out"; wait
-check "40 launches registering at once: none crashes, none is lost" "0 40" "$(grep -c crash "$T/cid.out") $(python3 -c 'import json,os; print(sum(k.startswith("c-") for k in json.load(open(os.path.expanduser("~/.claude/agent-client-request-ids.json")))))')"
+check "40 launches registering at once: none crashes, none is lost, each with its id and its exact request" "0 40 40" "$(grep -c crash "$T/cid.out") $(python3 -c 'import json,os; ids = [k for k in json.load(open(os.path.expanduser("~/.claude/agent-client-request-ids.json"))) if k.startswith("c-")]; print(sum(" " not in k for k in ids), sum(" " in k for k in ids))')"
 rnd() { # clientRequestId task [role]: a review round's exit code, registered when it passes
   local j; j=$(python3 -c 'import json,sys; print(json.dumps({"tool_name":"mcp__t3-code__delegate_task","tool_input":{"task":sys.argv[2],"role":sys.argv[3],"clientRequestId":sys.argv[1]}}))' "$1" "$2" "${3:-review}")
   printf '%s' "$j" | python3 "$R/hooks/pre-agent-dedupe.py" 2>"$T/err"; local r=$?; [ $r = 0 ] && printf '%s' "$j" | python3 "$R/hooks/pre-agent-dedupe.py" register; echo $r; }
@@ -1413,11 +1432,42 @@ check "BLOCK: a review on claudeAgent whose task, or the brief file it names, on
 impl() { # target-JSON [host] [role] [task]: a delegate_task's exit code under T3
   python3 -c 'import json,sys; print(json.dumps({"tool_name":"mcp__t3-code__delegate_task","session_id":"ag","tool_input":{"task":sys.argv[3],"title":"ag "+sys.argv[2],"role":sys.argv[2],"target":json.loads(sys.argv[1])}}))' "$1" "${3:-implementation}" "${4:-You implement the cache}" \
   | T3CODE_THREAD_ID=th MERGEWORTHY_HOST="${2:-}" python3 "$R/hooks/pre-agent-dedupe.py" 2>"$T/err"; echo $?; }
-mkdir -p "$HOME/.t3/userdata"; echo '{"providerInstances":{"antigravity_2":{"driver":"antigravity"},"claude_2":{"driver":"claudeAgent"}}}' > "$HOME/.t3/userdata/settings.json"
+# whether an instance follows mergeworthy is witnessed by its sessions: its newest one in T3's session list left the record each
+# mergeworthy session writes at start. ledger rows (into $LDB, else ~/.t3's): `instance driver native-id age-in-seconds [thread]`; rec: the ids with a record
+ledger() {
+  python3 - "${LDB:-$HOME/.t3/userdata/statev2.sqlite}" "$@" <<'EOF2'
+import json, sqlite3, sys, time
+c = sqlite3.connect(sys.argv[1]); c.execute('drop table if exists orchestration_v2_projection_provider_threads')
+c.execute('create table orchestration_v2_projection_provider_threads (provider_thread_id text, thread_id text, driver text, provider_instance_id text, payload_json text)')
+for n, row in enumerate(sys.argv[2:]):
+    i, d, native, age, *thread = row.split()
+    at = time.strftime('%Y-%m-%dT%H:%M:%S.000Z', time.gmtime(time.time() - float(age)))
+    c.execute('insert into orchestration_v2_projection_provider_threads values (?, ?, ?, ?, ?)', (f'p{n}', thread[0] if thread else f't{n}', d, i, json.dumps({'nativeThreadRef': {'nativeId': native}, 'createdAt': at})))
+c.commit()
+EOF2
+}
+rec() { mkdir -p "$HOME/.mergeworthy/sessions"; for s; do echo 'v graph startup -' > "$HOME/.mergeworthy/sessions/$s"; done; }
+wit() { PYTHONPATH="$R/hooks" python3 -c 'import sys, t3_tasks as t; print(*[getattr(t, f)(*a.split(",")) for f, a in (x.split(":") for x in sys.argv[1:])])' "$@"; }  # function:argument[,argument] ...
+mkdir -p "$HOME/.t3/userdata"
+ledger "claudeAgent claudeAgent s-mw 600 th" "cx claudeAgent s-cx 300" "cx claudeAgent s-cx-young 5" "claude_2 claudeAgent s-plain 400" "cnew claudeAgent s-new 5" \
+  "cold claudeAgent s-old $((31 * 86400))" "agy antigravity s-agy 100" "codex codex c1 900" "codex_b codex c2 120"
+rec s-mw s-cx s-agy s-old
+check "the witness: a recorded newest session follows, an unrecorded one is plain; one starting (unrecorded, under a minute) or older than a record is kept isn't counted, nor is an id with no session" \
+  "follows follows plain unseen unseen unseen" "$(wit witness:claudeAgent,claudeAgent witness:cx,claudeAgent witness:claude_2,claudeAgent witness:cnew,claudeAgent witness:cold,claudeAgent witness:nosuch,claudeAgent)"
+check "a driver is judged when a counted session of it left a record: claudeAgent and antigravity are, codex isn't" "True True False" "$(wit judged:claudeAgent judged:antigravity judged:codex)"
+check "a refusal's one instance: the caller's own for its driver, else that driver's most recently recorded one; for an unjudged driver its newest" "claudeAgent cx agy codex_b" \
+  "$(T3CODE_THREAD_ID=th wit instead:claudeAgent) $(wit instead:claudeAgent instead:antigravity instead:codex)"
+ledger "agy antigravity s-agy 900" "agy antigravity s-agy-new 300" "agy_2 antigravity s-agy2 200"
+check "a judged driver none of whose instances follows now (agy's newest session left no record) has no instance to send a refusal to" "True plain plain None" "$(wit judged:antigravity witness:agy,antigravity witness:agy_2,antigravity instead:antigravity)"
+echo 'not a database' > "$HOME/.t3/userdata/statev2.sqlite"
+check "an unreadable session list judges nothing, and names the driver's own id" "unseen False claudeAgent" "$(wit witness:claudeAgent,claudeAgent judged:claudeAgent instead:claudeAgent)"
+rm "$HOME/.t3/userdata/statev2.sqlite"; (cd "$HOME/.mergeworthy/sessions" && rm s-mw s-cx s-agy s-old)
+# the instances the rows below launch on: claudeAgent and antigravity load mergeworthy (their newest sessions left records), their twins don't
+ledger "claudeAgent claudeAgent s-c 300" "antigravity antigravity s-a 300" "antigravity_2 antigravity s-a2 300" "claude_2 claudeAgent s-c2 300"; rec s-c s-a
 check "BLOCK: under Antigravity an implementer with no target, naming claudeAgent; an implementer on an Antigravity target by instance or driver, under either host; an implementer brief in role general; role implementation with any task, refused as an implementer" "2 1 2 2 2 2 1 2 1" \
   "$(impl '{}' antigravity) $(grep -c 'no implementer runs on Antigravity.*with no target.*set target.providerInstanceId to claudeAgent' "$T/err") $(impl '{"providerInstanceId":"antigravity_2"}') $(impl '{"driverKind":"antigravity"}') $(impl '{"providerInstanceId":"antigravity"}' antigravity) $(impl '{"providerInstanceId":"antigravity"}' '' general 'You implement the cache') $(grep -c 'no implementer runs on Antigravity' "$T/err") $(impl '{"providerInstanceId":"antigravity"}' '' implementation 'Build the cache') $(grep -c 'no implementer runs on Antigravity' "$T/err")"
 check "on an Antigravity target a review, a design, research and a finality branch pass" "0 0 0 0" \
-  "$(impl '{"providerInstanceId":"antigravity"}' '' review 'Review it') $(impl '{"providerInstanceId":"antigravity"}' '' design 'Design the cache') $(impl '{"driverKind":"antigravity"}' '' research 'Research the cache') $(impl '{"providerInstanceId":"antigravity"}' '' general 'Draft the ideal cache design
+  "$(impl '{"providerInstanceId":"antigravity"}' '' review 'Review it') $(impl '{"providerInstanceId":"antigravity"}' '' design 'Design the cache') $(impl '{"providerInstanceId":"antigravity"}' '' research 'Research the cache') $(impl '{"providerInstanceId":"antigravity"}' '' general 'Draft the ideal cache design
 Fan-out: finality step 3')"
 check "BLOCK: under Antigravity a review or research with no target would run there, naming codex for the review and claudeAgent for research" "2 1 2 1" \
   "$(impl '{}' antigravity review 'Review it') $(grep -c "^BLOCKED: with no target this launch would run on this session's Antigravity: set target.providerInstanceId to codex" "$T/err") $(impl '{}' antigravity research 'Research the cache') $(grep -c "^BLOCKED: with no target this launch would run on this session's Antigravity: set target.providerInstanceId to claudeAgent" "$T/err")"
@@ -1435,10 +1485,94 @@ check "a seat's three research launches, one per provider (claudeAgent, codex, a
 for p in claudeAgent codex antigravity; do python3 "$R/bin/agent-job" done "$T/fx/cache.$p.debate.md" >/dev/null; done
 check "BLOCK: the same seat in the writer role design: the second launch waits for the first's checkout" "0 2 1" "$(seat claudeAgent '' design) $(seat codex '' design) $(grep -c 'another writer is working in a worktree' "$T/err")"
 python3 "$R/bin/agent-job" done "$T/fx/cache.claudeAgent.debate.md" >/dev/null
-echo '{"providerInstances":{"antigravity":{"driver":"codex"},"antigravity_2":{"driver":"antigravity"}}}' > "$HOME/.t3/userdata/settings.json"
+ledger "antigravity codex s-ax 300" "antigravity_2 antigravity s-a2 300"
 check "BLOCK: an implementer on a target naming the antigravity driver alone, while the instance id antigravity runs Codex, as the Antigravity instance does" "2 2" \
   "$(impl '{"driverKind":"antigravity"}') $(impl '{"providerInstanceId":"antigravity_2"}')"
-rm "$HOME/.t3/userdata/settings.json"
+# whether a launch's instance loads mergeworthy is what its own sessions left, whatever its id, name or config
+ledger "claudeAgent claudeAgent s-mw 600 th" "cx claudeAgent s-cx 300" "claude_2 claudeAgent s-plain 400" "cnew claudeAgent s-new 5" \
+  "agy_y antigravity s-y 200" "agy_x antigravity s-x 250" "codex codex c-1 900"
+rec s-mw s-cx s-y
+tl() { # instance: a t3_thread_launch's exit code under T3
+  python3 -c 'import json,sys; print(json.dumps({"tool_name":"mcp__t3-code__t3_thread_launch","tool_input":{"title":"tl","message":"Research the cache","modelSelection":{"instanceId":sys.argv[1],"model":"m"}}}))' "$1" \
+    | T3CODE_THREAD_ID=th python3 "$R/hooks/pre-agent-dedupe.py" 2>"$T/err"; echo $?; }
+res() { impl "{\"providerInstanceId\":\"$1\"}" '' research 'Research the cache'; }
+adv() { grep -o 'providerInstanceId \(to \)\{0,1\}[A-Za-z0-9_]*' "$T/err" | head -n1 | awk '{print $NF}'; }  # the instance the last refusal names first
+again() { impl "{\"providerInstanceId\":\"$(adv)\"}" '' "${1:-research}" "${2:-Research the cache}"; }  # [role task]: that launch retried there
+check "BLOCK: an instance whose newest session left no record, naming the caller's own instance of its driver, which passes" "2 1 0" \
+  "$(res claude_2) $(grep -c "^BLOCKED: T3's instance claude_2 ran its newest session without mergeworthy, so this agent could run without its skills and hooks: set target.providerInstanceId to claudeAgent\.$" "$T/err") $(again)"
+check "BLOCK: an Antigravity instance whose newest session left no record, naming that driver's most recently recorded instance, which passes" "2 1 0" \
+  "$(res agy_x) $(grep -c "instance agy_x ran its newest session without mergeworthy.*providerInstanceId to agy_y\.$" "$T/err") $(again)"
+check "a t3_thread_launch, a top-level thread the user asks for (perhaps the owner's plain A/B one), is never refused for its instance" "0 0" "$(tl claude_2) $(tl agy_x)"
+check "a launch on an instance that follows (cx, agy_y), on codex by id or driverKind, an id with no session or no target passes" "0 0 0 0 0 0" \
+  "$(res cx) $(res agy_y) $(res codex) $(impl '{"driverKind":"codex"}' '' research 'Research the cache') $(res nosuch) $(impl '{}' '' research 'Research the cache')"
+check "BLOCK: a driverKind alone of a judged driver, as T3 picks the instance: claudeAgent named the caller's own, antigravity agy_y; each passes" "2 1 0 2 1 0" \
+  "$(impl '{"driverKind":"claudeAgent"}' '' research 'Research the cache') $(grep -c "^BLOCKED: driverKind claudeAgent alone lets T3 pick an instance, which may load no mergeworthy.*providerInstanceId to claudeAgent\.$" "$T/err") $(again) $(impl '{"driverKind":"antigravity"}' '' research 'Research the cache') $(grep -c "driverKind antigravity alone.*providerInstanceId to agy_y\.$" "$T/err") $(again)"
+check "BLOCK: an instance whose only session is still starting is unseen, refused with a target that passes" "2 1 0" \
+  "$(res cnew) $(grep -c "instance cnew has no session yet that shows it loads mergeworthy.*providerInstanceId to claudeAgent\.$" "$T/err") $(again)"
+check "an instance with no session at all, named by its id alone, passes: nothing here knows its driver (an accepted edge, T3 checks the id)" 0 "$(res claude_new)"
+ledger "claudeAgent claudeAgent s-mw 600 th" "shared claudeAgent s-sh 800" "shared codex s-sh2 210" "moved claudeAgent s-mv 300"
+check "an id that ran Claude and now runs Codex is judged as Codex, by its newest session or by a driverKind it names before any Codex session: all pass" "0 0 0" \
+  "$(res shared) $(impl '{"providerInstanceId":"shared","driverKind":"codex"}' '' research 'Research the cache') $(impl '{"providerInstanceId":"moved","driverKind":"codex"}' '' research 'Research the cache')"
+check "BLOCK: a review or an implementer on an id no session shows and no driverKind names is asked for one; named, the provider rules decide; research passes" "2 1 2 0 2 2 1 0" \
+  "$(rev '{"providerInstanceId":"new_claude"}' 'Review it') $(grep -c "no session here shows which driver T3's instance new_claude runs.*name it in target.driverKind" "$T/err") $(rev '{"providerInstanceId":"new_claude","driverKind":"claudeAgent"}' 'Review it') $(rev '{"providerInstanceId":"new_claude","driverKind":"codex"}' 'Review it') $(impl '{"providerInstanceId":"new_agy"}' '' implementation "You implement the cache$AFX") $(impl '{"providerInstanceId":"new_agy","driverKind":"antigravity"}' '' implementation "You implement the cache$AFX") $(grep -c 'no implementer runs on Antigravity' "$T/err") $(res new_claude)"
+ledger "claudeAgent claudeAgent s-mw 600 th" "claudeAgent claudeAgent s-mwp 190" "cx claudeAgent s-cx 300" "claude_2 claudeAgent s-plain 400"
+check "BLOCK: once the caller's own instance ran a newer session without mergeworthy, a refusal names cx, which passes" "2 1 0" \
+  "$(res claude_2) $(grep -c 'providerInstanceId to cx\.$' "$T/err") $(again)"
+ledger "claudeAgent claudeAgent s-mw 600 th" "flip claudeAgent s-fy 350"; rec s-fy
+fl() { # [task]: a research delegate_task on flip with clientRequestId flip-cache, registered when it passes
+  local j; j=$(python3 -c 'import json,sys; print(json.dumps({"tool_name":"mcp__t3-code__delegate_task","session_id":"fl","tool_input":{"task":sys.argv[1],"title":"flip cache","role":"research","clientRequestId":"flip-cache","target":{"providerInstanceId":"flip"}}}))' "${1:-Research the flip cache}")
+  printf '%s' "$j" | T3CODE_THREAD_ID=th python3 "$R/hooks/pre-agent-dedupe.py" 2>"$T/err"; local r=$?; [ $r = 0 ] && printf '%s' "$j" | T3CODE_THREAD_ID=th python3 "$R/hooks/pre-agent-dedupe.py" register; python3 "$R/bin/agent-job" done 'flip cache' >/dev/null 2>&1; echo $r; }
+r="$(fl)"; ledger "claudeAgent claudeAgent s-mw 600 th" "flip claudeAgent s-fy 350" "flip claudeAgent s-fn 90"
+check "a retry of a registered request on an instance that has since run a session without mergeworthy passes (T3 answers it with that task); BLOCK: its id with another task" "0 0 2 1" \
+  "$r $(fl) $(fl 'Research the flip cache again') $(grep -c 'instance flip ran its newest session without mergeworthy' "$T/err")"
+ledger "agy_y antigravity s-y 900" "agy_y antigravity s-y2 300" "agy_x antigravity s-x 250"
+check "BLOCK: when no instance of a judged driver follows now, the refusal says so" "2 1" \
+  "$(res agy_x) $(grep -c 'set target.providerInstanceId to an instance of antigravity that loads mergeworthy, which no session here has shown yet: open one thread on such an instance first\.$' "$T/err")"
+# the accepted edges: removing mergeworthy from an instance lets launches through until one of its sessions shows it; adding it refuses
+# the instance, with a target that passes, until one session has started there
+ledger "mwx claudeAgent s-m 300"; rec s-m
+r="$(res mwx)"; ledger "mwx claudeAgent s-m 300" "mwx claudeAgent s-m2 5"; r="$r $(res mwx)"; ledger "mwx claudeAgent s-m 300" "mwx claudeAgent s-m2 120"
+check "removing mergeworthy from mwx: a launch passes, as one more does while its plain session is starting; then it is refused" "0 0 2" "$r $(res mwx)"
+ledger "claudeAgent claudeAgent s-mw 600 th" "padd claudeAgent s-pa 900"
+r="$(res padd) $(grep -c 'instance padd ran its newest session without mergeworthy.*providerInstanceId to claudeAgent\.$' "$T/err") $(again)"
+ledger "claudeAgent claudeAgent s-mw 600 th" "padd claudeAgent s-pa 900" "padd claudeAgent s-pa2 120"; rec s-pa2
+check "adding mergeworthy to padd: refused, naming claudeAgent, which passes, until a session on padd leaves its record" "2 1 0 0" "$r $(res padd)"
+echo 'not a database' > "$HOME/.t3/userdata/statev2.sqlite"
+check "with T3's session list unreadable nothing is refused for its instance" "0 0" "$(res claude_2) $(res agy_x)"
+rm "$HOME/.t3/userdata/statev2.sqlite"
+# T3 keeps its state under $T3CODE_HOME/userdata when that is set
+mkdir -p "$T/t3h/userdata"; LDB="$T/t3h/userdata/statev2.sqlite" ledger "agy_h antigravity s-h 300" "agy_hp antigravity s-hp 200"; rec s-h
+check "BLOCK: under T3CODE_HOME its session list counts: agy_hp refused naming agy_h, which passes" "2 1 0" \
+  "$(T3CODE_HOME="$T/t3h" res agy_hp) $(grep -c 'instance agy_hp.*providerInstanceId to agy_h\.$' "$T/err") $(T3CODE_HOME="$T/t3h" res agy_h)"
+mkdir -p "$T/t3a/userdata" "$T/agybin"; printf '#!/bin/sh\n' > "$T/agybin/agy"; chmod +x "$T/agybin/agy"
+T3CODE_HOME="$T/t3a" PATH="$T/agybin:$PATH" bash "$R/hooks/agy-link" 2>/dev/null
+check "agy-link links the plugin into the antigravity profile under T3CODE_HOME" "0 $HOME/.mergeworthy/current/agy" "$? $(readlink "$T/t3a/userdata/providers/antigravity/$(printf antigravity | sha256sum | cut -d' ' -f1)/config/plugins/mergeworthy")"
+# T3CODE_HOME as T3's resolveBaseDir reads it: trimmed, a leading ~/ for the home folder, made absolute (not ~user)
+AGL="providers/antigravity/$(printf antigravity | sha256sum | cut -d' ' -f1)/config/plugins/mergeworthy"; mkdir -p "$HOME/alt-t3/userdata" "$T/t3p/userdata"
+T3CODE_HOME='~/alt-t3' PATH="$T/agybin:$PATH" bash "$R/hooks/agy-link" 2>/dev/null; T3CODE_HOME="  $T/t3p  " PATH="$T/agybin:$PATH" bash "$R/hooks/agy-link" 2>/dev/null
+check "agy-link links under a T3CODE_HOME of ~/alt-t3 and of a padded absolute path; userdata() keeps ~nobody/x a relative path, as T3 does" \
+  "$HOME/.mergeworthy/current/agy $HOME/.mergeworthy/current/agy $T/~nobody/x/userdata" \
+  "$(readlink "$HOME/alt-t3/userdata/$AGL") $(readlink "$T/t3p/userdata/$AGL") $(cd "$T" && T3CODE_HOME='~nobody/x' PYTHONPATH="$R/hooks" python3 -c 'import t3_tasks; print(t3_tasks.userdata())')"
+rm -r "$T/agybin"
+mkdir -p "$T/t3s/userdata"; python3 -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute("create table orchestration_v2_projection_provider_threads (provider_thread_id text, thread_id text, payload_json text)")
+c.execute("""insert into orchestration_v2_projection_provider_threads values ('"'p1', 'thr-s', '{\"nativeThreadRef\":{\"nativeId\":\"s-s\"}}'"')"""); c.commit()' "$T/t3s/userdata/statev2.sqlite"
+check "the steward's T3 reads (steward.threads) use T3's state under T3CODE_HOME" "['thr-s']" "$(T3CODE_HOME="$T/t3s" PYTHONPATH="$R/hooks" python3 -c 'import steward; print(steward.threads("s-s"))')"
+# a T3 home whose path holds URI characters (space, #, ?, %20) is opened as that file, not another one a raw URI names
+for d in 'T3 #2' 'T3?backup' 'T3%20b'; do mkdir -p "$T/$d/userdata"; cp "$T/t3s/userdata/statev2.sqlite" "$T/$d/userdata/"; done
+mkdir -p "$T/T3 b/userdata"; python3 -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute("create table orchestration_v2_projection_provider_threads (provider_thread_id text, thread_id text, payload_json text)")
+c.execute("""insert into orchestration_v2_projection_provider_threads values ('"'p1', 'wrong-thr', '{\"nativeThreadRef\":{\"nativeId\":\"s-s\"}}'"')"""); c.commit()' "$T/T3 b/userdata/statev2.sqlite"
+check "the steward reads T3's state under a T3CODE_HOME with a space, # or ?, and under one spelled %20 next to one with a space" "['thr-s'] ['thr-s'] ['thr-s']" \
+  "$(for d in 'T3 #2' 'T3?backup' 'T3%20b'; do T3CODE_HOME="$T/$d" PYTHONPATH="$R/hooks" python3 -c 'import steward; print(steward.threads("s-s"))'; done | paste -sd' ')"
+# a target in another linked T3 environment runs on that machine's instances, whose sessions aren't here: not judged here
+echo env-here > "$HOME/.t3/userdata/environment-id"
+ledger "claudeAgent claudeAgent s-lc 300" "mw claudeAgent s-lmw 200" "shared claudeAgent s-lsh 200"; rec s-lmw
+check "a delegate_task on claudeAgent in another environment passes; BLOCK: the same in this environment, by its id or none, naming mw" "0 2 2 1" \
+  "$(impl '{"environmentId":"env-other","providerInstanceId":"claudeAgent"}' '' research 'Research the cache') $(impl '{"environmentId":"env-here","providerInstanceId":"claudeAgent"}' '' research 'Research the cache') $(impl '{"providerInstanceId":"claudeAgent"}' '' research 'Research the cache') $(grep -c 'providerInstanceId to mw\.$' "$T/err")"
+check "BLOCK: an implementer on Antigravity in another environment is told that environment's claudeAgent, not this one's mw" "2 1" \
+  "$(impl '{"environmentId":"env-other","driverKind":"antigravity"}') $(grep -c 'no implementer runs on Antigravity (mergeworthy:delegate §Model class): set target.providerInstanceId to claudeAgent\.$' "$T/err")"
+check "a review in another environment on an id this machine runs on Claude, named with driverKind codex, runs on Codex there and passes" 0 \
+  "$(rev '{"environmentId":"env-other","providerInstanceId":"shared","driverKind":"codex"}' 'Review it')"
+rm "$HOME/.t3/userdata/environment-id" "$HOME/.t3/userdata/statev2.sqlite"
 check "an exploring research agent on claudeAgent passes" 0 "$(rev '{"providerInstanceId":"claudeAgent"}' 'Explore it' research)"
 python3 -c 'import json; print(json.dumps({"tool_name":"mcp__t3-code__delegate_task","tool_input":{"task":"Review it","role":"review","target":{"providerInstanceId":"claudeAgent"},"clientRequestId":"r-1"}}))' \
   | T3CODE_THREAD_ID=th python3 "$R/hooks/pre-agent-dedupe.py" 2>"$T/err"
@@ -1452,6 +1586,18 @@ printf '{"a":{"until":%s}}' $((now + 3600)) > "$CX/profiles/limited.json"; r="$(
 lim $((now - 60)) $((now + 3600)); r="$r $(rev '{"providerInstanceId":"codex"}' 'Review it') $(rev '{"providerInstanceId":"claudeAgent"}' 'Review it')"
 rm "$CX/profiles/limited.json"; r="$r $(rev '{"providerInstanceId":"codex"}' 'Review it') $(rev '{"providerInstanceId":"claudeAgent"}' 'Review it')"
 check "a Codex account with room (none in limited.json, a reset past) or no limited.json: a review on codex passes, one on claudeAgent without a Fallback line is refused" "0 2 0 2 0 2" "$r"
+# a refusal names one target every check lets through: of the driver it asks for, the caller's own instance or the most recently recorded one
+ledger "claude_x claudeAgent s-x 300" "claude_p claudeAgent s-p 200" "agy_m antigravity s-am 300" "agy_p antigravity s-ap 200" "cdx codex c-1 300"; rec s-x s-am
+one() { echo "$(grep -c '^BLOCKED.*providerInstanceId' "$T/err") $(grep -c "$1" "$T/err")"; }  # the last message's refusals naming a target, and those naming $1
+IB="You implement the cache$AFX"; revagain() { rev "{\"providerInstanceId\":\"$(adv)\"}" 'Review it'; }  # a review retried where the last refusal says
+check "BLOCK: an implementer on agy_p or on driverKind antigravity alone is told one target, claude_x, which then passes" "2 1 1 0 2 1 1 0" \
+  "$(impl '{"providerInstanceId":"agy_p"}' '' implementation "$IB") $(one 'no implementer runs on Antigravity (mergeworthy:delegate §Model class): set target.providerInstanceId to claude_x\.$') $(again implementation "$IB") $(impl '{"driverKind":"antigravity"}' '' implementation "$IB") $(one 'providerInstanceId to claude_x\.$') $(again implementation "$IB")"
+lim $((now + 3600)) $((now + 3600))
+check "BLOCK: a review on claude_p while every Codex account is used up is told one target, claude_x, which then passes without a Fallback line; one on codex is told claude_x, which passes; one on cdx, a Codex instance whose accounts may be others, passes" "2 1 1 0 2 1 1 0 0" \
+  "$(rev '{"providerInstanceId":"claude_p"}' 'Review it') $(one "instance claude_p ran its newest session without mergeworthy.*providerInstanceId to claude_x\.$") $(revagain) $(rev '{"providerInstanceId":"codex"}' 'Review it') $(one 'target.providerInstanceId claude_x)') $(revagain) $(rev '{"providerInstanceId":"cdx"}' 'Review it')"
+rm "$CX/profiles/limited.json"
+check "BLOCK: a review on claude_p with codex free is told cdx, the Codex instance with the newest session, which passes" "2 1 1 0" "$(rev '{"providerInstanceId":"claude_p"}' 'Review it') $(one 'set target.providerInstanceId to cdx\. Only when that call failed, launch on Claude (claude_x)') $(revagain)"
+rm "$HOME/.t3/userdata/statev2.sqlite"; (cd "$HOME/.mergeworthy/sessions" && rm s-c s-a s-mw s-cx s-y s-m s-pa2 s-h s-lmw s-x s-am s-fy)
 unset CODEX_HOME
 agent_rnd() { # description prompt
   local j; j=$(python3 -c 'import json,sys; print(json.dumps({"tool_name":"Agent","tool_input":{"description":sys.argv[1],"prompt":sys.argv[2]}}))' "$1" "$2")
@@ -5602,6 +5748,8 @@ rm -rf "$HOME/.local/bin"; agt "$U"; agy_ev SessionStart >/dev/null
 check "agy: SessionStart links the bin/ commands an agy session runs (pr-steps, gate-pass, gh-watch-start) through ~/.mergeworthy/current" \
   "$HOME/.mergeworthy/current/bin/pr-steps $HOME/.mergeworthy/current/bin/gate-pass $HOME/.mergeworthy/current/bin/gh-watch-start" \
   "$(readlink "$HOME/.local/bin/pr-steps") $(readlink "$HOME/.local/bin/gate-pass") $(readlink "$HOME/.local/bin/gh-watch-start")"
+check "agy: under T3 a SessionStart whose thread T3's session list doesn't hold says so; outside T3 it says nothing" "1 0" \
+  "$(T3CODE_THREAD_ID=th-agy agy_ev SessionStart | inj | grep -c "T3's session list .* \(can't be read\|holds no session of this thread\)") $(agy_ev SessionStart | inj | grep -c "T3's session list")"
 # two sessions starting at once both record their catalog while both clear the same expired records
 SD="$HOME/.mergeworthy/sessions"; mkdir -p "$SD"; for i in $(seq 1500); do : > "$SD/old-$i"; done; touch -d 2000-01-01 "$SD"/old-*; rm -f "$SD/ag-a" "$SD/ag-b"
 for c in ag-a ag-b; do echo "{\"conversationId\":\"$c\",\"hookEventName\":\"SessionStart\"}" | python3 "$R/hooks/agy.py" SessionStart > "$T/$c.out" & done; wait
