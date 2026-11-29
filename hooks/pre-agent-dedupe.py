@@ -62,24 +62,25 @@ def round_heads():
 def brief_approach(strict=True):
     """(record file, its newest line's time, the unchanged reason or '') of an implementer brief's Approach line; when it has none,
     None, refusing first when strict (the PRE call)."""
-    m = re.search(r'^[ \t>*-]*Approach:\s*(\S+\.md)\b(.*)$', brief, re.M)
+    m = re.search(r'''^[ \t>*-]*Approach:\s*(?:`([^`\n]+?\.md)`|"([^"\n]+?\.md)"|'([^'\n]+?\.md)'|(\S+\.md)\b)(.*)$''', brief, re.M)
     if not m:
         if strict:
             sys.stderr.write("BLOCKED: an implementer brief names the approach it builds (mergeworthy:pull-request step 5, delegate/implementer.md): "
                              "a line `Approach: <abs path of approach.md>`, recorded first by `pr-steps approach` in the PR branch's checkout the brief names\n")
             refused()
         return None
-    named, recs, newest = os.path.realpath(os.path.expanduser(m[1])), {}, []
+    path = m[1] or m[2] or m[3] or m[4]
+    named, recs, newest = os.path.realpath(os.path.expanduser(path)), {}, []
     for p in (p for p in paths if not p.startswith('//')):  # the //host/… of a URL, not a path
         if (top := git_top(p)) and (r := branch_record(top, 'approach')) and os.path.isfile(r): recs[r] = top
     for r, top in sorted(recs.items()):
         rows = [l.split() for l in open(r) if len(l.split()) >= 3]
         if rows and os.path.realpath(rows[-1][1]) == named:
-            why = re.search(r'\(unchanged:\s*([^)]*\S)\s*\)', m[2])
+            why = re.search(r'\(unchanged:\s*([^)]*\S)\s*\)', m[5])
             return r, rows[-1][2], why[1] if why else ''
         if rows: newest.append(f"{top}: {rows[-1][1]}")
     if strict:
-        sys.stderr.write(f"BLOCKED: {m[1]} is not the newest `pr-steps approach` record of a checkout this brief names "
+        sys.stderr.write(f"BLOCKED: {path} is not the newest `pr-steps approach` record of a checkout this brief names "
                          + (f"(newest: {'; '.join(newest)})" if newest else "(no checkout this brief names has a record)")
                          + ": name the newest one, or record this one in the PR branch's checkout (mergeworthy:pull-request step 5) and name that checkout in the brief\n")
         refused()
