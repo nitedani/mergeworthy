@@ -482,6 +482,8 @@ def prog(t):
             continue
         if w not in WRAPPERS:
             return t
+        if w == 'command' and any(re.fullmatch(r'-\w*[vV]\w*', o) for o in itertools.takewhile(lambda o: o.startswith('-'), t[1:])):
+            return t  # `command -v X` only looks X up
         t = t[1:]
         while t and t[0].startswith('-'):
             t = t[2:] if t[0] in WRAPPERS[w] else t[1:]
