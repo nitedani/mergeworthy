@@ -1,7 +1,8 @@
 """The drift count behind pre-bash-guard's finality trigger (`finality` step 1 as a mechanism): which code files (not
 testpaths.NOT_CODE, not build output: testpaths.generated) the branch's own commits changed more than LIMIT times after its anchor:
 the last commit recorded as a finality, else the first recorded as a review (records.py NOTE_KIND). A finality's plan of n steps (the last
-`plan <n>` line pr-steps wrote in its note) lets each file the branch had changed by then take LIMIT + n. Building before any review counts
+`plan <n>` line pr-steps wrote in its note, else the fourth field of the last finality line in its pr-steps record, which a clone has
+where it has no note) lets each file the branch had changed by then take LIMIT + n. Building before any review counts
 nothing. Only the branch's own commits count (first parent): a merge commit is no change, nor are the commits it brings in (the guard
 passes none for a merge being made), nor is a maintainer's (AGENT_TRAILER): the drift is the agent's.
 A record is the commit's pr-steps record, or its note under records.py DRIFT_REF, which pr-steps writes first and every worktree of the
@@ -48,7 +49,9 @@ def over(d, head='HEAD', pending=None, amend=False):
     commits = [c.split('\n', 1) for c in log(d, '--first-parent', '--reverse', '--no-notes', f'--notes={DRIFT_REF}', '--format=%x00%H%n%N', head, '--not', base).split('\0')[1:]]
     start = anchor(commits)
     if not start: return {}
-    plan = int((re.findall(r'^plan (\d+)$', dict(commits)[start], re.M) or [0])[-1])
+    rec = commit_file(start)
+    recorded = re.findall(r'^finality \S+ \S+ (\d+)$', open(rec).read(), re.M) if os.path.exists(rec) else []
+    plan = int((re.findall(r'^plan (\d+)$', dict(commits)[start], re.M) or recorded or [0])[-1])
     planned = set(log(d, '--first-parent', '--no-diff-merges', '--no-renames', '--name-only', '-z', '--format=', start, '--not', base).split('\0')) if plan else set()
     limit = lambda f: LIMIT + (plan if f in planned else 0)
     count = {}
