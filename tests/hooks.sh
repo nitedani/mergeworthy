@@ -5357,6 +5357,11 @@ pn() { fx "$1"; echo 1 >> "$1/a.py"; rc "$1" -am reviewed; pre "$1" reverify "$T
   (cd "$1" && bash "$R/bin/pr-steps" finality "$1.md" >/dev/null); git -C "$1" notes --ref=drift show HEAD | grep '^plan'; }
 check "a 1-step plan, then an indented ## Tests heading with its own 1. and 2., records plan 1; a 2-step plan with a fenced column-one # comment between its steps records plan 2" "plan 1 plan 2" \
   "$(pn "$T/plansteps-heading" $'1. fold the patches\n\n  ## Tests\n1. a case\n2. another case\n') $(pn "$T/plansteps-fence" $'1. fold the patches\n```sh\n# comment\n```\n2. drop the special case\n')"
+# a clone of the branch, in the same home, has no drift note: the plan comes from the finality's record, which carries its size
+PC="$T/plan-c1"; plan12=; for i in $(seq 12); do plan12+="$i. step $i"$'\n'; done; pn "$PC" "$plan12" >/dev/null
+for i in 1 2 3 4 5 6 7; do echo "c$i" >> "$PC/a.py"; rc "$PC" -am "c$i"; done; git clone -q -b fix "$PC" "$PC-clone" 2>/dev/null; git -C "$PC-clone" remote set-head origin main
+dr() { python3 -c "import sys; sys.path.insert(0, '$R/hooks'); import drift; print(drift.over(sys.argv[1]))" "$1"; }
+check "a clone of a branch whose finality recorded a 12-step plan, which has no drift note, gives no drift after 7 changes to the planned file, as the first clone" "{} {}" "$(dr "$PC") $(dr "$PC-clone")"
 git -C "$SR" reset -q --soft origin/main; rc "$SR" -m squashed; for i in 1 2 3 4 5; do echo "s$i" >> "$SR/a.py"; rc "$SR" -am "s$i"; done; echo s6 >> "$SR/a.py"; git -C "$SR" add a.py; rs=$(bg 'git commit -m s6' "$SR")
 (cd "$SR" && bash "$R/bin/pr-steps" reverify "$T/rv.md" >/dev/null); for i in 6 7 8 9 10; do echo "s$i" >> "$SR/a.py"; rc "$SR" -am "s$i"; done; echo s11 >> "$SR/a.py"; git -C "$SR" add a.py
 check "a squash of the reviewed branch by a reset and a commit counts nothing; BLOCK: the 6th change since its next review" "0 2" "$rs $(bg 'git commit -m s11' "$SR")"

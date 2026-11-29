@@ -147,7 +147,8 @@ record() {
   local step=$1; shift
   grep -qsF " $(realpath "$out") " ~/.claude/pr-steps/"$sha" && { echo "$out is already recorded for $sha: each step has its own output" >&2; exit 1; }
   drift_note "$step"
-  for k in "$@"; do echo "$k $(realpath "$out") $(date -u +%FT%TZ)" >> ~/.claude/pr-steps/"$sha"; done
+  # a finality's line also holds its plan size, which a clone in this home reads where it has no note (hooks/drift.py)
+  for k in "$@"; do echo "$k $(realpath "$out") $(date -u +%FT%TZ)$([ "$k" != finality ] || echo " $plan")" >> ~/.claude/pr-steps/"$sha"; done
 }
 # build output, not code a reviewer reads: those of the paths on stdin, a line each, that testpaths.generated finds
 built() { python3 "$(dirname "$(realpath "$0")")/../hooks/testpaths.py" generated; }
