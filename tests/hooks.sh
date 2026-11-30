@@ -5630,6 +5630,10 @@ rt() { # command [cwd]: refused unasked, then passing once the user replies as t
 mkdir -p "$HOME/.mergeworthy/projects/nitedani-agent"; echo '# notes' > "$HOME/.mergeworthy/projects/nitedani-agent/notes.md"
 check "the reply each refusal asks the owner for lets that command through: a merge, a push to the default branch, a release, an ask-first command" "2 0 2 0 2 0 2 0" \
   "$(rt "$M") $(rt 'git push origin HEAD:main' "$OWN") $(rt 'gh release create v1.2.0 -R o/r') $(rt 't3-update')"
+check "only an imperative of the action's word asks: mergeldd, frissítsed, mergeljük and frissítsük pass; BLOCK: a pasted Updates page, a pasted PR list's restarts, a Releases heading, merges, merger, pushing, releasing, updater" "0 0 0 0 2 2 2 2 2 2 2 2" \
+  "$(said 'mergeldd'; lg "$M") $(said 'mergeljük'; lg "$M") $(said 'frissítsük'; lg 't3-update') $(said 'Igen, frissítsed és akkor kezdhetted a feladatokat, ahogy tudod csinálni az elkészíthetőeket.'; lg 't3-update') \
+$(said $'Select all pull requests: Pull requests\nOne command updates mergeworthy and restarts the registered live watchers by their real unit names'; lg 't3-update') $(said $'Updates\nUp 24 h'; lg 't3-update') $(said 'Releases'; lg 'git push origin HEAD:main' "$OWN") $(said 'merges it'; lg "$M") $(said 'merger #41'; lg "$M") \
+$(said 'pushing to main'; lg 'git push origin HEAD:main' "$OWN") $(said 'releasing v1.3.0'; lg 'gh release create v1.3.0 -R o/r') $(said 'updater'; lg 't3-update')"
 rm "$HOME/.mergeworthy/ask-first" "$HOME/.mergeworthy/projects/nitedani-agent/notes.md"
 # ---------- Antigravity (agy): hooks/agy.py runs Claude Code's hooks on agy's events and answers in agy's JSON ----------
 AG="$T/agy"; AGR="$AG/repo"; mkdir -p "$AG"; git init -q -b main "$AGR"; git -C "$AGR" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a
