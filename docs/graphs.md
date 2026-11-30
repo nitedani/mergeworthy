@@ -13,7 +13,7 @@ Generated from the skills by `docs/build-graphs.py`; edit the skills, then run i
 | `docs` | `delegate`, `converge`, `code` |
 | `evidence` | `delegate`, `converge`, `post` |
 | `finality` | `delegate`, `code`, `post`, `design`, `converge` |
-| `merging` | `code`, `converge`, `post`, `task`, `writing` |
+| `merging` | `code`, `converge`, `post`, `task`, `writing`, `docs` |
 | `open-issue` | `pull-request`, `task`, `delegate`, `evidence`, `writing`, `post` |
 | `post` | `pull-request`, `open-issue`, `writing`, `delegate`, `task` |
 | `pull-request` | `delegate`, `post`, `evidence`, `design`, `finality`, `code`, `docs`, `task`, `converge`, `merging`, `writing`, `reply` |
@@ -471,6 +471,7 @@ flowchart TB
   s2 -.-> r4[["post"]]
   s2 -.-> r5[["task"]]
   s2 -.-> r6[["writing"]]
+  s3 -.-> r7[["docs"]]
   start --> g0
 ```
 

@@ -5522,6 +5522,15 @@ $(said 'Review #41. Merge #40.'; lg "$M") $(said 'Merge #40, and review #41.'; l
 printf '## Merging\n- Merge each PR as soon as it is ready (gates, CI)\n' >> "$HOME/.mergeworthy/projects/o/r.md"
 check "a merge under the project file's standing order passes with no ask, or with another PR held back; BLOCK: the user's last message holding it back wins over the order, a past 'merged' too" "0 0 2 2 2 2" \
   "$(said 'thanks'; lg "$M") $(said "Don't merge #40."; lg "$M") $(said 'Dont merge pr when ready, I want to see it.'; lg "$M") $(said 'ne mergeld'; lg "$M") $(said "Don't merge #41."; lg "$M") $(said "I don't want it merged yet."; lg "$M")"
+base() { sed -i "s/\"baseRefName\":\"[^\"]*\"/\"baseRefName\":\"$1\"/" "$FX/pr_view_41"; cp "$FX/repos_o_r_compare_hd...main" "$FX/repos_o_r_compare_hd...$1"; }
+order() { sed -i '/^## Merging/,$d' "$HOME/.mergeworthy/projects/o/r.md"; printf '## Merging\n%s\n' "$1" >> "$HOME/.mergeworthy/projects/o/r.md"; }
+said 'thanks'
+check "a merge under an order naming a base, in backticks or bare, passes into that base; BLOCK: into another base, the order not named as worded otherwise; the order naming none passes into any" "0 0 2 0 0 0" \
+  "$(order '- Merge each PR into `carry` as soon as it is ready (owner)'; base carry; lg "$M") $(order '- Merge each PR into carry as soon as it is ready'; lg "$M") $(base main; lg "$M") $(grep -c "in no order's form" "$T/err") \
+$(order '- Merge each PR as soon as it is ready'; lg "$M") $(base carry; lg "$M"; base main)"
+check "BLOCK: a merge under a \`## Merging\` line in no order's form names the line and the forms; GitLab, whose base the guard doesn't read, takes only the order naming none" "2 1 2 0" \
+  "$(order '- Merge each other PR (into `carry`) as soon as it is ready (owner 2026-11-23)'; lg "$M") $(grep -c "holds '- Merge each other PR (into \`carry\`) as soon as it is ready (owner 2026-11-23)', in no order's form: an order is \`- Merge each PR as soon as it is ready\`, \`- Merge each PR into <base> as soon as it is ready\` or \`- Push to <branch>\`" "$T/err") \
+$(order '- Merge each PR into main as soon as it is ready'; lg 'glab mr merge 41 -R o/r') $(order '- Merge each PR as soon as it is ready'; lg 'glab mr merge 41 -R o/r')"
 sed -i '/^## Merging/,$d' "$HOME/.mergeworthy/projects/o/r.md"
 # --admin merges past the base's rules only on the owner's own user repo, every rule on the base from a ruleset GitHub lets them always bypass, no
 # classic protection, and on their ask: the typed one, or the project file's order; a repo with no project file has no standing order
@@ -5611,6 +5620,10 @@ check "BLOCK: a push whose remote.<name>.push sends it to the default branch, na
   "$(lg 'git push origin' "$OWN") $(lg 'git push' "$OWN") $(git -C "$OWN" config remote.origin.push 'refs/heads/*:refs/heads/*'; lg 'git push origin' "$OWN") $(grep -c "comes from git's config" "$T/err") \
 $(git -C "$OWN" config --unset remote.origin.push; git -C "$OWN" config push.default matching; lg 'git push' "$OWN") $(grep -c "comes from git's config" "$T/err")"
 git -C "$OWN" config --unset push.default
+check "a push to the default branch under \`- Push to main (directly, and deploy live) as soon as gates pass\` or with main in backticks passes; BLOCK: under \`- Push directly to main\`, naming that line and not the merge order beside it" "0 0 2 1 0" \
+  "$(printf '## Merging\n- Merge each PR as soon as it is ready\n- Push to main (directly, and deploy live) as soon as gates pass\n' >> "$HOME/.mergeworthy/projects/nitedani-agent/notes.md"; lg 'git push origin HEAD:main' "$OWN") \
+$(sed -i 's/^- Push to main (directly,/- Push to `main` (directly,/' "$HOME/.mergeworthy/projects/nitedani-agent/notes.md"; lg 'git push origin HEAD:main' "$OWN") \
+$(sed -i 's/^- Push to `main` (directly,/- Push directly to main (/' "$HOME/.mergeworthy/projects/nitedani-agent/notes.md"; lg 'git push origin HEAD:main' "$OWN") $(grep -c "holds '- Push directly to main (" "$T/err") $(grep -c "Merge each PR as soon as it is ready'" "$T/err"; sed -i '/^## Merging/,$d' "$HOME/.mergeworthy/projects/nitedani-agent/notes.md")"
 said 'looks good'; printf '## Merging\n- Push to main once the gates pass\n' >> "$HOME/.mergeworthy/projects/nitedani-agent/notes.md"
 check "a push to the default branch under the project file's \`- Push to main\` order passes, with another branch held back as words or inline code; without a project file it is unchanged" "0 0 0 0" \
   "$(lg 'git push origin HEAD:main' "$OWN") $(said "Don't push to scratch."; lg 'git push origin HEAD:main' "$OWN") $(said 'Don’t push to `scratch`.'; lg 'git push origin HEAD:main' "$OWN") $(said 'looks good'; rm "$HOME/.mergeworthy/projects/nitedani-agent/notes.md"; lg 'git push origin HEAD:main' "$OWN")"

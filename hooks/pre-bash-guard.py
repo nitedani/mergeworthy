@@ -160,8 +160,8 @@ def push_before_gates(url):
 
 # What runs only on the owner's ask: the words of a sentence that asks for it, the project file's `## Merging` order that stands in for one,
 # and the reply that asks for it
-ASKED_FOR = {'merge': (r'merge\w*', r'Merge each PR as soon as it is ready\b', 'merge'),
-             'push': (r'push(?!\w*\s+(?:for|back)\b)\w*|releas\w*|publish\w*', r'Push to {branch}(?!\S)', 'push'),  # a release asked for pushes its version commit
+ASKED_FOR = {'merge': (r'merge\w*', r'Merge each PR (?:into (`?){branch}\1 )?as soon as it is ready\b', 'merge'),  # into <base>: only a merge into it
+             'push': (r'push(?!\w*\s+(?:for|back)\b)\w*|releas\w*|publish\w*', r'Push to (`?){branch}\1(?!\S)', 'push'),  # a release asked for pushes its version commit
              'release': (r'releas\w*|publish\w*', None, 'release'),
              'ask-first': (r'update\w*|restart\w*|frissít\w*', None, 'update')}
 # the forms of those words that open an ask: the imperative, English or Hungarian (`mergeld`, `pusholj`, `frissítsd`); `merges`, `pushing`,
@@ -221,21 +221,28 @@ def project_file(repo):
 
 def need_ask(kind, what, repo=None, num=None, branch=None, strict=False):
     """Blocks what (a landing on repo's default branch, or an ask-first command) unless the message the user last typed asks for it, or
-    holds it back in no sentence while repo's project file holds kind's `## Merging` order; a landing on a repo with no project file passes,
-    unless strict (a merge past the base's rules)."""
+    holds it back in no sentence while repo's project file holds kind's `## Merging` order for branch (the branch pushed, the merged PR's
+    base; None: only an order naming no branch); a landing on a repo with no project file passes, unless strict (a merge past the base's
+    rules). A refusal names each `## Merging` line opening with kind's word (Merge, Push) that is no order for any branch, with the orders' forms."""
     repo = re.sub(r'^gitlab\.com/', '', repo or '') or None  # a GitLab project's project file is named by its path
-    _, order, reply = ASKED_FOR[kind]
+    _, form, reply = ASKED_FOR[kind]
+    line = lambda b: form and r'^[-*] +' + form.format(branch=b)  # the order's line for branch b, a regex
     text = project_file(repo)
     if text is None and kind != 'ask-first' and not strict: return
     sec = re.search(r'^## Merging\b[^\n]*\n(.*?)(?=^## |\Z)', text or '', re.M | re.S)
     asked = asks(last_typed(), kind, repo, num, branch)
-    if asked or asked is None and order and sec and re.search(r'^[-*] +' + order.format(branch=re.escape(branch or '')), sec[1], re.M):
+    order = line(re.escape(branch) if branch else '(?!)')
+    if asked or asked is None and order and sec and re.search(order, sec[1], re.M):
         return
+    # the lines opening with the action's word that are no order for any branch: a standing order worded otherwise
+    drift = [l[:80] for l in re.findall(rf'^[-*] +{kind}\b.*', sec[1] if sec and form else '', re.M | re.I) if not re.match(line(r'[^\s`]+'), l)]
     if kind == 'ask-first':
         block(f"{what} is on this machine's ~/.mergeworthy/ask-first list: it runs only when the message the user last typed asks for it "
               "(your own scheduled prompt, scope or goal is no ask). Say what it would restart and ask the owner to reply `update`")
     block(f"{what} lands on {repo}, which is the owner's: it needs their ask, in the message they last typed or the project file's "
-          f"`## Merging` order (your own scheduled prompt, scope or goal is none). Say it's ready and ask the owner to reply `{reply}` (mergeworthy:merging steps 3-4)")
+          f"`## Merging` order (your own scheduled prompt, scope or goal is none). Say it's ready and ask the owner to reply `{reply}` (mergeworthy:merging steps 3-4)"
+          + (f". Its `## Merging` holds {', '.join(map(repr, drift))}, in no order's form: an order is `- Merge each PR as soon as it is ready`, "
+             "`- Merge each PR into <base> as soon as it is ready` or `- Push to <branch>`, followed by the owner's words" if drift else ''))
 
 GITHUB_HOSTED = ('ubuntu-', 'windows-', 'macos-', 'xcode-')  # GitHub-hosted runners' labels: docs.github.com/en/actions/reference/runners/github-hosted-runners
 
@@ -1391,7 +1398,7 @@ def check(t, has_cd):
         admin = flag(rest, '--admin')
         if admin and (why := own_bypass(pr, run)):
             block(f"`gh pr merge --admin` bypasses {pr['baseRefName']}'s rules: only on the owner's own repo, where GitHub lets them always bypass every rule on it, and on their ask. Here {why}")
-        need_ask('merge', f"merging {pr['url']}" + (' past its base\'s rules (--admin)' if admin else ''), slug, pr['url'].rstrip('/').rsplit('/', 1)[1], strict=admin)
+        need_ask('merge', f"merging {pr['url']}" + (' past its base\'s rules (--admin)' if admin else ''), slug, pr['url'].rstrip('/').rsplit('/', 1)[1], pr['baseRefName'], strict=admin)
         if body[0].strip() and (bad := unproven_trailers(body[0], commits)):
             block(f"the squash body holds only `Co-authored-by: <name> <email>` lines naming human authors of the PR's commits, copied from `gh pr view <N> --json commits` "
                   f"(mergeworthy:merging step 4); not one: {bad[0]!r}")
