@@ -166,9 +166,9 @@ ASKED_FOR = {'merge': (r'merge\w*', r'Merge each PR as soon as it is ready\b', '
              'ask-first': (r'update\w*|restart\w*|frissít\w*', None, 'update')}
 # the forms of those words that open an ask: the imperative, English or Hungarian (`mergeld`, `pusholj`, `frissítsd`); `merges`, `pushing`,
 # `Updates` or `updater` only talk about the action, so a hold in their sentence still counts
-HU = r'(?:[oeö]?l(?:d+|j|jed|jad|j[áé]tok|j[eé]tek))?'
+HU = r'(?:[oeö]?l(?:d+|j|jed|jad|j[áé]tok|j[eé]tek|j[üu]k))?'
 IMPERATIVE = {'merge': rf'merge{HU}', 'push': rf'push{HU}|release{HU}|publish{HU}', 'release': rf'release{HU}|publish{HU}',
-              'ask-first': rf'update{HU}|restart{HU}|frissíts(?:d|ed|[eé]tek)?'}
+              'ask-first': rf'update{HU}|restart{HU}|frissíts(?:d|ed|[eé]tek|[üu]k)?'}
 NEGATED = re.compile(r"\b(?:don'?t|\w+n['’]t|do not|never|not|no|who|why|ne|nem|majd|várj|varj|wait|later|after|once|when|until|if|ha|miután)\b", re.I)
 # an ask opens a clause, after a list bullet, a please, a "let's" or a "can you" at most; "merge conflicts", "release notes" and "update plan"
 # name a thing, not the action
