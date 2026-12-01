@@ -35,7 +35,7 @@ deleted.
 Weekly, ~/.mergeworthy/disk-report.md lists the 20 largest folders under HOME unused for 14 days (neither written nor read) that no rule deletes.
 Deleting under the account's home and pruning Docker happen only when the watcher daemon of the main watch dir started the sweep
 (from_daemon); anything else deletes only in folders outside that home, a test's temp roots."""
-import datetime, fcntl, glob, json, os, pwd, re, shutil, stat, subprocess, sys, time
+import datetime, errno, fcntl, glob, json, os, pwd, re, shutil, stat, subprocess, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', 'hooks'))
 import agent_jobs, steward, work_folder
 
@@ -271,6 +271,24 @@ def busy(path):
     return in_use(path) or any(rx.search(t) for t in jobs_text())
 
 
+def take_ownership(path, st, first):
+    """Hand the directories of the tree path, still the inode st, to this process's user with sudo (a rootful container leaves
+    root-owned folders in a checkout), so remove() can run once more: deleting an entry needs only its parent directory. Files keep
+    their owner, as a hard link to a file outside the tree would pass a chown on; find -P follows no symlink and -xdev leaves mounts
+    alone. Raise OSError, naming first too, when sudo is missing or refuses."""
+    now = os.lstat(path)
+    if (now.st_dev, now.st_ino) != (st.st_dev, st.st_ino):
+        raise OSError(f'{path} is no longer the directory the sweep inspected')
+    authorized(path)
+    cmd = ['sudo', '-n', 'find', '-P', path, '-xdev', '-type', 'd', '-exec', 'chown', '-h', f'{os.getuid()}:{os.getgid()}', '--', '{}', '+']
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True)
+    except OSError as e:
+        raise OSError(f'{first}; sudo: {e}') from e
+    if r.returncode:
+        raise OSError(f'{first}; sudo find exited {r.returncode}: {r.stderr.strip()}')
+
+
 def delete(path, owner, dev, rule, age=DAY, vcs=True, skip=None):
     """Delete path, a candidate inside owner (its repo, or a loose node_modules' parent), unless it or owner must stay; None when it
     did (a dry run: would), else why not."""
@@ -286,7 +304,13 @@ def delete(path, owner, dev, rule, age=DAY, vcs=True, skip=None):
     if not DRY:
         record(nbytes, path, rule, 'deleting')
         try:
-            remove(path, st)
+            try:
+                remove(path, st)
+            except PermissionError as e:
+                if e.errno not in (errno.EACCES, errno.EPERM):
+                    raise
+                take_ownership(path, st, e)
+                remove(path, st)
         except OSError as e:
             print(f'disk-sweep: {path}: {e}', file=sys.stderr)
             record(nbytes, path, rule, 'failed')
