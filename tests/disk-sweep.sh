@@ -20,6 +20,12 @@ case "$1 $2 $3" in
   "info --format "*) echo "$DOCKER_ROOT"; exit 0 ;;
   "builder prune --help") echo '      --max-used-space bytes   Maximum amount of disk space allowed to keep for cache'; exit 0 ;;
 esac
+case "$1" in
+  ps) [ -z "${DOCKER_FAIL:-}" ] || { echo 'cannot list containers' >&2; exit 1; }; echo c15; echo c1; echo cnever; exit 0 ;;
+  inspect) d() { date -u -d "$1 days ago" +%Y-%m-%dT%H:%M:%S.000000000Z; }  # exited 15 days ago; exited 1 day ago, created 30; created 15 days ago, never ran
+    printf '[{"Id":"c15","Created":"%s","SizeRw":1000,"State":{"FinishedAt":"%s"}},{"Id":"c1","Created":"%s","SizeRw":2000,"State":{"FinishedAt":"%s"}},{"Id":"cnever","Created":"%s","SizeRw":3000,"State":{"FinishedAt":"0001-01-01T00:00:00Z"}}]\n' "$(d 40)" "$(d 15)" "$(d 30)" "$(d 1)" "$(d 15)"; exit 0 ;;
+  rm) exit 0 ;;
+esac
 case "$1 $2" in
   "image prune") echo 'Total reclaimed space: 1.5MB' ;;
   "builder prune") printf 'ID\tRECLAIMABLE\tSIZE\nTotal:\t2GB\n' ;;
@@ -62,7 +68,7 @@ sleep 0.2  # the sleep's cwd is set
 
 python3 "$R/bin/disk-sweep" > "$T/dry.out" 2> "$T/dry.err"; rc=$?
 check "without --delete it exits 0" 0 "$rc"
-check "without --delete it prints the clean worktree's node_modules and Docker's three prunes, with unknown sizes" "1 3 0" "$(grep -c " $WF/clean/node_modules c-ignored$" "$T/dry.out") $(grep -c '^[^ ]* ? docker:[a-z]* d-docker$' "$T/dry.out") $(wc -c < "$T/dry.err")"
+check "without --delete it prints the clean worktree's node_modules and Docker's container removal and three prunes, with unknown sizes" "1 4 1 0" "$(grep -c " $WF/clean/node_modules c-ignored$" "$T/dry.out") $(grep -c '^[^ ]* ? docker:[a-z]* d-docker$' "$T/dry.out") $(grep -c '^[^ ]* ? docker:container d-docker$' "$T/dry.out") $(wc -c < "$T/dry.err")"
 check "without --delete it deletes nothing, writes no log, calls no docker" "kept kept kept no 0" "$(there "$WF/clean/node_modules") $(there "$WF/drafts/node_modules") $(there "$HOME/.t3/worktrees/p/t3wt/node_modules") $([ -e "$HOME/.mergeworthy/disk-sweep.log" ] && echo yes || echo no) $(wc -l < "$DOCKER_LOG")"
 check "a second sweep while one runs is refused" "1 1" "$(flock "$HOME/.mergeworthy/disk-sweep.lock" python3 "$R/bin/disk-sweep" 2>"$T/lock.err" >/dev/null; echo $?) $(grep -c 'another sweep is running' "$T/lock.err")"
 : > "$DOCKER_LOG"
@@ -185,10 +191,11 @@ check "from_daemon: the daemon's tree on the main watch dir yes; another main di
 PRUNE='m.INSTALLED, m.main_watch_dir, m.DRY = sys.argv[2], lambda: sys.argv[3], False; print(m.prune_docker())'
 : > "$DOCKER_LOG"; got=$(daemon "$PRUNE" "$I/bin/disk-sweep")
 CAP=$(( $(df -B1 --output=size "$T" | tail -1) / 10 ))
-check "Docker from the daemon's tree: version, every unused image and the build cache older than 14 days, then the build cache down to a tenth of the filesystem holding Docker's root dir; never containers or volumes" "0 version|image prune -a -f --filter until=336h|builder prune -f --filter until=336h|info --format {{.DockerRootDir}}|builder prune --help|builder prune -f --max-used-space $CAP|" "$got $(tr '\n' '|' < "$DOCKER_LOG")"
-check "Docker's reclaimed sizes are logged" "1500000 docker:image|2000000000 docker:builder|2000000000 docker:builder|" "$(grep d-docker "$LOG" | cut -d' ' -f2,3 | tr '\n' '|')"
+check "Docker from the daemon's tree: version, each container stopped 14 days ago or more removed with rm and no -v (not one exited 1 day ago, created 30 days ago; one created 15 days ago that never ran is), every unused image and the build cache older than 14 days, then the build cache down to a tenth of the filesystem holding Docker's root dir; never volumes" "0 version|ps -aq --filter status=exited --filter status=created --filter status=dead|inspect --size c15 c1 cnever|rm c15|rm cnever|image prune -a -f --filter until=336h|builder prune -f --filter until=336h|info --format {{.DockerRootDir}}|builder prune --help|builder prune -f --max-used-space $CAP|" "$got $(tr '\n' '|' < "$DOCKER_LOG")"
+check "Docker's reclaimed sizes are logged" "1000 docker:container|3000 docker:container|1500000 docker:image|2000000000 docker:builder|2000000000 docker:builder|" "$(grep d-docker "$LOG" | cut -d' ' -f2,3 | tr '\n' '|')"
 got=$(DOCKER_FAIL=1 daemon "$PRUNE" "$I/bin/disk-sweep" 2> "$T/prune.err")
-check "a prune that fails returns 1, its stderr reported, no log line written" "1 2 3" "$got $(grep -c 'daemon is shutting down' "$T/prune.err") $(grep -c d-docker "$LOG")"
+check "a container listing or prune that fails returns 1, its stderr reported, no log line written; the prunes still run" "1 2 5" "$got $(grep -c 'daemon is shutting down' "$T/prune.err") $(grep -c d-docker "$LOG")"
+grep -q 'cannot list containers' "$T/prune.err"; check "a failing container listing is reported like the other prune failures" 0 "$?"
 
 # a dry run selects as a deleting run does: not a node_modules whose repo a process holds a file in, or starts working in while it runs
 H5="$T/home5"; D="$H5/d-work"; mkdir -p "$H5/.mergeworthy"
