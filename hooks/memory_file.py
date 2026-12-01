@@ -17,6 +17,7 @@ DATE = re.compile(r'(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}))?')
 KEEP = 48_000  # Standing characters memory.md keeps; older items move to the archive of their month
 AIM, CAP = 6000, 7500  # digest characters: with the refresh order, under Claude Code's 10,000-character hook output limit
 REG = os.path.expanduser('~/.mergeworthy/memory-roots.txt')
+CACHE = 2  # thread_logs' cache version: raised when orchestrator() counts a log differently
 
 def roots():
     dirs = [l.strip() for l in open(REG)] if os.path.exists(REG) else []
@@ -63,18 +64,19 @@ def texts(o):
     return [c] if isinstance(c, str) else [b.get('text', '') for b in c or [] if b.get('type') == 'text']
 
 HANDOFF = 'Context handoff ('  # how T3 Code opens the session it hands a thread to
+RELAY = '[T3 Code: the agent in T3 thread "{}" sent this message'  # how T3 Code opens a prompt the thread's agent sends another session
 
 def orchestrator(line, tid, cwd=None):
     """A log line that marks a later session of the orchestrator: a prompt naming its thread (T3 Code's context handoff).
-    A child session's log names the thread only in tool output. In the other provider's folder (cwd, the checkout memory.source
-    names) only T3's handoff itself counts, in an entry of that checkout: a prompt there that only mentions the thread is
-    another session's, and Antigravity's folder holds every checkout's conversations."""
+    A child session's log names the thread only in T3's relay header and tool output. In the other provider's folder (cwd,
+    the checkout memory.source names) only T3's handoff itself counts, in an entry of that checkout: a prompt there that only
+    mentions the thread is another session's, and Antigravity's folder holds every checkout's conversations."""
     if tid not in line:
         return False
     try: o = json.loads(line)
     except ValueError: return False
     if not prompt(o): return False
-    if cwd is None: return any(tid in t for t in texts(o))
+    if cwd is None: return any(tid in t and not t.startswith(RELAY.format(tid)) for t in texts(o))
     at = o.get('cwd') or ''
     return (at == cwd or at.startswith(cwd.rstrip('/') + '/')) and any(t.startswith(HANDOFF) and tid in t for t in texts(o))
 
@@ -86,10 +88,11 @@ def thread_logs(root, since=0.0):
     """The orchestrator's session logs modified since `since`: the session init ran in, and later ones its thread was handed
     to, under either provider T3 Code can switch the thread to (Claude Code's logs of the checkout, and hooks/agy.py's of
     Antigravity's conversations). Each file's checked position is cached, so a log is read once and a growing one only from
-    where it was checked."""
+    where it was checked; a cache of another CACHE is dropped, so a change to orchestrator() reads each log again once."""
     import agy
     src = source(root); cache_f = os.path.join(root, '.memory-orchestrator-logs.json')
     cache = json.load(open(cache_f)) if os.path.exists(cache_f) else {}
+    if cache.pop('version', None) != CACHE: cache = {}
     out, tid = [], src['thread']
     own = src['logdir']  # its provider's folder: missing, it fails, as memory is set up from it
     others = [d for d in dict.fromkeys((claude_logdir(src['cwd']), agy.DIR)) if d != own and os.path.isdir(d)]
@@ -114,7 +117,7 @@ def thread_logs(root, since=0.0):
             continue
         if hit:
             out.append(p)
-    json.dump(cache, open(cache_f, 'w'))
+    json.dump({**cache, 'version': CACHE}, open(cache_f, 'w'))
     return out
 
 def last_ts(p):

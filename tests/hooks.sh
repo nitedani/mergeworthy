@@ -1842,6 +1842,14 @@ mlog "$LD/kid.jsonl" 0.5 "a brief naming thread-1"  # a T3 child whose prompt na
 check "under T3, a child with its own thread whose prompt names the program's thread gets no digest and no order; with the program's thread id it gets both" "0 1 1" "$(T3CODE_THREAD_ID=thread-kid ss_mem "$OC" kid | grep -c 'standing memory\|is behind') $(T3CODE_THREAD_ID=thread-1 ss_mem "$OC" kid > "$T/ss.out"; grep -c 'is behind' "$T/ss.out") $(grep -c '^### Ruled out' "$T/ss.out")"
 check "under T3, a new session with no log yet gets the digest when its thread is the program's; another thread gets none" "1 0" "$(T3CODE_THREAD_ID=thread-1 ss_mem "$OC" fresh | grep -c '^### Ruled out') $(T3CODE_THREAD_ID=thread-2 ss_mem "$OC" fresh | grep -c 'standing memory\|is behind')"
 check "outside T3, only a session memory.source lists gets the memory: session B, a later session of the thread and one whose typed prompt names it get none; the init session gets the order and the digest" "0 0 0 1 1" "$(for s in sb later mention; do ss_mem "$OC" $s | grep -c 'standing memory\|is behind'; done | xargs) $(ss_mem "$OC" orch > "$T/ss.out"; grep -c 'is behind' "$T/ss.out") $(grep -c '^### Ruled out' "$T/ss.out")"
+mlog "$LD/relay.jsonl" 0.5 '[T3 Code: the agent in T3 thread "thread-1" sent this message, not the user.]
+
+A brief naming thread-1.'  # T3 relays the thread's agent's prompt to a child: the child's session, not the thread's
+tl() { python3 -c 'import os, sys; sys.path.insert(0, sys.argv[1]); import memory_file as mf; print(*sorted(os.path.basename(p) for p in mf.thread_logs(sys.argv[2])))' "$R/hooks" "$MR"; }
+stale() { python3 -c 'import json, os, sys; p = sys.argv[1]; json.dump({p: [os.path.getsize(p), True], **json.loads(sys.argv[2])}, open(sys.argv[3], "w"))' "$LD/relay.jsonl" "$1" "$MR/.memory-orchestrator-logs.json"; }
+check "thread_logs: a child whose prompt opens with T3's relay header naming the thread isn't the thread's, a handed-off session is; a cache of the old reading is read again once, the current one is kept" "0 1 0 1" \
+  "$(tl | grep -c relay.jsonl) $(tl | grep -c later.jsonl) $(stale '{}'; tl | grep -c relay.jsonl) $(stale '{"version": 2}'; tl | grep -c relay.jsonl)"
+rm "$MR/.memory-orchestrator-logs.json"
 python3 "$R/bin/memory-prep" prep "$MR" > "$T/prep.out"
 MB=$(sed -n 's/.*brief: //p' "$T/prep.out")
 check "the first prep takes the thread's last 24 hours only, from the init session and the handed-off one" "1 1 0 0 0 1" "$(grep -c 'USER\] said in the session init ran in' "$MR/memory-new.txt") $(grep -c 'USER\] never use cron' "$MR/memory-new.txt") $(grep -c 'an old ruling' "$MR/memory-new.txt") $(grep -c "another thread" "$MR/memory-new.txt") $(grep -c "a child's brief" "$MR/memory-new.txt") $(grep -c 'skills/delegate/memory-refresh.md' "$MB")"
