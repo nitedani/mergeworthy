@@ -117,6 +117,16 @@ mkdir -p "$T/killed/node_modules"; echo x > "$T/killed/node_modules/x"; age "$T/
 dsm 'm.DRY = False; m.empty = lambda fd, path=None: os.kill(os.getpid(), 9); p = sys.argv[3]; m.delete(p, os.path.dirname(p), os.lstat(p).st_dev, "c-ignored")' "$T/killed/node_modules"
 check "a sweep killed while deleting leaves the deletion's intent in the log" "137 1" "$? $(grep -c "^[^ ]* [0-9][0-9]* $T/killed/node_modules c-ignored deleting$" "$LOG")"
 
+# a candidate holding a folder the sweep's user can't delete from (a rootful container's output, here a 0555 folder): chowned through sudo, then deleted
+printf '#!/bin/sh\n# stub sudo: records its arguments; as the user real sudo is no use in a user namespace, so a chown is a chmod -R u+w of its last argument, or exit 1 when SUDO_FAIL is set\necho "$*" >> "%s/sudo.log"\n[ -z "$SUDO_FAIL" ] || { echo "sudo: a password is required" >&2; exit 1; }\nshift; [ "$1" = chown ] && eval "chmod -R u+w \\"\\${$#}\\""\n' "$T" > "$T/bin/sudo"; chmod +x "$T/bin/sudo"; : > "$T/sudo.log"
+for n in rooted refused; do mkdir -p "$T/$n/node_modules/out/sub"; echo x > "$T/$n/node_modules/out/sub/x"; age "$T/$n"; chmod 555 "$T/$n/node_modules/out/sub"; done
+del() { dsm 'm.DRY = False; p = sys.argv[3]; print(m.delete(p, os.path.dirname(p), os.lstat(p).st_dev, "c-ignored"))' "$1" 2>/dev/null; }
+got=$(del "$T/rooted/node_modules")
+check "a candidate whose deletion hits EACCES is chowned to the sweep's user through sudo -n chown -R -P --no-dereference and deleted on the retry" "None removed 1 1" "$got $(there "$T/rooted/node_modules") $(grep -c "^-n chown -R -P --no-dereference $(id -u):$(id -g) -- $T/rooted/node_modules$" "$T/sudo.log") $(grep -c "$T/rooted/node_modules c-ignored deleted$" "$LOG")"
+got=$(SUDO_FAIL=1 del "$T/refused/node_modules")
+check "a sudo that refuses leaves the failure: the tree kept, logged failed, the reason naming both errors" "kept 1 1 1" "$(there "$T/refused/node_modules/out/sub/x") $(grep -c "$T/refused/node_modules c-ignored failed$" "$LOG") $(grep -c "Permission denied.*sudo chown exited 1: sudo: a password is required" <<< "$got") $(grep -c "^-n chown.* -- $T/refused/node_modules$" "$T/sudo.log")"
+chmod -R u+w "$T/refused"
+
 # data a rebuild can't restore inside a candidate: a nested checkout with an unpushed commit and an edit, a .git file, an unreadable folder
 H3="$T/home3"; Y="$H3/y-work"; mkdir -p "$Y"; G init -q "$Y/outer"; echo build/ > "$Y/outer/.gitignore"; G -C "$Y/outer" add .gitignore; G -C "$Y/outer" commit -qm base
 G init -q "$Y/outer/build/checkout"; echo a > "$Y/outer/build/checkout/unique.txt"; G -C "$Y/outer/build/checkout" add unique.txt; G -C "$Y/outer/build/checkout" commit -qm local; echo b >> "$Y/outer/build/checkout/unique.txt"
