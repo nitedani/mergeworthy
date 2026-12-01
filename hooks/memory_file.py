@@ -17,7 +17,7 @@ DATE = re.compile(r'(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}))?')
 KEEP = 48_000  # Standing characters memory.md keeps; older items move to the archive of their month
 AIM, CAP = 6000, 7500  # digest characters: with the refresh order, under Claude Code's 10,000-character hook output limit
 REG = os.path.expanduser('~/.mergeworthy/memory-roots.txt')
-CACHE = 2  # thread_logs' cache version: raised when orchestrator() counts a log differently
+CACHE = 3  # thread_logs' cache version: raised when orchestrator() counts a log differently
 
 def roots():
     dirs = [l.strip() for l in open(REG)] if os.path.exists(REG) else []
@@ -65,6 +65,12 @@ def texts(o):
 
 HANDOFF = 'Context handoff ('  # how T3 Code opens the session it hands a thread to
 RELAY = '[T3 Code: the agent in T3 thread "{}" sent this message'  # how T3 Code opens a prompt the thread's agent sends another session
+WRAPPED = re.compile(r'<t3_code_instructions>.*?</t3_code_instructions>\s*<user_request>\n?(.*?)</user_request>', re.S)
+
+def request(t):
+    """A prompt's request: the text inside <user_request> where T3 Code prepends its instructions (Antigravity), else the text."""
+    m = WRAPPED.match(t)
+    return m[1] if m else t
 
 def orchestrator(line, tid, cwd=None):
     """A log line that marks a later session of the orchestrator: a prompt naming its thread (T3 Code's context handoff).
@@ -76,9 +82,10 @@ def orchestrator(line, tid, cwd=None):
     try: o = json.loads(line)
     except ValueError: return False
     if not prompt(o): return False
-    if cwd is None: return any(tid in t and not t.startswith(RELAY.format(tid)) for t in texts(o))
+    asks = [request(t) for t in texts(o)]
+    if cwd is None: return any(tid in t and not t.startswith(RELAY.format(tid)) for t in asks)
     at = o.get('cwd') or ''
-    return (at == cwd or at.startswith(cwd.rstrip('/') + '/')) and any(t.startswith(HANDOFF) and tid in t for t in texts(o))
+    return (at == cwd or at.startswith(cwd.rstrip('/') + '/')) and any(t.startswith(HANDOFF) and tid in t for t in asks)
 
 def claude_logdir(cwd):
     """Where Claude Code keeps a checkout's session logs: ~/.claude/projects/<its path, every other character a dash>."""
