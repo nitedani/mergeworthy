@@ -272,19 +272,21 @@ def busy(path):
 
 
 def take_ownership(path, st, first):
-    """Hand the tree path, still the inode st, to this process's user with sudo (a rootful container leaves root-owned folders in a
-    checkout), so remove() can run once more; raise OSError, naming first too, when sudo is missing or refuses."""
+    """Hand the directories of the tree path, still the inode st, to this process's user with sudo (a rootful container leaves
+    root-owned folders in a checkout), so remove() can run once more: deleting an entry needs only its parent directory. Files keep
+    their owner, as a hard link to a file outside the tree would pass a chown on; find -P follows no symlink and -xdev leaves mounts
+    alone. Raise OSError, naming first too, when sudo is missing or refuses."""
     now = os.lstat(path)
     if (now.st_dev, now.st_ino) != (st.st_dev, st.st_ino):
         raise OSError(f'{path} is no longer the directory the sweep inspected')
     authorized(path)
-    cmd = ['sudo', '-n', 'chown', '-R', '-P', '--no-dereference', f'{os.getuid()}:{os.getgid()}', '--', path]
+    cmd = ['sudo', '-n', 'find', '-P', path, '-xdev', '-type', 'd', '-exec', 'chown', '-h', f'{os.getuid()}:{os.getgid()}', '--', '{}', '+']
     try:
         r = subprocess.run(cmd, capture_output=True, text=True)
     except OSError as e:
         raise OSError(f'{first}; sudo: {e}') from e
     if r.returncode:
-        raise OSError(f'{first}; sudo chown exited {r.returncode}: {r.stderr.strip()}')
+        raise OSError(f'{first}; sudo find exited {r.returncode}: {r.stderr.strip()}')
 
 
 def delete(path, owner, dev, rule, age=DAY, vcs=True, skip=None):
