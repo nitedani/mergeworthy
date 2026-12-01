@@ -28,7 +28,7 @@ deleted.
   aside) up to 5 levels below HOME, in a git repo or not (in a repo: one git ignores, holding no tracked file; hidden folders,
   the work folders and folders named in BUILD aside), whole, unused for 7 days (neither written nor read), unless h-ignored
   takes it or its repo, else its parent (itself directly in HOME), is busy.
-- k-cache, once a day: `pnpm store prune`, `pip cache purge`, `npm cache clean --force` when ~/.npm/_cacache is unused for
+- k-cache, once a day: `pnpm store prune`, `pip cache purge`, `uv cache prune`, `npm cache clean --force` when ~/.npm/_cacache is unused for
   14 days, and each entry of the named tool caches (CACHES: cargo's, and ~/.cache/yarn, node-gyp, go-build and the like) unused for 14 days (neither written nor read), not busy.
 - d-docker: `docker image prune -a` (every unused image) and `docker builder prune`, with `-f --filter until=336h`, each by its
   own age rule, then `docker builder prune` down to a tenth of the filesystem holding Docker's root dir; never containers or volumes.
