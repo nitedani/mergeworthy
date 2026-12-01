@@ -11,7 +11,8 @@ T=$(mktemp -d -p /tmp); export HOME="$T/home" DOCKER_LOG="$T/docker.log" DOCKER_
 unset T3CODE_HOME  # T3 Code's data directory, which a run under T3 inherits; the cases use $HOME/.t3
 cat > "$T/bin/docker" <<'EOF'
 #!/bin/sh
-# stub docker: records each call; the prunes report what they reclaimed as Docker prints it, or fail when DOCKER_FAIL is set
+# stub docker: records each call; the prunes report what they reclaimed as Docker prints it, or fail when DOCKER_FAIL is set;
+# DOCKER_GONE: inspect prints the three and fails for a fourth id, as for a container removed since the listing, and rm fails
 echo "$*" >> "$DOCKER_LOG"
 case "$1 $2" in
   *" prune") [ -z "${DOCKER_FAIL:-}" ] || { echo 'cannot prune: daemon is shutting down' >&2; exit 1; } ;;
@@ -23,8 +24,9 @@ esac
 case "$1" in
   ps) [ -z "${DOCKER_FAIL:-}" ] || { echo 'cannot list containers' >&2; exit 1; }; echo c15; echo c1; echo cnever; exit 0 ;;
   inspect) d() { date -u -d "$1 days ago" +%Y-%m-%dT%H:%M:%S.000000000Z; }  # exited 15 days ago; exited 1 day ago, created 30; created 15 days ago, never ran
-    printf '[{"Id":"c15","Created":"%s","SizeRw":1000,"State":{"FinishedAt":"%s"}},{"Id":"c1","Created":"%s","SizeRw":2000,"State":{"FinishedAt":"%s"}},{"Id":"cnever","Created":"%s","SizeRw":3000,"State":{"FinishedAt":"0001-01-01T00:00:00Z"}}]\n' "$(d 40)" "$(d 15)" "$(d 30)" "$(d 1)" "$(d 15)"; exit 0 ;;
-  rm) exit 0 ;;
+    [ -z "${DOCKER_GONE:-}" ] || echo 'Error: No such object: cgone' >&2
+    printf '[{"Id":"c15","Created":"%s","SizeRw":1000,"State":{"FinishedAt":"%s"}},{"Id":"c1","Created":"%s","SizeRw":2000,"State":{"FinishedAt":"%s"}},{"Id":"cnever","Created":"%s","SizeRw":3000,"State":{"FinishedAt":"0001-01-01T00:00:00Z"}}]\n' "$(d 40)" "$(d 15)" "$(d 30)" "$(d 1)" "$(d 15)"; [ -z "${DOCKER_GONE:-}" ]; exit $? ;;
+  rm) [ -z "${DOCKER_GONE:-}" ] || { echo 'Error: removal of container is already in progress' >&2; exit 1; } ;;
 esac
 case "$1 $2" in
   "image prune") echo 'Total reclaimed space: 1.5MB' ;;
@@ -196,6 +198,8 @@ check "Docker's reclaimed sizes are logged" "1000 docker:container|3000 docker:c
 got=$(DOCKER_FAIL=1 daemon "$PRUNE" "$I/bin/disk-sweep" 2> "$T/prune.err")
 check "a container listing or prune that fails returns 1, its stderr reported, no log line written; the prunes still run" "1 2 5" "$got $(grep -c 'daemon is shutting down' "$T/prune.err") $(grep -c d-docker "$LOG")"
 grep -q 'cannot list containers' "$T/prune.err"; check "a failing container listing is reported like the other prune failures" 0 "$?"
+: > "$DOCKER_LOG"; got=$(DOCKER_GONE=1 daemon "$PRUNE" "$I/bin/disk-sweep" 2>/dev/null)
+check "an inspect failing for one vanished container still judges the rest, and a failing rm returns 1 but still caps the build cache" "1 2 1" "$got $(grep -c '^rm c' "$DOCKER_LOG") $(grep -c 'max-used-space' "$DOCKER_LOG")"
 
 # a dry run selects as a deleting run does: not a node_modules whose repo a process holds a file in, or starts working in while it runs
 H5="$T/home5"; D="$H5/d-work"; mkdir -p "$H5/.mergeworthy"

@@ -675,7 +675,8 @@ def prune_docker():
         return 0
     except subprocess.TimeoutExpired:
         return 0
-    failed = rm_stale_containers()
+    stale = rm_stale_containers()
+    failed = 0
     for what, *every in PRUNES:
         r = run_docker(what, 'prune', *every, '-f', '--filter', 'until=336h')
         if r.returncode:
@@ -685,23 +686,26 @@ def prune_docker():
         reclaimed(r, what)
     if not failed:
         failed = cap_builder()
-    return failed
+    return failed or stale
 
 
 def rm_stale_containers():
     """Remove each stopped container whose State.FinishedAt is OLD or more ago (its Created when it never ran), without its
-    volumes, and log it as docker:container; 1 when a docker call fails, else 0."""
+    volumes, and log it as docker:container; 1 when a docker call fails, else 0. One container gone since the listing
+    fails inspect for it alone: the others it printed are still judged."""
     r = run_docker(*NOT_RUNNING)
     ids = r.stdout.split()
     if not r.returncode and ids:
         r = run_docker('inspect', '--size', *ids)
+    failed = 0
     if r.returncode:
         print(f'disk-sweep: docker {r.args[1]} exited {r.returncode}: {r.stderr.strip()}', file=sys.stderr)
+        failed = 1
+    try:
+        found = json.loads(r.stdout) if ids else []
+    except ValueError:
         return 1
-    if not ids:
-        return 0
-    failed = 0
-    for c in json.loads(r.stdout):
+    for c in found:
         stamp = c['State']['FinishedAt']
         stamp = c['Created'] if stamp.startswith('0001-') else stamp
         stopped = datetime.datetime.strptime(stamp[:19], '%Y-%m-%dT%H:%M:%S').replace(tzinfo=datetime.timezone.utc).timestamp()
