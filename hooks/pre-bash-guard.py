@@ -164,6 +164,13 @@ ASKED_FOR = {'merge': (r'merge\w*', r'Merge each PR (?:into (`?){branch}\1 )?as 
              'push': (r'push(?!\w*\s+(?:for|back)\b)\w*|releas\w*|publish\w*', r'Push to (`?){branch}\1(?!\S)', 'push'),  # a release asked for pushes its version commit
              'release': (r'releas\w*|publish\w*', None, 'release'),
              'ask-first': (r'update\w*|restart\w*|frissít\w*', None, 'update')}
+
+def reply(kind, num=None, branch=None):
+    """The reply that asks for kind on its target, by the shortest name asks() reads as naming that target: `merge #<num>`, `push to <branch>`;
+    the bare word where asks() reads no name (a release, an ask-first command, an MR named by its branch)."""
+    word = ASKED_FOR[kind][2]
+    return f'{word} #{num}' if kind == 'merge' and num else f'{word} to {branch}' if kind == 'push' and branch else word
+
 # the forms of those words that open an ask: the imperative, English or Hungarian (`mergeld`, `pusholj`, `frissítsd`); `merges`, `pushing`,
 # `Updates` or `updater` only talk about the action, so a hold in their sentence still counts
 HU = r'(?:[oeö]?l(?:d+|j|jed|jad|j[áé]tok|j[eé]tek|j[üu]k))?'
@@ -225,7 +232,7 @@ def need_ask(kind, what, repo=None, num=None, branch=None, strict=False):
     base; None: only an order naming no branch); a landing on a repo with no project file passes, unless strict (a merge past the base's
     rules). A refusal names each `## Merging` line opening with kind's word (Merge, Push) that is no order for any branch, with the orders' forms."""
     repo = re.sub(r'^gitlab\.com/', '', repo or '') or None  # a GitLab project's project file is named by its path
-    _, form, reply = ASKED_FOR[kind]
+    form = ASKED_FOR[kind][1]
     line = lambda b: form and r'^[-*] +' + form.format(branch=b)  # the order's line for branch b, a regex
     text = project_file(repo)
     if text is None and kind != 'ask-first' and not strict: return
@@ -236,11 +243,12 @@ def need_ask(kind, what, repo=None, num=None, branch=None, strict=False):
         return
     # the lines opening with the action's word that are no order for any branch: a standing order worded otherwise
     drift = [l[:80] for l in re.findall(rf'^[-*] +{kind}\b.*', sec[1] if sec and form else '', re.M | re.I) if not re.match(line(r'[^\s`]+'), l)]
+    why = 'holds it back' if asked is False else 'asks for it in no clause'
     if kind == 'ask-first':
-        block(f"{what} is on this machine's ~/.mergeworthy/ask-first list: it runs only when the message the user last typed asks for it "
-              "(your own scheduled prompt, scope or goal is no ask). Say what it would restart and ask the owner to reply `update`")
-    block(f"{what} lands on {repo}, which is the owner's: it needs their ask, in the message they last typed or the project file's "
-          f"`## Merging` order (your own scheduled prompt, scope or goal is none). Say it's ready and ask the owner to reply `{reply}` (mergeworthy:merging steps 3-4)"
+        block(f"{what} is on this machine's ~/.mergeworthy/ask-first list: it runs only when the message the user last typed asks for it, and that "
+              f"message {why} (your own scheduled prompt, scope or goal is no ask). Say what it would restart and ask the owner to reply `{reply(kind)}`")
+    block(f"{what} lands on {repo}, which is the owner's: it needs their ask, in the message they last typed, which {why}, or the project file's "
+          f"`## Merging` order (your own scheduled prompt, scope or goal is none). Say it's ready and ask the owner to reply `{reply(kind, num, branch)}` (mergeworthy:merging steps 3-4)"
           + (f". Its `## Merging` holds {', '.join(map(repr, drift))}, in no order's form: an order is `- Merge each PR as soon as it is ready`, "
              "`- Merge each PR into <base> as soon as it is ready` or `- Push to <branch>`, followed by the owner's words" if drift else ''))
 

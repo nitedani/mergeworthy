@@ -5513,7 +5513,7 @@ lg() { # command [cwd]: pre-bash-guard's exit code with $T/ask.jsonl as the sess
 sed -i '/^## Merging/,$d' "$HOME/.mergeworthy/projects/o/r.md"; mpr CLEAN 2026-10-28T13:00:00Z
 printf '{"total_commits":1,"commits":[{"sha":"b1","commit":{"committer":{"date":"2026-10-28T12:00:00Z"}}}]}' > "$FX/repos_o_r_compare_hd...main"; printf '{"files":[{"filename":"b.py"}]}' > "$FX/repos_o_r_commits_b1"
 said 'looks good'
-check "BLOCK: a merge nobody asked for, naming the way out" "2 1" "$(lg "$M") $(grep -c "needs their ask.*reply \`merge\` (mergeworthy:merging steps 3-4)" "$T/err")"
+check "BLOCK: a merge nobody asked for, naming the way out" "2 1" "$(lg "$M") $(grep -c "needs their ask.*reply \`merge #41\` (mergeworthy:merging steps 3-4)" "$T/err")"
 said 'thanks'; check "a merge the user's last message asks for passes: merge, mergeld, the PR's URL with merge and release, beside another PR held back, after let's, a bullet, I want you to, kérlek" "0 0 0 0 0 0 0 0" \
   "$(said "Don't merge #40. Merge #41."; lg "$M") $(said 'merge it'; lg "$M") $(said 'Let’s merge #41.'; lg "$M") $(said '- Merge #41.'; lg "$M") $(said 'I want you to merge #41.'; lg "$M") $(said 'kérlek mergeld'; lg "$M") $(said 'mergeld kerlek'; lg "$M") $(said 'https://github.com/o/r/pull/41 merge and release'; lg "$M")"
 check "BLOCK: an ask naming another PR (in its own sentence or clause, or another repo's), a question (a URL ending it too), a negation (English, Hungarian), an older ask, a mention, an ask put off, a T3 scheduled prompt" "2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2" \
@@ -5584,7 +5584,7 @@ check "BLOCK: --admin past a cancelled check whose job or the repo's runners gh 
 $(unrun CANCELLED COMPLETED 0 '[]' "$BS" x repos_o_r_actions_runners_per_page_100) $(grep -c "gh couldn't read fp's job or o/r's runners: retry once gh answers" "$T/err"; rm -f "$FX"/repos_o_r_actions_*)"
 mv "$HOME/.mergeworthy/projects/o/r.md" "$T/or.md"
 check "with no project file, BLOCK: --admin unasked, or asked for another PR; a plain merge unasked passes, and --admin asked for passes" "2 1 2 0 0" \
-  "$(said 'looks good'; lg "$MA") $(grep -c "merging https://github.com/o/r/pull/41 past its base's rules (--admin) lands on o/r.*reply \`merge\`" "$T/err") $(said 'merge #40'; lg "$MA") $(said 'looks good'; lg "$M") $(said 'merge #41'; lg "$MA")"
+  "$(said 'looks good'; lg "$MA") $(grep -c "merging https://github.com/o/r/pull/41 past its base's rules (--admin) lands on o/r.*reply \`merge #41\`" "$T/err") $(said 'merge #40'; lg "$MA") $(said 'looks good'; lg "$M") $(said 'merge #41'; lg "$MA")"
 mv "$T/or.md" "$HOME/.mergeworthy/projects/o/r.md"; rm "$FX/user"
 check "BLOCK: --admin when gh can't read the login, saying to retry" "2 1" "$(lg "$MA") $(grep -c "gh couldn't read the login or o/r: retry once gh answers" "$T/err")"
 echo '{"login":"o"}' > "$FX/user"; printf '[{"type":"update","ruleset_id":7}][{"type":"deletion","ruleset_id":8}]' > "$FX/repos_o_r_rules_branches_main_per_page_100"; printf '{"name":"maint","current_user_can_bypass":"never"}' > "$FX/repos_o_r_rulesets_8"
@@ -5639,10 +5639,15 @@ check "an ask-first command the user's last message asks for passes, over ssh to
 check "a lookup of an ask-first command passes, as an argument too; BLOCK: command run it, with or without -p" "0 0 0 2 2" \
   "$(lg 'command -v t3-update') $(lg 'command -V t3-update') $(lg 'grep x $(command -v t3-update)') $(lg 'command t3-update') $(lg 'command -p t3-update')"
 rt() { # command [cwd]: refused unasked, then passing once the user replies as the refusal says
-  said 'looks good'; local a; a=$(lg "$@"); said "$(grep -o 'reply `[a-z]*`' "$T/err" | tr -d '`' | cut -d' ' -f2)"; echo "$a $(lg "$@")"; }
+  said 'looks good'; local a; a=$(lg "$@"); said "$(grep -o 'reply `[^`]*`' "$T/err" | cut -d'`' -f2)"; echo "$a $(lg "$@")"; }
 mkdir -p "$HOME/.mergeworthy/projects/nitedani-agent"; echo '# notes' > "$HOME/.mergeworthy/projects/nitedani-agent/notes.md"
-check "the reply each refusal asks the owner for lets that command through: a merge, a push to the default branch, a release, an ask-first command" "2 0 2 0 2 0 2 0" \
-  "$(rt "$M") $(rt 'git push origin HEAD:main' "$OWN") $(rt 'gh release create v1.2.0 -R o/r') $(rt 't3-update')"
+prnum() { # from to: the number of the PR `gh pr merge 41` reads
+  sed -i "s|/pull/$1\"|/pull/$2\"|" "$FX/pr_view_41"; }
+default() { # branch: nitedani-agent/notes's default branch, as GitHub names it
+  echo "{\"default_branch\":\"$1\"}" > "$FX/repos_nitedani-agent_notes"; }
+check "the reply each refusal dictates lets that target through and, after it, refuses a sibling: a GitHub PR (PR 40), a GitLab MR by iid (!40) or by branch, a push to the default branch (dev as default), a release, an ask-first command" "2 0 2 2 0 2 2 0 2 0 2 2 0 2 0" \
+  "$(rt "$M") $(prnum 41 40; lg "$M"; prnum 40 41) $(rt 'glab mr merge 41 -R o/r') $(lg 'glab mr merge 40 -R o/r') $(rt 'glab mr merge fix -R o/r') \
+$(rt 'git push origin HEAD:main' "$OWN") $(default dev; lg 'git push origin HEAD:dev' "$OWN"; default main) $(rt 'gh release create v1.2.0 -R o/r') $(rt 't3-update')"
 check "only an imperative of the action's word asks: mergeldd, frissítsed, mergeljük and frissítsük pass; BLOCK: a pasted Updates page, a pasted PR list's restarts, a Releases heading, merges, merger, pushing, releasing, updater" "0 0 0 0 2 2 2 2 2 2 2 2" \
   "$(said 'mergeldd'; lg "$M") $(said 'mergeljük'; lg "$M") $(said 'frissítsük'; lg 't3-update') $(said 'Igen, frissítsed és akkor kezdhetted a feladatokat, ahogy tudod csinálni az elkészíthetőeket.'; lg 't3-update') \
 $(said $'Select all pull requests: Pull requests\nOne command updates mergeworthy and restarts the registered live watchers by their real unit names'; lg 't3-update') $(said $'Updates\nUp 24 h'; lg 't3-update') $(said 'Releases'; lg 'git push origin HEAD:main' "$OWN") $(said 'merges it'; lg "$M") $(said 'merger #41'; lg "$M") \
