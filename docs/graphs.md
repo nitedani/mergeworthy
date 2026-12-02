@@ -462,7 +462,7 @@ flowchart TB
     s0 --> s1
     s2["3. Say it"]
     s1 --> s2
-    s3["4. Merge only after a<br/>maintainer asks"]
+    s3["4. Merge only after the<br/>user or a maintainer …"]
     s2 --> s3
   end
   s0 -.-> r1[["code"]]
