@@ -189,7 +189,7 @@ PR_REF = re.compile(r'(?:github\.com/([\w.-]+/[\w.-]+)/pull/|gitlab\.com/([\w./-
 def asks(text, kind, repo=None, num=None, branch=None):
     """Whether text (a message the user typed) asks for kind on its target, read by the clauses (split at commas, semicolons and an "and"
     before a word) of each sentence holding kind's words, once URLs, `(Re-invocation of` lines and the word mergeworthy are taken out: False
-    when a clause negates them or puts them off, naming the target or none (in a question, only a clause with the words or a target of them); True when a clause opens with them in an imperative form, the
+    when a clause negates them or puts them off, naming the target or none; True when a clause opens with them in an imperative form, the
     sentence is no question, and the clause names the target: PR num of repo when it (else the text) names PRs, the branch pushed when it
     names a branch (`to <branch>`, `<branch> branch`); else None."""
     refs = lambda t: [((m[1] or m[2] or m[3] or '').lower(), m[4]) for m in PR_REF.finditer(t)]
@@ -203,7 +203,7 @@ def asks(text, kind, repo=None, num=None, branch=None):
     for s in re.split(r'(?<=[.!?])\s+|\n', text):
         if not re.search(words, bare(s), re.I): continue
         clauses = re.split(r'[,;]|\b(?:and|és)\b(?!\s*(?:[#!]\d|https?:|[\w.-]+/[\w./-]*[#!]\d))', s)
-        held = [c for c in clauses if NEGATED.search(bare(c)) and (not s.rstrip().endswith('?') or named(c) or re.search(words, bare(c), re.I))]
+        held = [c for c in clauses if NEGATED.search(bare(c))]
         if any(not named(c) or hits(named(c)) for c in held): return False
         found = found or not s.rstrip().endswith('?') and any(
             c not in held and re.match(LEAD + rf'(?=(?:{IMPERATIVE[kind]})\b)' + words, bare(c).strip(), re.I) and (not (t := named(c) or (refs(text) if kind == 'merge' else [])) or hits(t)) for c in clauses) or None
