@@ -115,9 +115,9 @@ def typed(e, agy=False):
 
 
 def session(path):
-    """One log's numbers: start, end, turns, tokens, the PRs it names, and the owner's turns as (line, likely a correction, text)."""
+    """One log's numbers: start, end, turns, tokens (None when it records no usage, as Antigravity's), the PRs it names, and the owner's turns as (line, likely a correction, text)."""
     s = {'path': path.replace(HOME, '~', 1), 'start': None, 'end': None, 'turns': 0, 'tokens': 0, 'prs': {}, 'owner': []}
-    codex_total, counted = 0, set()
+    codex_total, counted, metered = 0, set(), False
     with open(path, errors='replace') as f:
         for n, line in enumerate(f, 1):
             for r, num in PR_URL.findall(line):
@@ -136,16 +136,18 @@ def session(path):
             if m.get('id') not in counted:  # each content block of a message is a line of its own, carrying the message's usage
                 counted.add(m.get('id') or n)
                 u = m.get('usage') or {}
+                metered = metered or bool(u)
                 s['tokens'] += sum(u.get(k) or 0 for k in ('input_tokens', 'output_tokens', 'cache_creation_input_tokens'))  # cache reads left out: they repeat the context
             info = ((e.get('payload') or {}) if isinstance(e.get('payload'), dict) else {}).get('info') or {}
             u = (info.get('total_token_usage') or {}) if isinstance(info, dict) else {}  # cumulative; its input includes the cache reads
+            metered = metered or bool(u)
             codex_total = max(codex_total, (u.get('input_tokens') or 0) - (u.get('cached_input_tokens') or 0) + (u.get('output_tokens') or 0))
             t = typed(e, path.startswith(AGY + os.sep))
             if t.strip():
                 s['turns'] += 1
                 if not NOT_OWNER.match(t):
                     s['owner'].append((n, bool(CORRECTION.search(t)), ' '.join(t.split())[:160]))
-    s['tokens'] += codex_total
+    s['tokens'] = s['tokens'] + codex_total if metered else None
     s['hours'] = round((epoch(s['end']) - epoch(s['start'])) / 3600, 2) if s['start'] and s['end'] else None
     return s
 
@@ -161,7 +163,7 @@ def sessions(since):
         print("# T3 threads run Claude Code, Codex or Antigravity: their logs are the ones below")
     for p in logs(since):
         s = session(p)
-        print(f"{s['path']}\t{s['start']}\t{s['hours']}h\t{s['turns']} turns\t{s['tokens']} tokens\t{' '.join(sorted(s['prs']))}")
+        print(f"{s['path']}\t{s['start']}\t{s['hours']}h\t{s['turns']} turns\t{'unknown' if s['tokens'] is None else s['tokens']} tokens\t{' '.join(sorted(s['prs']))}")
         for n, correction, t in s['owner']:
             print(f"    {s['path']}:{n}\t{'correction' if correction else 'turn'}\t{t}")
     memory = sorted(p for p in glob.glob(os.path.join(HOME, '.claude', 'projects', '*', 'memory', 'feedback_*.md')) if os.path.getmtime(p) >= since)
@@ -268,8 +270,8 @@ def costs(since):
         s = session(p)
         most = [pr for pr, n in s['prs'].items() if n == max(s['prs'].values())]
         if len(most) == 1:  # an orchestrator naming many PRs isn't each one's cost
-            c = cost.setdefault(most[0], [0, 0, 0.0])
-            c[0] += s['tokens']; c[1] += s['turns']; c[2] += s['hours'] or 0
+            c = cost.setdefault(most[0], [None, 0, 0.0])  # tokens stay unknown until a session naming the PR records usage
+            c[0] = c[0] if s['tokens'] is None else (c[0] or 0) + s['tokens']; c[1] += s['turns']; c[2] += s['hours'] or 0
     return cost
 
 

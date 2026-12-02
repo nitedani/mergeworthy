@@ -200,12 +200,13 @@ case "\$*" in
   *) echo "unexpected gh \$*" >&2; exit 1 ;;
 esac
 EOF
-chmod +x "$T/cbin/gh"; S2="$T/s2"; mkdir -p "$S2"
-out=$(PATH="$T/cbin:$PATH" python3 "$R/bin/steward" metrics "$S2" --since "$(iso '-2 days')"); rc=$?
+chmod +x "$T/cbin/gh"; S2="$T/s2"; mkdir -p "$S2" "$HOME/.mergeworthy/agy"
+printf '%s\n' '{"type":"user","timestamp":"'"$CA"'","promptSource":"typed","message":{"role":"user","content":"fix https://github.com/o/r/pull/14"}}' > "$HOME/.mergeworthy/agy/a14.jsonl"
+out=$(PATH="$T/cbin:$PATH" python3 "$R/bin/steward" metrics "$S2" --since "$(iso '-2 days')"); rc=$?; rm -r "$HOME/.mergeworthy/agy"
 rec2() { python3 -c 'import json,sys; r=[json.loads(l) for l in open(sys.argv[1])]; p=[x for x in r if x["pr"]==sys.argv[2]][-1]; print(*(p[k] for k in sys.argv[3:]))' "$S2/metrics.jsonl" "$@"; }
 check "metrics: a PR whose only human comment asks for a change, or whose review holds only a human's inline comment, has 1 correction and isn't first-pass; badged posts and bots' are no correction" \
   "0|1 False|1 False|0 True" "$rc|$(rec2 o/r#14 corrections first_pass)|$(rec2 o/r#16 corrections first_pass)|$(rec2 o/r#15 corrections first_pass)"
-pr '' '' > "$T/cs/17"
+pr '' '{"author":{"login":"boss","__typename":"User"},"authorAssociation":"OWNER","state":"COMMENTED","body":"split this","submittedAt":"'"$CA"'","comments":{"totalCount":0,"nodes":[]}},{"author":{"login":"boss","__typename":"User"},"authorAssociation":"OWNER","state":"APPROVED","body":"  ","submittedAt":"'"$CA"'","comments":{"totalCount":0,"nodes":[]}}' > "$T/cs/17"
 echo '{"total_count":1,"incomplete_results":false,"items":[{"number":17,"url":"https://api.github.com/repos/o/r/issues/17","repository_url":"https://api.github.com/repos/o/r","user":{"login":"other"},"body":"no badge"}]}' > "$T/cs/search17"
 echo '{"hosts":{"github.com":[{"state":"success","active":true,"login":"me"},{"state":"success","active":false,"login":"other"},{"state":"error","active":false,"login":"gone"}]}}' > "$T/cs/json"
 S3="$T/s3"; mkdir -p "$S3"; PATH="$T/cbin:$PATH" python3 "$R/bin/steward" metrics "$S3" --since "$(iso '-2 days')" > /dev/null; rc=$?; rm "$T/cs/json"
@@ -213,6 +214,8 @@ printf 'github.com\n  ✓ Logged in to github.com account me (keyring)\n  ✓ Lo
 S4="$T/s4"; mkdir -p "$S4"; PATH="$T/cbin:$PATH" python3 "$R/bin/steward" metrics "$S4" --since "$(iso '-2 days')" > /dev/null; rc="$rc $?"
 check "metrics without --author: the PRs of every account gh is logged in to, read from --json or, without it, the text; another account's PR needs no badge" \
   "0 0|4 1|4 1" "$rc|$(wc -l < "$S3/metrics.jsonl") $(grep -c '"o/r#17"' "$S3/metrics.jsonl")|$(wc -l < "$S4/metrics.jsonl") $(grep -c '"o/r#17"' "$S4/metrics.jsonl")"
+check "metrics: a review with a body and no inline comment is one correction; a review whose body is only spaces is none" "1 False" "$(python3 -c 'import json,sys; x=[json.loads(l) for l in open(sys.argv[1]) if "o/r#17" in l][-1]; print(x["corrections"], x["first_pass"])' "$S3/metrics.jsonl")"
+check "metrics: a PR only an Antigravity session names, which records no usage, has unknown tokens but its turns" "None 1" "$(rec2 o/r#14 tokens turns)"
 check "metrics: the per-PR table shows each PR's corrections" "| o/r#14 | merged | 0 | 0 | 1 |" "$(echo "$out" | grep -o '^| o/r#14 | [^|]* | [^|]* | [^|]* | [^|]* |')"
 check "metrics: the summary counts corrections per merged PR" "| corrections per merged PR | - | 0.7 |" "$(echo "$out" | grep 'corrections per merged')"
 
