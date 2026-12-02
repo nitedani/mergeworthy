@@ -112,8 +112,7 @@ def sentences(text, kind, target):
             if re.fullmatch(r'-+|[—–]', core) or core.lower() in ('then', 'and', 'és', 'or') and not (core.lower() != 'then' and chunks[i + 1:i + 2] and chunks[i + 1][0] == '‹'):
                 if clause or core[0] != '-': sentence.append((opener, clause))  # a bullet's dash opens nothing
                 clause, opener = [], core.lower()
-                continue
-            if core: clause.append(core)
+            elif core: clause.append(core)
             if re.search(r'[.!?]', trail): yield '?' in trail, sentence + [(opener, clause)]; sentence, clause, opener = [], [], ''
             elif re.search(r'[,;]', trail): sentence.append((opener, clause)); clause, opener = [], ','
         if clause or sentence: yield False, sentence + [(opener, clause)]

@@ -286,3 +286,4 @@ merge	o/r#41	False	merge it then tomorrow
 merge	o/r#41	False	merge it and later the docs
 merge	o/r#41	False	merge it, then on monday the docs
 merge	o/r#41	False	mergeld, és holnap a docs-ot
+merge	o/r#41	None	Merge it then?
