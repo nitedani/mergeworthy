@@ -319,9 +319,9 @@ def print_tables(rows, since):
     for (name, a), (_, b) in zip(summary(window('previous')), summary(window('this'))):
         print(f"| {name} | {a} | {b} |")
     print(f"\nOpen now: {len(window('open'))}")
-    print("\n| PR | outcome | rounds | change requests | commits after review | hours to merge | tokens |\n|---|---|---|---|---|---|---|")
+    print("\n| PR | outcome | rounds | change requests | corrections | commits after review | hours to merge | tokens |\n|---|---|---|---|---|---|---|---|")
     for r in sorted(window('this'), key=lambda r: r['settled']):
-        print(f"| {r['pr']} | {r['outcome']} | {r['review_rounds']} | {r['change_requests']} | {r['commits_after_review']} | {r['hours_to_merge'] if r['hours_to_merge'] is not None else '-'} | {r['tokens'] if r['tokens'] is not None else 'unknown'} |")
+        print(f"| {r['pr']} | {r['outcome']} | {r['review_rounds']} | {r['change_requests']} | {r['corrections']} | {r['commits_after_review']} | {r['hours_to_merge'] if r['hours_to_merge'] is not None else '-'} | {r['tokens'] if r['tokens'] is not None else 'unknown'} |")
 
 
 def fired(days):

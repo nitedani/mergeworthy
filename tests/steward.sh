@@ -213,6 +213,7 @@ printf 'github.com\n  ✓ Logged in to github.com account me (keyring)\n  ✓ Lo
 S4="$T/s4"; mkdir -p "$S4"; PATH="$T/cbin:$PATH" python3 "$R/bin/steward" metrics "$S4" --since "$(iso '-2 days')" > /dev/null; rc="$rc $?"
 check "metrics without --author: the PRs of every account gh is logged in to, read from --json or, without it, the text; another account's PR needs no badge" \
   "0 0|4 1|4 1" "$rc|$(wc -l < "$S3/metrics.jsonl") $(grep -c '"o/r#17"' "$S3/metrics.jsonl")|$(wc -l < "$S4/metrics.jsonl") $(grep -c '"o/r#17"' "$S4/metrics.jsonl")"
+check "metrics: the per-PR table shows each PR's corrections" "| o/r#14 | merged | 0 | 0 | 1 |" "$(echo "$out" | grep -o '^| o/r#14 | [^|]* | [^|]* | [^|]* | [^|]* |')"
 check "metrics: the summary counts corrections per merged PR" "| corrections per merged PR | - | 0.7 |" "$(echo "$out" | grep 'corrections per merged')"
 
 check "sessions <folder>: the window starts at the folder's last pass" 2 "$(python3 "$R/bin/steward" sessions "$S" | grep -c "^~")"
