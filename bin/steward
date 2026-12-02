@@ -15,7 +15,8 @@ that `round` writes <folder>'s watcher files, `metrics` appends its records to <
 - sessions: this machine's Claude Code, Codex and Antigravity logs written since --since (default: the folder's last pass, else 7 days):
   tokens, turns, hours, the PRs they name, and each message the owner typed, with its line, marked `correction` when it likely
   corrects the agent, else `turn`; then the feedback memory files (~/.claude/projects/*/memory/feedback_*.md) written since. Paths relative to ~.
-- metrics: the PRs the author opened (default: you; only those whose body starts with an agent's badge) settled (merged or closed)
+- metrics: the PRs the author opened (default: each github.com account gh is logged in to; of the active one's, only those whose body
+  starts with an agent's badge) settled (merged or closed)
   since --since (default: the last line of <folder>/passes.txt, else 60 days), in the window as long before it, and still open:
   outcome, hours to merge, corrections (the human comments, reviews with a body and inline review comments posted after it opened,
   an agent's badged post and a bot's left out), first-pass acceptance (merged with no change request, no correction and no commit
@@ -272,11 +273,22 @@ def costs(since):
     return cost
 
 
+def logins():
+    """The github.com accounts gh is logged in to: `gh auth status --json hosts`, or its text where gh has no --json for it."""
+    r = subprocess.run(['gh', 'auth', 'status', '--json', 'hosts'], capture_output=True, text=True)
+    try:
+        return [a['login'] for a in json.loads(r.stdout)['hosts'].get('github.com', []) if a.get('state') == 'success']
+    except (ValueError, KeyError, TypeError, AttributeError):
+        r = subprocess.run(['gh', 'auth', 'status', '--hostname', 'github.com'], capture_output=True, text=True)
+        return re.findall(r'Logged in to github\.com (?:account|as) ([\w-]+)', r.stdout + r.stderr)
+
+
 def metrics(folder, since, authors):
     """A PR counts in the window it settled in (merged or closed), so a window isn't judged by the fast merges of PRs still open."""
     start = since - (NOW - since)
     me = gh('api', 'user')['login']
-    prs = lambda q: [i for a in authors or [me] for i in search(f"is:pr author:{a} {q}") if BADGE.match(i.get('body') or '') or i['user']['login'] != me]
+    authors = authors or list(dict.fromkeys([me, *logins()]))  # the active login first; another logged-in account's PRs are ours
+    prs = lambda q: [i for a in authors for i in search(f"is:pr author:{a} {q}") if BADGE.match(i.get('body') or '') or i['user']['login'] != me]
     items = prs(f"closed:>={iso(start)[:10]}") + prs("is:open")
     fu, cost, rows = followups(), costs(start - 86400), []
     for i in items:

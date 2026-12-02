@@ -191,7 +191,11 @@ cat > "$T/cbin/gh" <<EOF
 case "\$*" in
   "api user") echo '{"login":"me"}' ;;
   *n=14|*n=15|*n=16) last="\${!#}"; cat "$T/cs/\${last#n=}" ;;
-  *search/issues*closed*) cat "$T/cs/search" ;;
+  "auth status --json hosts") [ -e "$T/cs/json" ] && cat "$T/cs/json" || { echo 'unknown flag: --json' >&2; exit 1; } ;;
+  "auth status --hostname github.com") [ -e "$T/cs/text" ] && cat "$T/cs/text" >&2 || exit 1 ;;
+  *n=17) cat "$T/cs/17" ;;
+  *search/issues*author:other*closed*) cat "$T/cs/search17" ;;
+  *search/issues*author:me*closed*) cat "$T/cs/search" ;;
   *search/issues*) echo '{"total_count":0,"incomplete_results":false,"items":[]}' ;;
   *) echo "unexpected gh \$*" >&2; exit 1 ;;
 esac
@@ -201,6 +205,14 @@ out=$(PATH="$T/cbin:$PATH" python3 "$R/bin/steward" metrics "$S2" --since "$(iso
 rec2() { python3 -c 'import json,sys; r=[json.loads(l) for l in open(sys.argv[1])]; p=[x for x in r if x["pr"]==sys.argv[2]][-1]; print(*(p[k] for k in sys.argv[3:]))' "$S2/metrics.jsonl" "$@"; }
 check "metrics: a PR whose only human comment asks for a change, or whose review holds only a human's inline comment, has 1 correction and isn't first-pass; badged posts and bots' are no correction" \
   "0|1 False|1 False|0 True" "$rc|$(rec2 o/r#14 corrections first_pass)|$(rec2 o/r#16 corrections first_pass)|$(rec2 o/r#15 corrections first_pass)"
+pr '' '' > "$T/cs/17"
+echo '{"total_count":1,"incomplete_results":false,"items":[{"number":17,"url":"https://api.github.com/repos/o/r/issues/17","repository_url":"https://api.github.com/repos/o/r","user":{"login":"other"},"body":"no badge"}]}' > "$T/cs/search17"
+echo '{"hosts":{"github.com":[{"state":"success","active":true,"login":"me"},{"state":"success","active":false,"login":"other"},{"state":"error","active":false,"login":"gone"}]}}' > "$T/cs/json"
+S3="$T/s3"; mkdir -p "$S3"; PATH="$T/cbin:$PATH" python3 "$R/bin/steward" metrics "$S3" --since "$(iso '-2 days')" > /dev/null; rc=$?; rm "$T/cs/json"
+printf 'github.com\n  ✓ Logged in to github.com account me (keyring)\n  ✓ Logged in to github.com account other (keyring)\n' > "$T/cs/text"
+S4="$T/s4"; mkdir -p "$S4"; PATH="$T/cbin:$PATH" python3 "$R/bin/steward" metrics "$S4" --since "$(iso '-2 days')" > /dev/null; rc="$rc $?"
+check "metrics without --author: the PRs of every account gh is logged in to, read from --json or, without it, the text; another account's PR needs no badge" \
+  "0 0|4 1|4 1" "$rc|$(wc -l < "$S3/metrics.jsonl") $(grep -c '"o/r#17"' "$S3/metrics.jsonl")|$(wc -l < "$S4/metrics.jsonl") $(grep -c '"o/r#17"' "$S4/metrics.jsonl")"
 check "metrics: the summary counts corrections per merged PR" "| corrections per merged PR | - | 0.7 |" "$(echo "$out" | grep 'corrections per merged')"
 
 check "sessions <folder>: the window starts at the folder's last pass" 2 "$(python3 "$R/bin/steward" sessions "$S" | grep -c "^~")"
