@@ -5,7 +5,7 @@ description: "Pushing, saying a PR is ready, merging, stacked PRs' bases."
 
 # Merging
 
-Called by `pull-request` steps 7, 11 and 12; when done, return there. Maintainers may push to your branches and may merge them.
+Called by `pull-request` steps 7, 11 and 12; when done, return there. Maintainers may push to and merge your branches.
 
 ## Steps
 
@@ -13,11 +13,11 @@ Called by `pull-request` steps 7, 11 and 12; when done, return there. Maintainer
    Run: `git -c user.name=<login> -c user.email=<id>+<login>@users.noreply.github.com commit`; `git rebase origin/<branch>`; `git merge-base --is-ancestor <remote> HEAD`; `gh pr view <N> --json headRepositoryOwner,headRefName` · Record: the push · Hook: pre-bash-guard (author, lease, stash, `pr-steps quick`), pre-skill-gate
 2. **Ready check, on the head.** Re-read the whole thread, inline comments included: each maintainer instruction is a checkbox for its PR; tick or do each. `replies-owed.md` has no line for this PR. CI is green, or only workflow approval is pending (§CI limits). The body is true of the head; a UI change has a screenshot.
    Run: `gh pr checks <N>` · Hook: pre-bash-guard (the five `converge` records, the approach record, `converge` intro; `pr-steps union` for a shared file; the State line)
-3. **Say it.** Edit the body without the State line (through `post`), `gh pr ready <N>`, then say once, in plain words, "Ready for review" with the head SHA and CI link. "Reply `merge #<N>` and I'll squash-merge it" only in the user's own repos, and never when the `merge` option is `reviewer` (`task §Files`).
+3. **Say it.** Edit the body without the State line (through `post`), `gh pr ready <N>`, then say once "Ready for review" with the head SHA and CI link. "Reply `merge #<N>` and I'll squash-merge it" only in the user's own repos, and never when the `merge` option is `reviewer` (`task §Files`).
    Open: `post`; `writing §Reports to the user` · Record: the PR's state · Hook: pre-bash-guard
-4. **Merge only after a maintainer asks.** An owner's order to merge or push is a project file `## Merging` line in a form `docs/mechanisms.md` lists (`- Merge each PR into carry as soon as it is ready`), replacing one worded otherwise, then their quote. First retarget PRs based on this branch (`gh pr edit <N> --base <its base>`): deleting the branch closes them. After the squash, merge the new base into each, so their diff shows only their own change. Before rebasing onto a moved base, note the old base and head: `git range-diff <old-base>..<old-head> <new-base>..HEAD` shows only the conflict resolution. The body: empty, or the PR's human authors' `Co-authored-by: <name> <email>` lines from `gh pr view <N> --json commits`. If the repo's `AGENTS.md` requires another merge form, ask the user.
+4. **Merge only after a maintainer asks,** in this session, memory or the project file. An owner's order to merge or push is a project file `## Merging` line in a form `docs/mechanisms.md` lists (`- Merge each PR into carry as soon as it is ready`), replacing one worded otherwise, then their quote. First retarget PRs based on this branch (`gh pr edit <N> --base <its base>`): deleting the branch closes them. After the squash, merge the new base into each, so their diff shows only their own change. Before rebasing onto a moved base, note the old base and head: `git range-diff <old-base>..<old-head> <new-base>..HEAD` shows only the conflict resolution. The body: empty, or the PR's human authors' `Co-authored-by: <name> <email>` lines from `gh pr view <N> --json commits`. If the repo's `AGENTS.md` requires another merge form, ask the user.
    Run: `gh pr merge <N> --squash --delete-branch --subject "<PR title> (#<N>)" --body "<those lines>"` · Record: the merged PR · Hook: pre-bash-guard (the form, dependents, a moved base, `--admin`)
 
 ### CI limits
 
-`gh run rerun` on an upstream repo needs admin rights: ask a maintainer. Fork PRs get no CI secrets, so those jobs fail. A first-time contributor's fork PR runs no workflow until a maintainer approves it: say ready with "CI waits for workflow approval" and the local gates' exit codes on the head, and tick CI once it ran; it can't merge before.
+`gh run rerun` on an upstream repo needs admin rights: ask a maintainer. A first-time contributor's fork PR runs no workflow until a maintainer approves it: say ready with "CI waits for workflow approval" and the local gates' exit codes on the head, and tick CI once it ran; it can't merge before.
