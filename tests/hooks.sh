@@ -5540,6 +5540,9 @@ $(said 'Review #41. Merge #40.'; lg "$M") $(said 'Merge #40, and review #41.'; l
 printf '## Merging\n- Merge each PR as soon as it is ready (gates, CI)\n' >> "$HOME/.mergeworthy/projects/o/r.md"
 check "a merge under the project file's standing order passes with no ask, or with another PR held back; BLOCK: the user's last message holding it back wins over the order, a past 'merged' too" "0 0 2 2 2 2" \
   "$(said 'thanks'; lg "$M") $(said "Don't merge #40."; lg "$M") $(said 'Dont merge pr when ready, I want to see it.'; lg "$M") $(said 'ne mergeld'; lg "$M") $(said "Don't merge #41."; lg "$M") $(said "I don't want it merged yet."; lg "$M")"
+WHY='why doesnt it actually check the threads, github and local chat interactions, and try to steer the library so it understands the user more and gets the PRS merged quicker? was there an incentive at all?'
+check "under the standing order, a hold speaking about something else passes: a why opening the observed question (doesnt, doesn't), a condition in a clause of its own; BLOCK: a bare interjection before the merge" "0 0 0 2" \
+  "$(said "$WHY"; lg "$M") $(said "${WHY/doesnt/doesn\'t}"; lg "$M") $(said 'Once I approve, it can be merged'; lg "$M") $(said 'Not yet, I am reviewing the merge.'; lg "$M")"
 base() { sed -i "s/\"baseRefName\":\"[^\"]*\"/\"baseRefName\":\"$1\"/" "$FX/pr_view_41"; cp "$FX/repos_o_r_compare_hd...main" "$FX/repos_o_r_compare_hd...$1"; }
 order() { sed -i '/^## Merging/,$d' "$HOME/.mergeworthy/projects/o/r.md"; printf '## Merging\n%s\n' "$1" >> "$HOME/.mergeworthy/projects/o/r.md"; }
 said 'thanks'
@@ -5643,6 +5646,9 @@ check "a push to the default branch under \`- Push to main (directly, and deploy
 $(sed -i 's/^- Push to main (directly,/- Push to `main` (directly,/' "$HOME/.mergeworthy/projects/nitedani-agent/notes.md"; lg 'git push origin HEAD:main' "$OWN") \
 $(sed -i 's/^- Push to `main` (directly,/- Push directly to main (/' "$HOME/.mergeworthy/projects/nitedani-agent/notes.md"; lg 'git push origin HEAD:main' "$OWN") $(grep -c "holds '- Push directly to main (" "$T/err") $(grep -c "Merge each PR as soon as it is ready'" "$T/err"; sed -i '/^## Merging/,$d' "$HOME/.mergeworthy/projects/nitedani-agent/notes.md")"
 said 'looks good'; printf '## Merging\n- Push to main once the gates pass\n' >> "$HOME/.mergeworthy/projects/nitedani-agent/notes.md"
+check "BLOCK: under the \`- Push to main\` order, a negation opening a list that holds the push" "2 2" \
+  "$(said "Don't edit, commit or push."; lg 'git push origin HEAD:main' "$OWN") $(said 'No commits, pushes or posts.'; lg 'git push origin HEAD:main' "$OWN")"
+said 'looks good'
 check "a push to the default branch under the project file's \`- Push to main\` order passes, with another branch held back as words or inline code; without a project file it is unchanged" "0 0 0 0" \
   "$(lg 'git push origin HEAD:main' "$OWN") $(said "Don't push to scratch."; lg 'git push origin HEAD:main' "$OWN") $(said 'Don’t push to `scratch`.'; lg 'git push origin HEAD:main' "$OWN") $(said 'looks good'; rm "$HOME/.mergeworthy/projects/nitedani-agent/notes.md"; lg 'git push origin HEAD:main' "$OWN")"
 check "a push git's config can't tell, to a repo with no project file, passes as before: push.default=matching, a pattern in remote.<name>.push" "0 0" \

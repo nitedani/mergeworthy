@@ -177,6 +177,8 @@ HU = r'(?:[oeö]?l(?:d+|j|jed|jad|j[áé]tok|j[eé]tek|j[üu]k))?'
 IMPERATIVE = {'merge': rf'merge{HU}', 'push': rf'push{HU}|release{HU}|publish{HU}', 'release': rf'release{HU}|publish{HU}',
               'ask-first': rf'update{HU}|restart{HU}|frissíts(?:d|ed|[eé]tek|[üu]k)?'}
 NEGATED = re.compile(r"\b(?:don'?t|\w+n['’]t|do not|never|not|no|who|why|ne|nem|majd|várj|varj|wait|later|after|once|when|until|if|ha|miután)\b", re.I)
+# a clause of nothing but holds, a target and fillers ("wait, not yet", "No", "but not #40") speaks about what its sentence speaks about
+BARE_HOLD = re.compile(rf"(?:[^\w#!]|{NEGATED.pattern}|[#!]\d+|\b(?:but|yet|still|actually|just|please|now|so|then|for|me|de|még|meg)\b)*", re.I)
 # an ask opens a clause, after a list bullet, a please, a "let's" or a "can you" at most; "merge conflicts", "release notes" and "update plan"
 # name a thing, not the action
 LEAD = r"(?:[-*•]\s*)?(?:(?:please|pls|ok(?:ay)?|now|just|then|aztán|let['’]?s|let us|i want you to|i'd like you to|(?:can|could|would) you|go ahead and|you can|kérlek|kerlek|most)\W+)*"
@@ -189,9 +191,10 @@ PR_REF = re.compile(r'(?:github\.com/([\w.-]+/[\w.-]+)/pull/|gitlab\.com/([\w./-
 def asks(text, kind, repo=None, num=None, branch=None):
     """Whether text (a message the user typed) asks for kind on its target, read by the clauses (split at commas, semicolons and an "and"
     before a word) of each sentence holding kind's words, once URLs, `(Re-invocation of` lines and the word mergeworthy are taken out: False
-    when a clause negates them or puts them off, naming the target or none; True when a clause opens with them in an imperative form, the
-    sentence is no question, and the clause names the target: PR num of repo when it (else the text) names PRs, the branch pushed when it
-    names a branch (`to <branch>`, `<branch> branch`); else None."""
+    when a clause negates them or puts them off, naming the target or none, and speaks about them: it holds them, its sentence asks for them,
+    it holds nothing but holds, targets and fillers, or a later clause or "or" item opens with them (a list); True when a clause opens with
+    them in an imperative form, the sentence is no question, and the clause names the target: PR num of repo when it (else the text) names
+    PRs, the branch pushed when it names a branch (`to <branch>`, `<branch> branch`); else None."""
     refs = lambda t: [((m[1] or m[2] or m[3] or '').lower(), m[4]) for m in PR_REF.finditer(t)]
     bare = lambda t: re.sub(r'https?://\S+|\bmergeworthy\w*|^\s*\(Re-invocation of .*', ' ', t, flags=re.I)
     words = rf'\b(?:{ASKED_FOR[kind][0]})\b{MENTION}'
@@ -203,10 +206,12 @@ def asks(text, kind, repo=None, num=None, branch=None):
     for s in re.split(r'(?<=[.!?])\s+|\n', text):
         if not re.search(words, bare(s), re.I): continue
         clauses = re.split(r'[,;]|\b(?:and|és)\b(?!\s*(?:[#!]\d|https?:|[\w.-]+/[\w./-]*[#!]\d))', s)
-        held = [c for c in clauses if NEGATED.search(bare(c))]
+        opens = [c for c in clauses if re.match(LEAD + rf'(?=(?:{IMPERATIVE[kind]})\b)' + words, bare(c).strip(), re.I)]
+        item = [any(re.match(LEAD + words, x.strip(), re.I) for x in re.split(r'\b(?:or|vagy)\b', bare(c))) for c in clauses]  # a clause or an "or" item opening with the action's word in any form: an item of a list
+        held = [c for i, c in enumerate(clauses) if NEGATED.search(b := bare(c)) and (opens or re.search(words, b, re.I) or BARE_HOLD.fullmatch(b) or any(item[i + 1:]))]  # a negation opening a list holds its items: "No commits, pushes or posts"
         if any(not named(c) or hits(named(c)) for c in held): return False
         found = found or not s.rstrip().endswith('?') and any(
-            c not in held and re.match(LEAD + rf'(?=(?:{IMPERATIVE[kind]})\b)' + words, bare(c).strip(), re.I) and (not (t := named(c) or (refs(text) if kind == 'merge' else [])) or hits(t)) for c in clauses) or None
+            c not in held and (not (t := named(c) or (refs(text) if kind == 'merge' else [])) or hits(t)) for c in opens) or None
     return found
 
 def last_typed():
