@@ -8,6 +8,7 @@ set -u
 R=$(readlink -f "${1:-$(dirname "$0")/..}")
 # in /tmp whatever TMPDIR says: disk-sweep refuses --delete for a HOME under the account home
 T=$(mktemp -d -p /tmp); export HOME="$T/home" DOCKER_LOG="$T/docker.log" DOCKER_ROOT="$T"; mkdir -p "$HOME/.claude/agent-jobs" "$T/bin"
+unset T3CODE_HOME  # T3 Code's data directory, which a run under T3 inherits; the cases use $HOME/.t3
 cat > "$T/bin/docker" <<'EOF'
 #!/bin/sh
 # stub docker: records each call; the prunes report what they reclaimed as Docker prints it, or fail when DOCKER_FAIL is set
@@ -24,7 +25,7 @@ case "$1 $2" in
   "builder prune") printf 'ID\tRECLAIMABLE\tSIZE\nTotal:\t2GB\n' ;;
 esac
 EOF
-for t in pnpm npm pip; do printf '#!/bin/sh\necho "%s $*" >> "%s/tools.log"\n' "$t" "$T" > "$T/bin/$t"; chmod +x "$T/bin/$t"; done  # stub tools: never the machine's
+for t in pnpm npm pip uv; do printf '#!/bin/sh\necho "%s $*" >> "%s/tools.log"\n' "$t" "$T" > "$T/bin/$t"; chmod +x "$T/bin/$t"; done  # stub tools: never the machine's
 chmod +x "$T/bin/docker"; export PATH="$T/bin:$PATH"; : > "$DOCKER_LOG"
 PY=$(python3 -c 'import sys; print(sys.executable)'); python3() { command "$PY" "$@"; }  # no version-manager shim moving its bin ahead of the stubs
 fails=0
@@ -116,6 +117,26 @@ mkdir -p "$T/killed/node_modules"; echo x > "$T/killed/node_modules/x"; age "$T/
 dsm 'm.DRY = False; m.empty = lambda fd, path=None: os.kill(os.getpid(), 9); p = sys.argv[3]; m.delete(p, os.path.dirname(p), os.lstat(p).st_dev, "c-ignored")' "$T/killed/node_modules"
 check "a sweep killed while deleting leaves the deletion's intent in the log" "137 1" "$? $(grep -c "^[^ ]* [0-9][0-9]* $T/killed/node_modules c-ignored deleting$" "$LOG")"
 
+# a candidate holding a folder the sweep's user can't delete from (a rootful container's output, here a 0555 folder): chowned through sudo, then deleted
+cat > "$T/bin/sudo" <<'EOF'
+#!/bin/sh
+# stub sudo: records its arguments to sudo.log, or exits 1 when SUDO_FAIL is set. Real sudo is no use in a user namespace and a chown
+# to one's own uid changes nothing, so `-n find -P PATH ... -exec chown -h U:G -- {} +` runs the real find with a chmod u+w and a
+# line in chowned.log in place of the chown: the entries it would hand over
+echo "$*" >> "$SUDO_LOG"
+[ -z "$SUDO_FAIL" ] || { echo "sudo: a password is required" >&2; exit 1; }
+shift; [ "$1" = find ] || exit 2
+exec find -P "$3" -xdev -type d -exec sh -c 'for d; do chmod u+w "$d"; echo "$d" >> "$CHOWNED_LOG"; done' sh {} +
+EOF
+chmod +x "$T/bin/sudo"; export SUDO_LOG="$T/sudo.log" CHOWNED_LOG="$T/chowned.log"; : > "$SUDO_LOG"; : > "$CHOWNED_LOG"
+for n in rooted refused; do mkdir -p "$T/$n/node_modules/out/sub"; echo x > "$T/$n/node_modules/out/sub/x"; age "$T/$n"; chmod 555 "$T/$n/node_modules/out/sub"; done
+del() { dsm 'm.DRY = False; p = sys.argv[3]; print(m.delete(p, os.path.dirname(p), os.lstat(p).st_dev, "c-ignored"))' "$1" 2>/dev/null; }
+got=$(del "$T/rooted/node_modules")
+check "a candidate whose deletion hits EACCES has its directories (not its files) handed to the sweep's user through sudo -n find -P PATH -xdev -type d -exec chown -h, then is deleted on the retry" "None removed 1 1 0 1" "$got $(there "$T/rooted/node_modules") $(grep -c -F -x -e "-n find -P $T/rooted/node_modules -xdev -type d -exec chown -h $(id -u):$(id -g) -- {} +" "$SUDO_LOG") $(grep -c -x "$T/rooted/node_modules/out/sub" "$CHOWNED_LOG") $(grep -c "/x$" "$CHOWNED_LOG") $(grep -c "$T/rooted/node_modules c-ignored deleted$" "$LOG")"
+got=$(SUDO_FAIL=1 del "$T/refused/node_modules")
+check "a sudo that refuses leaves the failure: the tree kept, logged failed, the reason naming both errors" "kept 1 1 1" "$(there "$T/refused/node_modules/out/sub/x") $(grep -c "$T/refused/node_modules c-ignored failed$" "$LOG") $(grep -c "Permission denied.*sudo find exited 1: sudo: a password is required" <<< "$got") $(grep -c "^-n find -P $T/refused/node_modules " "$SUDO_LOG")"
+chmod -R u+w "$T/refused"
+
 # data a rebuild can't restore inside a candidate: a nested checkout with an unpushed commit and an edit, a .git file, an unreadable folder
 H3="$T/home3"; Y="$H3/y-work"; mkdir -p "$Y"; G init -q "$Y/outer"; echo build/ > "$Y/outer/.gitignore"; G -C "$Y/outer" add .gitignore; G -C "$Y/outer" commit -qm base
 G init -q "$Y/outer/build/checkout"; echo a > "$Y/outer/build/checkout/unique.txt"; G -C "$Y/outer/build/checkout" add unique.txt; G -C "$Y/outer/build/checkout" commit -qm local; echo b >> "$Y/outer/build/checkout/unique.txt"
@@ -149,7 +170,7 @@ rm -rf "$AT"
 : > "$DOCKER_LOG"; dsm 'os.environ["HOME"] = "/elsewhere"; m.DRY = False; sys.exit(m.prune_docker())' 2> "$T/prune.err"; rc=$?
 check "prune_docker in a process the daemon didn't start prunes nothing and says so" "0 0 1" "$rc $(grep -c prune "$DOCKER_LOG") $(grep -c 'Docker skipped' "$T/prune.err")"
 # the same check from a process tree shaped like the daemon's: a loop shell that wrote gh-watch.pid, its gh-watch.py, the sweep
-I="$T/inst"; W="$T/watchdir"; mkdir -p "$I/bin" "$I/hooks" "$I/watcher" "$W"; cp "$R/bin/disk-sweep" "$I/bin/"; cp "$R/hooks/agent_jobs.py" "$R/hooks/memory_file.py" "$R/hooks/own_actions.py" "$R/hooks/records.py" "$R/hooks/shellcmd.py" "$R/hooks/steward.py" "$R/hooks/t3_tasks.py" "$R/hooks/testpaths.py" "$R/hooks/threads_file.py" "$R/hooks/work_folder.py" "$I/hooks/"; ln -s "$I/watcher/gh-watch.py" "$W/gh-watch.py"
+I="$T/inst"; W="$T/watchdir"; mkdir -p "$I/bin" "$I/hooks" "$I/watcher" "$W"; cp "$R/bin/disk-sweep" "$I/bin/"; cp "$R/hooks/agent_jobs.py" "$R/hooks/memory_file.py" "$R/hooks/own_actions.py" "$R/hooks/records.py" "$R/hooks/shellcmd.py" "$R/hooks/steward.py" "$R/hooks/t3_tasks.py" "$R/hooks/session_catalog.py" "$R/hooks/testpaths.py" "$R/hooks/threads_file.py" "$R/hooks/work_folder.py" "$I/hooks/"; ln -s "$I/watcher/gh-watch.py" "$W/gh-watch.py"
 LOAD='import importlib.machinery as M, importlib.util as U, sys
 l = M.SourceFileLoader("ds", sys.argv[1]); m = U.module_from_spec(U.spec_from_loader("ds", l)); l.exec_module(m)
 '
@@ -217,7 +238,10 @@ check "a repo anywhere under home loses its 14-day-old build output; 2 days old,
 mkdir -p "$H7/proj/app/dist"; echo x > "$H7/proj/app/dist/x"; old "$H7/proj/app/dist"
 HOME="$H7" python3 "$R/bin/disk-sweep" --delete 2>/dev/null
 check "the home-wide walk runs at most once a day" kept "$(there "$H7/proj/app/dist")"
-check "caches: pnpm, npm (stale _cacache) and pip by their own commands; stale tool-cache and cargo entries go, a fresh one, an unnamed ~/.cache folder an old Playwright browser and an old entry read today stay" "npm cache clean --force|pip cache purge|pnpm store prune| removed removed removed kept kept kept kept" "$(sort -u "$T/tools.log" | tr '\n' '|') $(there "$H7/.cache/yarn/stale") $(there "$H7/.cargo/registry/cache/idx") $(there "$H7/.cargo/git/checkouts/c") $(there "$H7/.cache/yarn/fresh") $(there "$H7/.cache/drafts") $(there "$H7/.cache/ms-playwright/chromium_headless_shell-1200") $(there "$H7/.cache/yarn/readnow")"
+check "caches: pnpm, npm (stale _cacache), pip and uv by their own commands; stale tool-cache and cargo entries go, a fresh one, an unnamed ~/.cache folder an old Playwright browser and an old entry read today stay" "npm cache clean --force|pip cache purge|pnpm store prune|uv cache prune| removed removed removed kept kept kept kept" "$(sort -u "$T/tools.log" | tr '\n' '|') $(there "$H7/.cache/yarn/stale") $(there "$H7/.cargo/registry/cache/idx") $(there "$H7/.cargo/git/checkouts/c") $(there "$H7/.cache/yarn/fresh") $(there "$H7/.cache/drafts") $(there "$H7/.cache/ms-playwright/chromium_headless_shell-1200") $(there "$H7/.cache/yarn/readnow")"
+H8="$T/home8"; mkdir -p "$H8/.mergeworthy" "$T/bin8"; : > "$T/tools.log"; for t in git pnpm; do ln -sf "$(command -v $t)" "$T/bin8/$t"; done  # no uv on this PATH
+PATH="$T/bin8" HOME="$H8" command "$PY" "$R/bin/disk-sweep" --delete 2>/dev/null
+check "without uv on PATH the cache sweep runs the other tools and records nothing for uv" "pnpm store prune|" "$(sort -u "$T/tools.log" | tr '\n' '|')"
 check "a weekly report names the stale folder no rule covers, and deletes nothing" "1 0 kept" "$(cat "$H7/.mergeworthy/disk-report.md" 2>/dev/null | grep -c "$H7/old-stuff") $(cat "$H7/.mergeworthy/disk-report.md" 2>/dev/null | grep -c "$H7/.cache/yarn") $(there "$H7/old-stuff/sub/big")"
 
 # h-cargo: a cargo build folder under home, in a repo or not, goes after 7 unused days; a fresh one, a pytest cache's lone CACHEDIR.TAG

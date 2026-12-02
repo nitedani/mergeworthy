@@ -8,6 +8,7 @@ R=$(readlink -f "${1:-$(dirname "$0")/..}")
 export MERGEWORTHY_PYDEPS=${MERGEWORTHY_PYDEPS:-$HOME/.mergeworthy/pydeps}  # the shell parser the hooks run, installed once outside the temp HOME
 unset T3CODE_THREAD_ID  # a run from a T3 session tests the same hooks as one outside it; the T3 cases set it
 T=$(mktemp -d); export HOME="$T/home"; mkdir -p "$HOME/.claude" "$T/bin" "$T/fx"
+unset T3CODE_HOME  # T3 Code's data directory, which a run under T3 inherits; the cases use $HOME/.t3
 cat > "$T/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 # stub gh: answers `gh api <path>` from $FX/<path with / ? & = replaced by _>; exit 1 when the fixture is missing (a 404)
@@ -104,6 +105,14 @@ CLAUDE_PLUGIN_ROOT="$R" CLAUDE_PLUGIN_OPTION_BADGE=off bash "$R/hooks/session-st
 check "session-start writes the options it is given" 'MERGEWORTHY_BADGE=off' "$(cat "$HOME/.mergeworthy/settings.env")"
 rm -f "$HOME/.mergeworthy/settings.env"
 check "session-start still carries the always-on rules" yes "$(CLAUDE_PLUGIN_ROOT="$R" bash "$R/hooks/session-start" 2>/dev/null </dev/null | grep -q '^## Always-on rules (mergeworthy)' && echo yes || echo no)"
+# under T3 a session finds its own thread in T3's session list, which the instance check reads, or says so at start
+ssrow() { CLAUDE_PLUGIN_ROOT="$R" bash "$R/hooks/session-start" 2>/dev/null </dev/null | sed -n "s/^mergeworthy: T3's session list (.*statev2.sqlite) \([^,]*\),.*/\1/p"; }
+r="$(T3CODE_THREAD_ID=th-ss ssrow)|$(ssrow)"; mkdir -p "$HOME/.t3/userdata"
+python3 -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute("create table orchestration_v2_projection_provider_threads (thread_id text, driver text, provider_instance_id text, payload_json text)")
+c.execute("insert into orchestration_v2_projection_provider_threads values (?, ?, ?, ?)", ("th-ss", "claudeAgent", "claudeAgent", "{}")); c.commit()' "$HOME/.t3/userdata/statev2.sqlite"
+check "under T3 a session says at start that T3's session list can't be read, or holds no session of its thread; outside T3, or with its thread there, it says nothing" \
+  "can't be read||holds no session of this thread|" "$r|$(T3CODE_THREAD_ID=th-other ssrow)|$(T3CODE_THREAD_ID=th-ss ssrow)"
+rm "$HOME/.t3/userdata/statev2.sqlite"
 # an installed version older than the session's plugin (no hooks/bin-links): its bin/ commands still go on PATH
 OLDV="$T/old-install"; mkdir -p "$OLDV/bin"; touch "$OLDV/always-on.md"; : > "$OLDV/bin/old-only-tool"
 mkdir -p "$HOME/.claude/plugins"; echo "{\"plugins\":{\"mergeworthy@mergeworthy\":[{\"installPath\":\"$OLDV\"}]}}" > "$HOME/.claude/plugins/installed_plugins.json"
@@ -345,6 +354,9 @@ rm "$FX/repos_o_r_pulls_5_reviews_per_page_100"
 check "--help on a comment command" 0 "$(guard --help)"
 comments "$A1" "$A2" "$old"
 check "last two are the agent's, last is 4 hours old (wait ping)" 0 "$(guard)"
+echo '--kind proposal --repo o/r --parent none' > "$D/new.md.lint"
+check "BLOCK: a proposal as the third comment in a row, the last 4 hours old: it waits" "2 1" "$(guard) $(grep -c 'a proposal waits for one, even after 3 hours' "$T/err")"
+rm "$D/new.md.lint"
 comments "$A1" "$A2" "$hour"
 check "BLOCK: last two are the agent's, last is 1 hour old" 2 "$(guard)"
 comments "$A1" "$A2" "$now"
@@ -461,14 +473,20 @@ bmguard() { # <badge model line> <transcript line>...: a post to #41 ($BMCMD, el
   python3 "$R/hooks/pre-bash-guard.py" < "$T/in.json" 2>"$T/err"; echo $?; }
 BM_RAN='{"type":"assistant","message":{"model":"claude-opus-5-5","content":[{"type":"text","text":"Drafted."}]}}'
 BM_DELEGATED='{"type":"assistant","message":{"model":"claude-opus-5-5","content":[{"type":"tool_use","id":"d1","name":"mcp__t3-code__delegate_task","input":{"task":"x","target":{"provider":"claudeAgent","model":"claude-sonnet-5-5"}}}]}}'
+BM_DELEGATED_RES='{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"d1","content":[{"type":"text","text":"{\"model\":\"claude-sonnet-5-5\"}"}]}]}}'
 check "a badge naming the model the session ran passes" 0 "$(bmguard 'Claude Opus 5.5 (high effort)' "$BM_RAN")"
-check "a badge naming a model the session launched only through delegate_task passes" 0 "$(bmguard 'Claude Opus 5.5 (high effort) and Claude Sonnet 5.5 (high effort)' "$BM_DELEGATED")"
+check "a badge naming a model the session launched only through delegate_task passes" 0 "$(bmguard 'Claude Opus 5.5 (high effort) and Claude Sonnet 5.5 (high effort)' "$BM_DELEGATED" "$BM_DELEGATED_RES")"
 BM_AGY='{"type":"assistant","message":{"model":"claude-opus-5-5","content":[{"type":"tool_use","id":"d3","name":"mcp__t3-code__delegate_task","input":{"task":"x","target":{"providerInstanceId":"antigravity","model":"gemini-4-neon"}}},{"type":"tool_use","id":"d4","name":"mcp__t3-code__delegate_task","input":{"task":"y","target":{"providerInstanceId":"codex"}}}]}}'
 BM_AGY_SELF=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import agy; print("".join(map(agy.line, agy.claude_transcript([{"step_index": 0, "type": "PLANNER_RESPONSE", "model": "gemini-4-neon-high", "content": "Drafted."}], "/w", "c1", {0: 1})[0])), end="")' "$R/hooks")
 check "an Antigravity session's transcript (hooks/agy.py) names its Gemini model: a badge naming it passes; BLOCK: one it never ran" "0 2 1" "$(bmguard 'Gemini 4 Neon (Antigravity, high effort)' "$BM_AGY_SELF") $(bmguard 'Gemini 4 Carbon (Antigravity, high effort)' "$BM_AGY_SELF") $(grep -c 'names gemini-4-carbon, which.*it ran gemini-4-neon-high' "$T/err")"
 check "a Gemini model launched through delegate_task, named or not, authorizes no Gemini name: BLOCK" "2 2 1" "$(bmguard 'Claude Opus 5.5 (high effort) and Gemini 4 Neon (Antigravity, high effort)' "$BM_AGY") $(bmguard 'Claude Opus 5.5 (high effort) and Gemini 4 Carbon (Antigravity, high effort)' "$BM_AGY") $(grep -c 'names gemini-4-carbon, which' "$T/err")"
 BM_AGY_CODEX='{"type":"assistant","message":{"model":"gemini-4-neon-high","content":[{"type":"tool_use","id":"d5","name":"mcp__t3-code__delegate_task","input":{"task":"review","target":{"providerInstanceId":"codex"}}}]}}'
 check "BLOCK: an Antigravity session that ran only gemini-4-neon-high and launched a Codex review is refused a Gemini 4 Carbon badge" "2 1" "$(bmguard 'Gemini 4 Carbon (Antigravity, high effort)' "$BM_AGY_SELF" "$BM_AGY_CODEX") $(grep -c 'names gemini-4-carbon, which' "$T/err")"
+BM_AGY_DEFAULT='{"type":"assistant","message":{"model":"claude-opus-5-5","content":[{"type":"tool_use","id":"d6","name":"mcp__t3-code__delegate_task","input":{"task":"review","target":{"providerInstanceId":"antigravity"}}}]}}'
+BM_AGY_DEFAULT_RES='{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"d6","content":"{\"ok\":true,\"model\":\"gemini-4-neon\"}"}]}}'
+BM_REFUSED='{"type":"assistant","message":{"model":"claude-opus-5-5","content":[{"type":"tool_use","id":"d7","name":"mcp__t3-code__delegate_task","input":{"task":"x","target":{"provider":"claudeAgent","model":"claude-fable-5-2"}}}]}}'
+BM_REFUSED_RES='{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"d7","is_error":true,"content":"PreToolUse hook blocked this delegation"}]}}'
+check "a delegate_task result naming gemini-4-neon authorizes that badge; BLOCK: a refused delegate_task (no result JSON) credits no model" "0 2 1" "$(bmguard 'Claude Opus 5.5 (high effort) and Gemini 4 Neon (Antigravity, high effort)' "$BM_AGY_DEFAULT" "$BM_AGY_DEFAULT_RES") $(bmguard 'Claude Opus 5.5 (high effort) and Claude Fable 5.2 (high effort)' "$BM_REFUSED" "$BM_REFUSED_RES") $(grep -c 'names claude-fable-5-2, which' "$T/err")"
 BM_ALIAS='{"type":"assistant","message":{"model":"claude-opus-5-5","content":[{"type":"tool_use","id":"a1","name":"Agent","input":{"prompt":"x","model":"sonnet"}}]}}'
 check "a badge naming a Sonnet version in a session that launched an Agent on the sonnet alias passes" 0 "$(bmguard 'Claude Opus 5.5 (high effort) and Claude Sonnet 5.5 (high effort)' "$BM_ALIAS")"
 check "BLOCK: a badge naming a Claude model that never ran, saying which ran and that the changed draft is reviewed again" "2 1 1" "$(bmguard 'Claude Fable 5.2 (high effort)' "$BM_RAN") $(grep -c 'names claude-fable-5-2, which this session didn.t run.*in the last day; it ran claude-opus-5-5' "$T/err") $(grep -c 'run its review again (mergeworthy:post step 3) and gate-pass it' "$T/err")"
@@ -621,6 +639,10 @@ check "BLOCK: the posted draft posted to the discussion again" "2 1" "$(hk pre-b
 dfx turn "$(date -u -d '-1 hour' +%Y-%m-%dT%H:%M:%SZ)"
 check "discussion-post --edit from the posted draft passes, after two of the agent's comments too, and post-bash-register says nothing of a watcher" "0 0 0" \
   "$(hk pre-bash-guard "discussion-post --edit DC_504 $DD/r.md") $(hk post-bash-register "discussion-post --edit DC_504 $DD/r.md") $(grep -c 'joined no watcher' "$T/err")"
+for i in 1 2 3; do echo "d/r#5 $(date -d '-2 hour' +%s)" >> "$HOME/.claude/proposal-rounds.txt"; done; for x in '' .gate; do cp "$DD/r.md$x" "$DD/w.md$x"; done; echo '--kind wip' > "$DD/w.md.lint"
+check "three rounds and no map: a WIP edit of a discussion comment passes pre-bash-guard and post-bash-register, and counts no round" "0 0 3" \
+  "$(hk pre-bash-guard "discussion-post --edit DC_504 $DD/w.md") $(hk post-bash-register "discussion-post --edit DC_504 $DD/w.md") $(grep -c '^d/r#5 ' "$HOME/.claude/proposal-rounds.txt")"
+rm -f "$HOME/.claude/proposal-rounds.txt"
 other
 check "BLOCK: an edit from a draft gated beside another thread's record" "2 1" "$(hk pre-bash-guard "discussion-post --edit DC_504 $DD/r.md") $(grep -c 'is the context of d/r#7, not d/r#5' "$T/err")"
 cp "$T/dtc.md" "$DD/thread-context.md"; cp "$T/dgate" "$DD/r.md.gate"; echo 'Also W.' >> "$DD/r.md"
@@ -699,6 +721,16 @@ printf 'The lint says:\n\n```\nsay what is being done ('"'"'I'"'"'ll merge …'"
 check "an \"I'll\" inside a fenced code block is a tool's output, not a promise" 0 "$(gp)"
 printf 'The build fails:\n\n```\n3 foo();\n  ~~~\n```\n\nI'"'"'ll fix it in a follow-up PR.\n' > "$GD/r.md"; touch -d '+160 seconds' "$GD/r.md"
 check "BLOCK: a promise after a code block whose output holds a fence-like line (tsc's ~~~ underline)" "1 1" "$(gp) $(grep -c 'promises work' "$T/gp.out")"
+printf 'The benchmark ran client and server in separate processes on loopback.\n' > "$GD/r.md"; touch -d '+161 seconds' "$GD/r.md"
+check "a draft about separate processes passes gate-pass" 0 "$(gp)"
+printf 'The fix goes in a follow-up PR.\n' > "$GD/r.md"
+check "BLOCK: a follow-up PR needs a PROMISED line" "1 1" "$(gp) $(grep -c 'promises work' "$T/gp.out")"
+printf 'The fixes go in separate PRs.\n' > "$GD/r.md"
+check "BLOCK: separate PRs need a PROMISED line" "1 1" "$(gp) $(grep -c 'promises work' "$T/gp.out")"
+printf 'I’ll open a PR for the benchmark.\n' > "$GD/r.md"
+check "BLOCK: the draft's own ‘I’ll’ needs a PROMISED line" "1 1" "$(gp) $(grep -c 'promises work' "$T/gp.out")"
+printf 'Reply `merge` and I’ll squash-merge it.\n' > "$GD/r.md"
+check "a squash-merge offer with a curly apostrophe passes gate-pass" 0 "$(gp)"
 printf -- '- Run it:\n- ```bash\n  # I'"'"'ll open a PR for it\n  ```\n' > "$GD/r.md"; touch -d '+162 seconds' "$GD/r.md"
 check "an \"I'll\" inside a code block opened on a list line is not a promise" 0 "$(gp)"
 printf -- '- ```bash\n\t# I'"'"'ll open a PR for it\n\t```\n' > "$GD/r.md"; touch -d '+163 seconds' "$GD/r.md"
@@ -810,12 +842,14 @@ pguard() { # n -> exit code of the pre-bash-guard on posting proposal n to o/r#9
 }
 pposted() { python3 -c 'import json,sys; print(json.dumps({"tool_input":{"command":"gh issue comment 9 --repo o/r --body-file "+sys.argv[1]},"tool_response":{"stdout":"https://example.invalid/x"}}))' "$AR/drafts/r1/p$1.md" \
     | python3 "$R/hooks/post-bash-register.py"; }
-for n in 1 2 3; do prop $n; done
+for n in 1 2 3 4; do prop $n; done
 check "the 1st proposal passes" 0 "$(pguard 1)"; pposted 1
 check "the 2nd proposal passes" 0 "$(pguard 2)"; pposted 2
 check "BLOCK: the 3rd proposal without a thread map" 2 "$(pguard 3)"
 grep -o 'maps/[^ ]*' "$T/err" | head -1
-check "the finality block points to the WIP comment, not a restated design" 1 "$(grep -c "update the thread's WIP comment" "$T/err")"
+ONE="refresh its thread map with the invariants list, $AR/maps/o-r-9.md, so it is newer than your last proposal (run the finality pass only when mergeworthy:design step 7 calls for it), then that step's WIP update (mergeworthy:design §WIP comment)"
+one() { echo "$(grep -cF "$ONE" "$T/err") $(grep -c -- '--kind reply' "$T/err") $(grep -c "it is the thread's WIP comment" "$T/err")"; }
+check "the 3rd proposal's block has the one text, pointing at design step 7's WIP update" "1 0 0" "$(one)"
 touch -d '+1 minute' "$AR/maps/o-r-9.md"
 check "the 3rd proposal with a fresh map passes" 0 "$(pguard 3)"
 cp "$AR/drafts/r1/p3.md" "$AR/drafts/r1/p3.md.lint" "$AR/drafts/r1/p3.md.gate" "$T/"; mv "$T/p3.md" "$T/p9.md"; mv "$T/p3.md.lint" "$T/p9.md.lint"; mv "$T/p3.md.gate" "$T/p9.md.gate"; tcbind "$T/p9.md"
@@ -823,6 +857,46 @@ check "BLOCK: a proposal posted from a //path outside any drafts/ folder, for it
   "$(python3 -c 'import json,sys; print(json.dumps({"tool_input":{"command":"gh issue comment 9 --repo o/r --body-file /"+sys.argv[1]},"cwd":sys.argv[2]}))' "$T/p9.md" "$T" | timeout 20 python3 "$R/hooks/pre-bash-guard.py" 2>"$T/err"; echo $?)"
 touch -d '-1 hour' "$AR/maps/o-r-9.md"
 check "BLOCK: a map older than the last proposal" 2 "$(pguard 3)"
+touch -d '+1 minute' "$AR/maps/o-r-9.md"; pposted 3; touch -d '-1 hour' "$AR/maps/o-r-9.md"
+check "BLOCK: a 4th proposal whose map predates the 3rd, with the same one text" "2 1 0 0" "$(pguard 4) $(one)"
+touch -d '+1 minute' "$AR/maps/o-r-9.md"; check "the 4th proposal passes once the map is newer than the 3rd" 0 "$(pguard 4)"
+prc() { python3 -c 'import json,sys; print(json.dumps({"tool_input":{"command":sys.argv[1]},"tool_response":{"stdout":"https://example.invalid/x"}}))' "$1" | python3 "$R/hooks/post-bash-register.py" 2>"$T/err"; echo $?; }
+rounds() { grep -c '^o/r#9 ' "$HOME/.claude/proposal-rounds.txt"; }
+gd() { # name lint-flags: a gated draft in $AR/drafts/r1 with that .lint
+  printf 'Draft %s\n' "$1" > "$AR/drafts/r1/$1.md"; sha256sum "$AR/drafts/r1/$1.md" | cut -d' ' -f1 > "$AR/drafts/r1/$1.md.gate"; tcbind "$AR/drafts/r1/$1.md"; echo "$2" > "$AR/drafts/r1/$1.md.lint"; }
+touch -d '-1 hour' "$AR/maps/o-r-9.md"; gd w '--kind wip --repo o/r'; echo '{"issue_url":"https://api.github.com/repos/o/r/issues/9"}' > "$FX/repos_o_r_issues_comments_77"
+check "three rounds and a stale map: a WIP edit by comment id passes pre-bash-guard and post-bash-register, and counts no round" "0 0 3" \
+  "$(hk pre-bash-guard "gh api -X PATCH repos/o/r/issues/comments/77 -F body=@$AR/drafts/r1/w.md") $(prc "gh api -X PATCH repos/o/r/issues/comments/77 -F body=@$AR/drafts/r1/w.md") $(rounds)"
+gd nk '--repo o/r --parent none'
+check "a draft linted with no --kind is no proposal: posted to a thread with three rounds and a stale map, both hooks pass and count no round" "0 0 3" \
+  "$(hk pre-bash-guard "gh issue comment 9 --repo o/r --body-file $AR/drafts/r1/nk.md") $(prc "gh issue comment 9 --repo o/r --body-file $AR/drafts/r1/nk.md") $(rounds)"
+prop 5; touch -d '+1 minute' "$AR/maps/o-r-9.md"
+check "a proposal draft sent as an edit (--edit-last) counts no round" "0 3" "$(prc "gh issue comment 9 --repo o/r --edit-last --body-file $AR/drafts/r1/p5.md") $(rounds)"
+prc "gh issue comment 9 --repo o/r --body-file $AR/drafts/r1/p5.md" >/dev/null; touch -d '-1 hour' "$AR/maps/o-r-9.md"
+check "a posted proposal corrected with --edit-last, the map now stale: both hooks pass it and it counts no second round" "4 0 0 4" \
+  "$(rounds) $(hk pre-bash-guard "gh issue comment 9 --repo o/r --edit-last --body-file $AR/drafts/r1/p5.md") $(prc "gh issue comment 9 --repo o/r --edit-last --body-file $AR/drafts/r1/p5.md") $(rounds)"
+prop 6; check "a proposal whose draft path is a shell variable counts a round" "0 5" "$(prc "D=$AR/drafts/r1; gh issue comment 9 --repo o/r --body-file \"\$D/p6.md\"") $(rounds)"
+
+# ---------- post-lint --kind wip: a design thread's WIP comment (design §WIP comment) ----------
+wipd() { # sentences [section to drop] [line to add under TLDR] [line to add at the end]: $T/wip.md, 15 words plus 10 a sentence
+  { printf '# 🚧 WIP\n\n*This comment is edited upon updates.*\n'; s=$1; per=$(( ($1 + 6) / 7 )); for h in TLDR Scope State TODO Agreed Open 'Next steps'; do
+      [ "$h" = "${2:-}" ] && continue; printf '\n## %s\n\n' "$h"; [ "$h" = TLDR ] && [ -n "${3:-}" ] && printf '%s\n' "$3"
+      for i in $(seq $per); do [ "$s" -gt 0 ] && echo "The cache keeps one deadline across every retry it makes." && s=$((s - 1)); done; done
+    [ -z "${4:-}" ] || printf '\n%s\n' "$4"; } > "$T/wip.md"; }
+wl() { MERGEWORTHY_BADGE=off python3 "$R/bin/post-lint" "$T/wip.md" --kind wip "$@" 2>&1; }
+wipd 32 '' 'The map holds agreed points.'; printf 'Could the timeout move before the retry loop, please?\n' > "$T/wip.parent.md"
+check "a 340-word WIP comment beside a 9-word parent passes as --kind wip, capped at 600" "1 0" "$(wl | grep -c '^length: 340 words, cap 600$') $(wl >/dev/null; echo $?)"
+wipd 32 Agreed; check "BLOCK: a WIP comment without '## Agreed'" 1 "$(wl | grep -c "has a '## Agreed' section")"
+wipd 32 '' 'Should the deadline cover the first attempt too?'; check "BLOCK: a WIP comment that asks a question" 1 "$(wl | grep -c 'a WIP comment asks nothing')"
+wipd 32 '' '' $'<details><summary>First proposal</summary>\n\nShould the deadline cover the first attempt too? I recommend yes.\n\n</details>'
+check "a question in the WIP comment's <details> (the first proposal, as posted) passes" "0 0" "$(wl | grep -c 'asks nothing') $(wl >/dev/null; echo $?)"
+wipd 32 '' '' $'<details><summary>First proposal</summary>\n\n<details><summary>Runs</summary>12 ms</details>\n\n1. Should the deadline cover the first attempt? I recommend yes.\n\n</details>'
+check "a question after a <details> nested in the kept first proposal passes too" "0 0" "$(wl | grep -c 'asks nothing') $(wl >/dev/null; echo $?)"
+wipd 58 '' 'The map holds every agreed point.'; check "BLOCK: a 601-word WIP comment" 1 "$(wl | grep -c '^601 words > 600 for a WIP comment')"
+wipd 58 '' 'The map holds agreed points.' "<details><summary>First proposal</summary>$(for i in $(seq 80); do printf '\nThe cache keeps one deadline across every retry it makes.\n'; done)</details>"
+check "a 600-word WIP comment with 800 more words in <details> passes" "0 1" "$(wl >/dev/null; echo $?) $(wl | grep -c '^length: 600 words, cap 600$')"
+printf 'The deadline covers every retry. I recommend option A.\n' > "$T/prop.md"
+check "a proposal's length line names its cap" 1 "$(MERGEWORTHY_BADGE=off python3 "$R/bin/post-lint" "$T/prop.md" --kind proposal --parent none 2>&1 | grep -c '^length: 9 words, cap 900$')"
 # ---------- post-lint: the badge is icons, then a line break ----------
 blint() { printf '%s' "$1" > "$T/badge.md"; python3 "$R/bin/post-lint" "$T/badge.md" --parent none 2>&1 | grep -c 'badge'; }
 check "icons, the italic model line, then a line break pass" 0 "$(blint $'<img src="https://github.com/claude.png" width="20" height="20" alt="Claude"> <img src="https://github.com/openai.png" width="20" height="20" alt="Codex"> *Opus 5.5 (medium effort) wrote this; GPT-6.1-Sol (high effort) reviewed it.*\nFixed in abc1234.\n')"
@@ -880,6 +954,8 @@ check "that draft, its prose edited with the line kept, relinted and reviewed ag
 sed -i -E 's#(compare/)[0-9a-f]+\.\.\.#\11234567...#' "$GD/r.md"
 check "BLOCK: that draft with the compare link's commit edited after its review" "1 1" "$(MERGEWORTHY_SRC="$S" MERGEWORTHY_BADGE=off GATED_POSTS="$T/gp.txt" "$R/bin/gate-pass" "$GD/r.md" "$GD/r.review.out" --kind reply --repo acme/x --parent none >"$T/gp.out" 2>&1; echo $?) $(grep -c 'changed after its review' "$T/gp.out")"
 check "the next reply, nothing new since, gets no line; another owner's repo none" "0 0 0 0" "$(hg acme/x) $(grep -c 'Harness changes' "$GD/r.md") $(hg other/x) $(grep -c 'Harness changes' "$GD/r.md")"
+echo "$h1" > "$HOME/.mergeworthy/harness-shown/acme"; wipd 32; cp "$T/wip.md" "$GD/w.md"; touch -d '+1 minute' "$GD/w.md"; echo CLEAN > "$GD/w.review.out"; rv "$GD/w.review.out"
+check "gate-pass of a WIP comment passes and appends no harness line" "0 0" "$(MERGEWORTHY_SRC="$S" MERGEWORTHY_BADGE=off GATED_POSTS="$T/gp.txt" "$R/bin/gate-pass" "$GD/w.md" "$GD/w.review.out" --kind wip --repo acme/x >"$T/gp.out" 2>&1; echo $?) $(grep -c 'Harness changes' "$GD/w.md")"
 
 check "a badge followed on its line by an italic model line passes, model names included" 0 "$(printf '%s\n\nFixed the bug.\n' '<img src="https://github.com/claude.png" width="20" height="20" alt="Claude"><img src="https://github.com/openai.png" width="20" height="20" alt="Codex"> *Opus 5.5 (medium effort) wrote this; a second Opus 5.5 (high effort) reviewed it; GPT-6.1-Sol (Codex, high effort) reviewed it.*' > "$T/ml.md"; MERGEWORTHY_BADGE=on python3 "$R/bin/post-lint" "$T/ml.md" --kind reply --parent none >/dev/null 2>&1; echo $?)"
 check "the writing skill's badge, a WIP link inside the italics, passes" 0 "$(sed -n 's/^  \(<img src=.*\)$/\1/p' "$R/skills/writing/SKILL.md" > "$T/wb.md"; printf '\nFixed the bug.\n' >> "$T/wb.md"; python3 "$R/bin/post-lint" "$T/wb.md" --parent none 2>&1 | grep -c 'badge')"
@@ -1342,7 +1418,7 @@ check "a retry of the same clientRequestId within 10 minutes passes" 0 "$(cid r-
 python3 -c 'import json,os,time; p=os.path.expanduser("~/.claude/agent-client-request-ids.json"); d=json.load(open(p)); d["r-1"]=time.time()-3600; json.dump(d,open(p,"w"))'
 check "BLOCK: a clientRequestId reused later (T3 replays the old result)" 2 "$(cid r-1)"
 for i in $(seq 40); do (cid_in "c-$i" | python3 "$R/hooks/pre-agent-dedupe.py" register 2>/dev/null || echo crash) & done > "$T/cid.out"; wait
-check "40 launches registering at once: none crashes, none is lost" "0 40" "$(grep -c crash "$T/cid.out") $(python3 -c 'import json,os; print(sum(k.startswith("c-") for k in json.load(open(os.path.expanduser("~/.claude/agent-client-request-ids.json")))))')"
+check "40 launches registering at once: none crashes, none is lost, each with its id and its exact request" "0 40 40" "$(grep -c crash "$T/cid.out") $(python3 -c 'import json,os; ids = [k for k in json.load(open(os.path.expanduser("~/.claude/agent-client-request-ids.json"))) if k.startswith("c-")]; print(sum(" " not in k for k in ids), sum(" " in k for k in ids))')"
 rnd() { # clientRequestId task [role]: a review round's exit code, registered when it passes
   local j; j=$(python3 -c 'import json,sys; print(json.dumps({"tool_name":"mcp__t3-code__delegate_task","tool_input":{"task":sys.argv[2],"role":sys.argv[3],"clientRequestId":sys.argv[1]}}))' "$1" "$2" "${3:-review}")
   printf '%s' "$j" | python3 "$R/hooks/pre-agent-dedupe.py" 2>"$T/err"; local r=$?; [ $r = 0 ] && printf '%s' "$j" | python3 "$R/hooks/pre-agent-dedupe.py" register; echo $r; }
@@ -1358,18 +1434,151 @@ printf 'Fallback: codex stopped round 2\nReview it\n' > "$T/fx/fb-brief.md"; pri
 check "a review on claudeAgent passes with a Fallback sentence inside a task line, or a Fallback line in the brief file it names; one whose brief file has none is refused" "0 0 2" "$(rev '{"providerInstanceId":"claudeAgent"}' 'Review it. Fallback: codex stopped round 1') $(rev '{"providerInstanceId":"claudeAgent"}' "Follow $T/fx/fb-brief.md") $(rev '{"providerInstanceId":"claudeAgent"}' "Follow $T/fx/plain-brief.md")"
 printf 'Review the change.\nIf the independent reviewer fails, record `Fallback: <what failed>` in the task.\n' > "$T/fx/fb-slot-brief.md"
 check "BLOCK: a review on claudeAgent whose task, or the brief file it names, only quotes the \`Fallback: <what failed>\` form" "2 2" "$(rev '{"providerInstanceId":"claudeAgent"}' 'Review the change. If the independent reviewer fails, record `Fallback: <what failed>` in the task.') $(rev '{"providerInstanceId":"claudeAgent"}' "Follow $T/fx/fb-slot-brief.md")"
-# under Antigravity (hooks/agy.py sets MERGEWORTHY_HOST) a launch with no target inherits Antigravity, which runs no delegated agent
-impl() { python3 -c 'import json,sys; print(json.dumps({"tool_name":"mcp__t3-code__delegate_task","session_id":"ag","tool_input":{"task":"Research the cache","title":"ag research","role":"research","target":json.loads(sys.argv[1])}}))' "$1" \
+# under Antigravity (hooks/agy.py sets MERGEWORTHY_HOST) a launch with no target inherits Antigravity, which runs no implementer and only the seats a brief targets there
+impl() { # target-JSON [host] [role] [task]: a delegate_task's exit code under T3
+  python3 -c 'import json,sys; print(json.dumps({"tool_name":"mcp__t3-code__delegate_task","session_id":"ag","tool_input":{"task":sys.argv[3],"title":"ag "+sys.argv[2],"role":sys.argv[2],"target":json.loads(sys.argv[1])}}))' "$1" "${3:-implementation}" "${4:-You implement the cache}" \
   | T3CODE_THREAD_ID=th MERGEWORTHY_HOST="${2:-}" python3 "$R/hooks/pre-agent-dedupe.py" 2>"$T/err"; echo $?; }
-mkdir -p "$HOME/.t3/userdata"; echo '{"providerInstances":{"antigravity_2":{"driver":"antigravity"},"claude_2":{"driver":"claudeAgent"}}}' > "$HOME/.t3/userdata/settings.json"
-check "BLOCK: under Antigravity a launch with no target, naming claudeAgent; a review with none, naming codex; an Antigravity target by instance or driver, under either host" "2 1 2 1 2 2 2" \
-  "$(impl '{}' antigravity) $(grep -c 'set target.providerInstanceId to claudeAgent' "$T/err") $(MERGEWORTHY_HOST=antigravity rev '{}' 'Review it') $(grep -c 'to codex' "$T/err") $(impl '{"providerInstanceId":"antigravity_2"}') $(impl '{"driverKind":"antigravity"}') $(impl '{"providerInstanceId":"antigravity"}' antigravity)"
+# whether an instance follows mergeworthy is witnessed by its sessions: its newest one in T3's session list left the record each
+# mergeworthy session writes at start. ledger rows (into $LDB, else ~/.t3's): `instance driver native-id age-in-seconds [thread]`; rec: the ids with a record
+ledger() {
+  python3 - "${LDB:-$HOME/.t3/userdata/statev2.sqlite}" "$@" <<'EOF2'
+import json, sqlite3, sys, time
+c = sqlite3.connect(sys.argv[1]); c.execute('drop table if exists orchestration_v2_projection_provider_threads')
+c.execute('create table orchestration_v2_projection_provider_threads (provider_thread_id text, thread_id text, driver text, provider_instance_id text, payload_json text)')
+for n, row in enumerate(sys.argv[2:]):
+    i, d, native, age, *thread = row.split()
+    at = time.strftime('%Y-%m-%dT%H:%M:%S.000Z', time.gmtime(time.time() - float(age)))
+    c.execute('insert into orchestration_v2_projection_provider_threads values (?, ?, ?, ?, ?)', (f'p{n}', thread[0] if thread else f't{n}', d, i, json.dumps({'nativeThreadRef': {'nativeId': native}, 'createdAt': at})))
+c.commit()
+EOF2
+}
+rec() { mkdir -p "$HOME/.mergeworthy/sessions"; for s; do echo 'v graph startup -' > "$HOME/.mergeworthy/sessions/$s"; done; }
+wit() { PYTHONPATH="$R/hooks" python3 -c 'import sys, t3_tasks as t; print(*[getattr(t, f)(*a.split(",")) for f, a in (x.split(":") for x in sys.argv[1:])])' "$@"; }  # function:argument[,argument] ...
+mkdir -p "$HOME/.t3/userdata"
+ledger "claudeAgent claudeAgent s-mw 600 th" "cx claudeAgent s-cx 300" "cx claudeAgent s-cx-young 5" "claude_2 claudeAgent s-plain 400" "cnew claudeAgent s-new 5" \
+  "cold claudeAgent s-old $((31 * 86400))" "agy antigravity s-agy 100" "codex codex c1 900" "codex_b codex c2 120"
+rec s-mw s-cx s-agy s-old
+check "the witness: a recorded newest session follows, an unrecorded one is plain; one starting (unrecorded, under a minute) or older than a record is kept isn't counted, nor is an id with no session" \
+  "follows follows plain unseen unseen unseen" "$(wit witness:claudeAgent,claudeAgent witness:cx,claudeAgent witness:claude_2,claudeAgent witness:cnew,claudeAgent witness:cold,claudeAgent witness:nosuch,claudeAgent)"
+check "a driver is judged when a counted session of it left a record: claudeAgent and antigravity are, codex isn't" "True True False" "$(wit judged:claudeAgent judged:antigravity judged:codex)"
+check "a refusal's one instance: the caller's own for its driver, else that driver's most recently recorded one; for an unjudged driver its newest" "claudeAgent cx agy codex_b" \
+  "$(T3CODE_THREAD_ID=th wit instead:claudeAgent) $(wit instead:claudeAgent instead:antigravity instead:codex)"
+ledger "agy antigravity s-agy 900" "agy antigravity s-agy-new 300" "agy_2 antigravity s-agy2 200"
+check "a judged driver none of whose instances follows now (agy's newest session left no record) has no instance to send a refusal to" "True plain plain None" "$(wit judged:antigravity witness:agy,antigravity witness:agy_2,antigravity instead:antigravity)"
+echo 'not a database' > "$HOME/.t3/userdata/statev2.sqlite"
+check "an unreadable session list judges nothing, and names the driver's own id" "unseen False claudeAgent" "$(wit witness:claudeAgent,claudeAgent judged:claudeAgent instead:claudeAgent)"
+rm "$HOME/.t3/userdata/statev2.sqlite"; (cd "$HOME/.mergeworthy/sessions" && rm s-mw s-cx s-agy s-old)
+# the instances the rows below launch on: claudeAgent and antigravity load mergeworthy (their newest sessions left records), their twins don't
+ledger "claudeAgent claudeAgent s-c 300" "antigravity antigravity s-a 300" "antigravity_2 antigravity s-a2 300" "claude_2 claudeAgent s-c2 300"; rec s-c s-a
+check "BLOCK: under Antigravity an implementer with no target, naming claudeAgent; an implementer on an Antigravity target by instance or driver, under either host; an implementer brief in role general; role implementation with any task, refused as an implementer" "2 1 2 2 2 2 1 2 1" \
+  "$(impl '{}' antigravity) $(grep -c 'no implementer runs on Antigravity.*with no target.*set target.providerInstanceId to claudeAgent' "$T/err") $(impl '{"providerInstanceId":"antigravity_2"}') $(impl '{"driverKind":"antigravity"}') $(impl '{"providerInstanceId":"antigravity"}' antigravity) $(impl '{"providerInstanceId":"antigravity"}' '' general 'You implement the cache') $(grep -c 'no implementer runs on Antigravity' "$T/err") $(impl '{"providerInstanceId":"antigravity"}' '' implementation 'Build the cache') $(grep -c 'no implementer runs on Antigravity' "$T/err")"
+check "on an Antigravity target a review, a design, research and a finality branch pass" "0 0 0 0" \
+  "$(impl '{"providerInstanceId":"antigravity"}' '' review 'Review it') $(impl '{"providerInstanceId":"antigravity"}' '' design 'Design the cache') $(impl '{"providerInstanceId":"antigravity"}' '' research 'Research the cache') $(impl '{"providerInstanceId":"antigravity"}' '' general 'Draft the ideal cache design
+Fan-out: finality step 3')"
+check "BLOCK: under Antigravity a review or research with no target would run there, naming codex for the review and claudeAgent for research" "2 1 2 1" \
+  "$(impl '{}' antigravity review 'Review it') $(grep -c "^BLOCKED: with no target this launch would run on this session's Antigravity: set target.providerInstanceId to codex" "$T/err") $(impl '{}' antigravity research 'Research the cache') $(grep -c "^BLOCKED: with no target this launch would run on this session's Antigravity: set target.providerInstanceId to claudeAgent" "$T/err")"
 check "under Antigravity a launch on claudeAgent passes, and so does one with no target under Claude Code; a review on claude_2 (a Claude instance) still needs its Fallback line" "0 0 2" \
-  "$(impl '{"providerInstanceId":"claudeAgent"}' antigravity) $(impl '{}') $(rev '{"providerInstanceId":"claude_2"}' 'Review it')"
-echo '{"providerInstances":{"antigravity":{"driver":"codex"},"antigravity_2":{"driver":"antigravity"}}}' > "$HOME/.t3/userdata/settings.json"
-check "BLOCK: a target naming the antigravity driver alone, while the instance id antigravity runs Codex, as the Antigravity instance does" "2 2" \
+  "$(impl '{"providerInstanceId":"claudeAgent"}' antigravity research 'Research the cache') $(impl '{}' '' research 'Research the cache') $(rev '{"providerInstanceId":"claude_2"}' 'Review it')"
+# delegate §Model class's per-provider seat: one brief's problem, a research launch per provider, each with its own title, clientRequestId and
+# output; its brief names a linked checkout, which a writer role would hold for the first launch alone
+check "the seat fixture's checkout is set up" 0 "$(git init -q -b main "$T/seatr" && git -C "$T/seatr" -c user.name=t -c user.email=t@t commit -q --allow-empty -m one && git -C "$T/seatr" worktree add -q -b seat "$T/seatw"; echo $?)"
+printf 'Debate the cache question; read the code in %s.\nTopic: cache debate\nFan-out: design step 3\n' "$T/seatw" > "$T/fx/seat-brief.md"
+seat() { # provider [task] [role]: a debater launch's exit code, registered when it passes
+  local j; j=$(python3 -c 'import json,sys; print(json.dumps({"tool_name":"mcp__t3-code__delegate_task","session_id":"seat","tool_input":{"task":sys.argv[2],"title":"cache debate "+sys.argv[1],"role":sys.argv[3],"clientRequestId":"cache-debate-"+sys.argv[1],"target":{"providerInstanceId":sys.argv[1]}}}))' "$1" "${2:-Follow $T/fx/seat-brief.md; output to $T/fx/cache.$1.debate.md}" "${3:-research}")
+  printf '%s' "$j" | T3CODE_THREAD_ID=th python3 "$R/hooks/pre-agent-dedupe.py" 2>"$T/err"; local r=$?; [ $r = 0 ] && printf '%s' "$j" | T3CODE_THREAD_ID=th python3 "$R/hooks/pre-agent-dedupe.py" register; echo $r; }
+check "a seat's three research launches, one per provider (claudeAgent, codex, antigravity), naming one linked checkout, all pass; BLOCK: a fourth with the claudeAgent launch's task under another title" "0 0 0 2 1" \
+  "$(seat claudeAgent) $(seat codex) $(seat antigravity) $(seat claude_2 "Follow $T/fx/seat-brief.md; output to $T/fx/cache.claudeAgent.debate.md") $(grep -c 'same work under another title' "$T/err")"
+for p in claudeAgent codex antigravity; do python3 "$R/bin/agent-job" done "$T/fx/cache.$p.debate.md" >/dev/null; done
+check "BLOCK: the same seat in the writer role design: the second launch waits for the first's checkout" "0 2 1" "$(seat claudeAgent '' design) $(seat codex '' design) $(grep -c 'another writer is working in a worktree' "$T/err")"
+python3 "$R/bin/agent-job" done "$T/fx/cache.claudeAgent.debate.md" >/dev/null
+ledger "antigravity codex s-ax 300" "antigravity_2 antigravity s-a2 300"
+check "BLOCK: an implementer on a target naming the antigravity driver alone, while the instance id antigravity runs Codex, as the Antigravity instance does" "2 2" \
   "$(impl '{"driverKind":"antigravity"}') $(impl '{"providerInstanceId":"antigravity_2"}')"
-rm "$HOME/.t3/userdata/settings.json"
+# whether a launch's instance loads mergeworthy is what its own sessions left, whatever its id, name or config
+ledger "claudeAgent claudeAgent s-mw 600 th" "cx claudeAgent s-cx 300" "claude_2 claudeAgent s-plain 400" "cnew claudeAgent s-new 5" \
+  "agy_y antigravity s-y 200" "agy_x antigravity s-x 250" "codex codex c-1 900"
+rec s-mw s-cx s-y
+tl() { # instance: a t3_thread_launch's exit code under T3
+  python3 -c 'import json,sys; print(json.dumps({"tool_name":"mcp__t3-code__t3_thread_launch","tool_input":{"title":"tl","message":"Research the cache","modelSelection":{"instanceId":sys.argv[1],"model":"m"}}}))' "$1" \
+    | T3CODE_THREAD_ID=th python3 "$R/hooks/pre-agent-dedupe.py" 2>"$T/err"; echo $?; }
+res() { impl "{\"providerInstanceId\":\"$1\"}" '' research 'Research the cache'; }
+adv() { grep -o 'providerInstanceId \(to \)\{0,1\}[A-Za-z0-9_]*' "$T/err" | head -n1 | awk '{print $NF}'; }  # the instance the last refusal names first
+again() { impl "{\"providerInstanceId\":\"$(adv)\"}" '' "${1:-research}" "${2:-Research the cache}"; }  # [role task]: that launch retried there
+check "BLOCK: an instance whose newest session left no record, naming the caller's own instance of its driver, which passes" "2 1 0" \
+  "$(res claude_2) $(grep -c "^BLOCKED: T3's instance claude_2 ran its newest session without mergeworthy, so this agent could run without its skills and hooks: set target.providerInstanceId to claudeAgent\.$" "$T/err") $(again)"
+check "BLOCK: an Antigravity instance whose newest session left no record, naming that driver's most recently recorded instance, which passes" "2 1 0" \
+  "$(res agy_x) $(grep -c "instance agy_x ran its newest session without mergeworthy.*providerInstanceId to agy_y\.$" "$T/err") $(again)"
+check "a t3_thread_launch, a top-level thread the user asks for (perhaps the owner's plain A/B one), is never refused for its instance" "0 0" "$(tl claude_2) $(tl agy_x)"
+check "a launch on an instance that follows (cx, agy_y), on codex by id or driverKind, an id with no session or no target passes" "0 0 0 0 0 0" \
+  "$(res cx) $(res agy_y) $(res codex) $(impl '{"driverKind":"codex"}' '' research 'Research the cache') $(res nosuch) $(impl '{}' '' research 'Research the cache')"
+check "BLOCK: a driverKind alone of a judged driver, as T3 picks the instance: claudeAgent named the caller's own, antigravity agy_y; each passes" "2 1 0 2 1 0" \
+  "$(impl '{"driverKind":"claudeAgent"}' '' research 'Research the cache') $(grep -c "^BLOCKED: driverKind claudeAgent alone lets T3 pick an instance, which may load no mergeworthy.*providerInstanceId to claudeAgent\.$" "$T/err") $(again) $(impl '{"driverKind":"antigravity"}' '' research 'Research the cache') $(grep -c "driverKind antigravity alone.*providerInstanceId to agy_y\.$" "$T/err") $(again)"
+check "BLOCK: an instance whose only session is still starting is unseen, refused with a target that passes" "2 1 0" \
+  "$(res cnew) $(grep -c "instance cnew has no session yet that shows it loads mergeworthy.*providerInstanceId to claudeAgent\.$" "$T/err") $(again)"
+check "an instance with no session at all, named by its id alone, passes: nothing here knows its driver (an accepted edge, T3 checks the id)" 0 "$(res claude_new)"
+ledger "claudeAgent claudeAgent s-mw 600 th" "shared claudeAgent s-sh 800" "shared codex s-sh2 210" "moved claudeAgent s-mv 300"
+check "an id that ran Claude and now runs Codex is judged as Codex, by its newest session or by a driverKind it names before any Codex session: all pass" "0 0 0" \
+  "$(res shared) $(impl '{"providerInstanceId":"shared","driverKind":"codex"}' '' research 'Research the cache') $(impl '{"providerInstanceId":"moved","driverKind":"codex"}' '' research 'Research the cache')"
+check "BLOCK: a review or an implementer on an id no session shows and no driverKind names is asked for one; named, the provider rules decide; research passes" "2 1 2 0 2 2 1 0" \
+  "$(rev '{"providerInstanceId":"new_claude"}' 'Review it') $(grep -c "no session here shows which driver T3's instance new_claude runs.*name it in target.driverKind" "$T/err") $(rev '{"providerInstanceId":"new_claude","driverKind":"claudeAgent"}' 'Review it') $(rev '{"providerInstanceId":"new_claude","driverKind":"codex"}' 'Review it') $(impl '{"providerInstanceId":"new_agy"}' '' implementation "You implement the cache$AFX") $(impl '{"providerInstanceId":"new_agy","driverKind":"antigravity"}' '' implementation "You implement the cache$AFX") $(grep -c 'no implementer runs on Antigravity' "$T/err") $(res new_claude)"
+ledger "claudeAgent claudeAgent s-mw 600 th" "claudeAgent claudeAgent s-mwp 190" "cx claudeAgent s-cx 300" "claude_2 claudeAgent s-plain 400"
+check "BLOCK: once the caller's own instance ran a newer session without mergeworthy, a refusal names cx, which passes" "2 1 0" \
+  "$(res claude_2) $(grep -c 'providerInstanceId to cx\.$' "$T/err") $(again)"
+ledger "claudeAgent claudeAgent s-mw 600 th" "flip claudeAgent s-fy 350"; rec s-fy
+fl() { # [task]: a research delegate_task on flip with clientRequestId flip-cache, registered when it passes
+  local j; j=$(python3 -c 'import json,sys; print(json.dumps({"tool_name":"mcp__t3-code__delegate_task","session_id":"fl","tool_input":{"task":sys.argv[1],"title":"flip cache","role":"research","clientRequestId":"flip-cache","target":{"providerInstanceId":"flip"}}}))' "${1:-Research the flip cache}")
+  printf '%s' "$j" | T3CODE_THREAD_ID=th python3 "$R/hooks/pre-agent-dedupe.py" 2>"$T/err"; local r=$?; [ $r = 0 ] && printf '%s' "$j" | T3CODE_THREAD_ID=th python3 "$R/hooks/pre-agent-dedupe.py" register; python3 "$R/bin/agent-job" done 'flip cache' >/dev/null 2>&1; echo $r; }
+r="$(fl)"; ledger "claudeAgent claudeAgent s-mw 600 th" "flip claudeAgent s-fy 350" "flip claudeAgent s-fn 90"
+check "a retry of a registered request on an instance that has since run a session without mergeworthy passes (T3 answers it with that task); BLOCK: its id with another task" "0 0 2 1" \
+  "$r $(fl) $(fl 'Research the flip cache again') $(grep -c 'instance flip ran its newest session without mergeworthy' "$T/err")"
+ledger "agy_y antigravity s-y 900" "agy_y antigravity s-y2 300" "agy_x antigravity s-x 250"
+check "BLOCK: when no instance of a judged driver follows now, the refusal says so" "2 1" \
+  "$(res agy_x) $(grep -c 'set target.providerInstanceId to an instance of antigravity that loads mergeworthy, which no session here has shown yet: open one thread on such an instance first\.$' "$T/err")"
+# the accepted edges: removing mergeworthy from an instance lets launches through until one of its sessions shows it; adding it refuses
+# the instance, with a target that passes, until one session has started there
+ledger "mwx claudeAgent s-m 300"; rec s-m
+r="$(res mwx)"; ledger "mwx claudeAgent s-m 300" "mwx claudeAgent s-m2 5"; r="$r $(res mwx)"; ledger "mwx claudeAgent s-m 300" "mwx claudeAgent s-m2 120"
+check "removing mergeworthy from mwx: a launch passes, as one more does while its plain session is starting; then it is refused" "0 0 2" "$r $(res mwx)"
+ledger "claudeAgent claudeAgent s-mw 600 th" "padd claudeAgent s-pa 900"
+r="$(res padd) $(grep -c 'instance padd ran its newest session without mergeworthy.*providerInstanceId to claudeAgent\.$' "$T/err") $(again)"
+ledger "claudeAgent claudeAgent s-mw 600 th" "padd claudeAgent s-pa 900" "padd claudeAgent s-pa2 120"; rec s-pa2
+check "adding mergeworthy to padd: refused, naming claudeAgent, which passes, until a session on padd leaves its record" "2 1 0 0" "$r $(res padd)"
+echo 'not a database' > "$HOME/.t3/userdata/statev2.sqlite"
+check "with T3's session list unreadable nothing is refused for its instance" "0 0" "$(res claude_2) $(res agy_x)"
+rm "$HOME/.t3/userdata/statev2.sqlite"
+# T3 keeps its state under $T3CODE_HOME/userdata when that is set
+mkdir -p "$T/t3h/userdata"; LDB="$T/t3h/userdata/statev2.sqlite" ledger "agy_h antigravity s-h 300" "agy_hp antigravity s-hp 200"; rec s-h
+check "BLOCK: under T3CODE_HOME its session list counts: agy_hp refused naming agy_h, which passes" "2 1 0" \
+  "$(T3CODE_HOME="$T/t3h" res agy_hp) $(grep -c 'instance agy_hp.*providerInstanceId to agy_h\.$' "$T/err") $(T3CODE_HOME="$T/t3h" res agy_h)"
+mkdir -p "$T/t3a/userdata" "$T/agybin"; printf '#!/bin/sh\n' > "$T/agybin/agy"; chmod +x "$T/agybin/agy"
+T3CODE_HOME="$T/t3a" PATH="$T/agybin:$PATH" bash "$R/hooks/agy-link" 2>/dev/null
+check "agy-link links the plugin into the antigravity profile under T3CODE_HOME" "0 $HOME/.mergeworthy/current/agy" "$? $(readlink "$T/t3a/userdata/providers/antigravity/$(printf antigravity | sha256sum | cut -d' ' -f1)/config/plugins/mergeworthy")"
+# T3CODE_HOME as T3's resolveBaseDir reads it: trimmed, a leading ~/ for the home folder, made absolute (not ~user)
+AGL="providers/antigravity/$(printf antigravity | sha256sum | cut -d' ' -f1)/config/plugins/mergeworthy"; mkdir -p "$HOME/alt-t3/userdata" "$T/t3p/userdata"
+T3CODE_HOME='~/alt-t3' PATH="$T/agybin:$PATH" bash "$R/hooks/agy-link" 2>/dev/null; T3CODE_HOME="  $T/t3p  " PATH="$T/agybin:$PATH" bash "$R/hooks/agy-link" 2>/dev/null
+check "agy-link links under a T3CODE_HOME of ~/alt-t3 and of a padded absolute path; userdata() keeps ~nobody/x a relative path, as T3 does" \
+  "$HOME/.mergeworthy/current/agy $HOME/.mergeworthy/current/agy $T/~nobody/x/userdata" \
+  "$(readlink "$HOME/alt-t3/userdata/$AGL") $(readlink "$T/t3p/userdata/$AGL") $(cd "$T" && T3CODE_HOME='~nobody/x' PYTHONPATH="$R/hooks" python3 -c 'import t3_tasks; print(t3_tasks.userdata())')"
+rm -r "$T/agybin"
+mkdir -p "$T/t3s/userdata"; python3 -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute("create table orchestration_v2_projection_provider_threads (provider_thread_id text, thread_id text, payload_json text)")
+c.execute("""insert into orchestration_v2_projection_provider_threads values ('"'p1', 'thr-s', '{\"nativeThreadRef\":{\"nativeId\":\"s-s\"}}'"')"""); c.commit()' "$T/t3s/userdata/statev2.sqlite"
+check "the steward's T3 reads (steward.threads) use T3's state under T3CODE_HOME" "['thr-s']" "$(T3CODE_HOME="$T/t3s" PYTHONPATH="$R/hooks" python3 -c 'import steward; print(steward.threads("s-s"))')"
+# a T3 home whose path holds URI characters (space, #, ?, %20) is opened as that file, not another one a raw URI names
+for d in 'T3 #2' 'T3?backup' 'T3%20b'; do mkdir -p "$T/$d/userdata"; cp "$T/t3s/userdata/statev2.sqlite" "$T/$d/userdata/"; done
+mkdir -p "$T/T3 b/userdata"; python3 -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute("create table orchestration_v2_projection_provider_threads (provider_thread_id text, thread_id text, payload_json text)")
+c.execute("""insert into orchestration_v2_projection_provider_threads values ('"'p1', 'wrong-thr', '{\"nativeThreadRef\":{\"nativeId\":\"s-s\"}}'"')"""); c.commit()' "$T/T3 b/userdata/statev2.sqlite"
+check "the steward reads T3's state under a T3CODE_HOME with a space, # or ?, and under one spelled %20 next to one with a space" "['thr-s'] ['thr-s'] ['thr-s']" \
+  "$(for d in 'T3 #2' 'T3?backup' 'T3%20b'; do T3CODE_HOME="$T/$d" PYTHONPATH="$R/hooks" python3 -c 'import steward; print(steward.threads("s-s"))'; done | paste -sd' ')"
+# a target in another linked T3 environment runs on that machine's instances, whose sessions aren't here: not judged here
+echo env-here > "$HOME/.t3/userdata/environment-id"
+ledger "claudeAgent claudeAgent s-lc 300" "mw claudeAgent s-lmw 200" "shared claudeAgent s-lsh 200"; rec s-lmw
+check "a delegate_task on claudeAgent in another environment passes; BLOCK: the same in this environment, by its id or none, naming mw" "0 2 2 1" \
+  "$(impl '{"environmentId":"env-other","providerInstanceId":"claudeAgent"}' '' research 'Research the cache') $(impl '{"environmentId":"env-here","providerInstanceId":"claudeAgent"}' '' research 'Research the cache') $(impl '{"providerInstanceId":"claudeAgent"}' '' research 'Research the cache') $(grep -c 'providerInstanceId to mw\.$' "$T/err")"
+check "BLOCK: an implementer on Antigravity in another environment is told that environment's claudeAgent, not this one's mw" "2 1" \
+  "$(impl '{"environmentId":"env-other","driverKind":"antigravity"}') $(grep -c 'no implementer runs on Antigravity (mergeworthy:delegate §Model class): set target.providerInstanceId to claudeAgent\.$' "$T/err")"
+check "a review in another environment on an id this machine runs on Claude, named with driverKind codex, runs on Codex there and passes" 0 \
+  "$(rev '{"environmentId":"env-other","providerInstanceId":"shared","driverKind":"codex"}' 'Review it')"
+rm "$HOME/.t3/userdata/environment-id" "$HOME/.t3/userdata/statev2.sqlite"
 check "an exploring research agent on claudeAgent passes" 0 "$(rev '{"providerInstanceId":"claudeAgent"}' 'Explore it' research)"
 python3 -c 'import json; print(json.dumps({"tool_name":"mcp__t3-code__delegate_task","tool_input":{"task":"Review it","role":"review","target":{"providerInstanceId":"claudeAgent"},"clientRequestId":"r-1"}}))' \
   | T3CODE_THREAD_ID=th python3 "$R/hooks/pre-agent-dedupe.py" 2>"$T/err"
@@ -1383,6 +1592,18 @@ printf '{"a":{"until":%s}}' $((now + 3600)) > "$CX/profiles/limited.json"; r="$(
 lim $((now - 60)) $((now + 3600)); r="$r $(rev '{"providerInstanceId":"codex"}' 'Review it') $(rev '{"providerInstanceId":"claudeAgent"}' 'Review it')"
 rm "$CX/profiles/limited.json"; r="$r $(rev '{"providerInstanceId":"codex"}' 'Review it') $(rev '{"providerInstanceId":"claudeAgent"}' 'Review it')"
 check "a Codex account with room (none in limited.json, a reset past) or no limited.json: a review on codex passes, one on claudeAgent without a Fallback line is refused" "0 2 0 2 0 2" "$r"
+# a refusal names one target every check lets through: of the driver it asks for, the caller's own instance or the most recently recorded one
+ledger "claude_x claudeAgent s-x 300" "claude_p claudeAgent s-p 200" "agy_m antigravity s-am 300" "agy_p antigravity s-ap 200" "cdx codex c-1 300"; rec s-x s-am
+one() { echo "$(grep -c '^BLOCKED.*providerInstanceId' "$T/err") $(grep -c "$1" "$T/err")"; }  # the last message's refusals naming a target, and those naming $1
+IB="You implement the cache$AFX"; revagain() { rev "{\"providerInstanceId\":\"$(adv)\"}" 'Review it'; }  # a review retried where the last refusal says
+check "BLOCK: an implementer on agy_p or on driverKind antigravity alone is told one target, claude_x, which then passes" "2 1 1 0 2 1 1 0" \
+  "$(impl '{"providerInstanceId":"agy_p"}' '' implementation "$IB") $(one 'no implementer runs on Antigravity (mergeworthy:delegate §Model class): set target.providerInstanceId to claude_x\.$') $(again implementation "$IB") $(impl '{"driverKind":"antigravity"}' '' implementation "$IB") $(one 'providerInstanceId to claude_x\.$') $(again implementation "$IB")"
+lim $((now + 3600)) $((now + 3600))
+check "BLOCK: a review on claude_p while every Codex account is used up is told one target, claude_x, which then passes without a Fallback line; one on codex is told claude_x, which passes; one on cdx, a Codex instance whose accounts may be others, passes" "2 1 1 0 2 1 1 0 0" \
+  "$(rev '{"providerInstanceId":"claude_p"}' 'Review it') $(one "instance claude_p ran its newest session without mergeworthy.*providerInstanceId to claude_x\.$") $(revagain) $(rev '{"providerInstanceId":"codex"}' 'Review it') $(one 'target.providerInstanceId claude_x)') $(revagain) $(rev '{"providerInstanceId":"cdx"}' 'Review it')"
+rm "$CX/profiles/limited.json"
+check "BLOCK: a review on claude_p with codex free is told cdx, the Codex instance with the newest session, which passes" "2 1 1 0" "$(rev '{"providerInstanceId":"claude_p"}' 'Review it') $(one 'set target.providerInstanceId to cdx\. Only when that call failed, launch on Claude (claude_x)') $(revagain)"
+rm "$HOME/.t3/userdata/statev2.sqlite"; (cd "$HOME/.mergeworthy/sessions" && rm s-c s-a s-mw s-cx s-y s-m s-pa2 s-h s-lmw s-x s-am s-fy)
 unset CODEX_HOME
 agent_rnd() { # description prompt
   local j; j=$(python3 -c 'import json,sys; print(json.dumps({"tool_name":"Agent","tool_input":{"description":sys.argv[1],"prompt":sys.argv[2]}}))' "$1" "$2")
@@ -1559,13 +1780,13 @@ for f in glob.glob(os.path.expanduser('~/.claude/agent-jobs-launch/*')):
 PY
 check "a launch after three calls whose agents finished with no result reaching the launcher passes: a finished agent holds no slot" "0 0 0 0" "$r $(fin_pre fin-4 'Execute /tmp/x/fin4.md')"
 rm -rf "$LD2"; rm -f $(grep -l '"capF2"' "$HOME"/.claude/agent-jobs-launch/*)
-check "a fifth brief naming its fan-out step passes; one naming another step does not" "0 2" "$(cap capS $'Execute /tmp/x/cap8.md\nFan-out: converge §Running the agents') $(cap capS $'Execute /tmp/x/cap9.md\nFan-out: review step 2')"
-cap_impl() { python3 -c 'import json,sys; print(json.dumps({"tool_name":"mcp__t3-code__delegate_task","session_id":"capS","tool_input":{"task":sys.argv[1],"title":"impl","role":"implementation"}}))' "$1$AFX" | python3 "$R/hooks/pre-agent-dedupe.py" 2>/dev/null; echo $?; }
-check "BLOCK: an implementation brief carrying the fan-out line still counts" 2 "$(cap_impl $'Execute /tmp/x/cap10.md\nFan-out: converge §Running the agents')"
+check "a fifth brief naming its fan-out step passes, a per-provider seat's too; one naming another step does not" "0 0 0 2" "$(cap capS $'Execute /tmp/x/cap8.md\nFan-out: converge §Running the agents') $(cap capS $'Execute /tmp/x/cap11.md\nFan-out: design step 3') $(cap capS $'Execute /tmp/x/cap12.md\nFan-out: pull-request step 5') $(cap capS $'Execute /tmp/x/cap9.md\nFan-out: review step 2')"
+cap_impl() { python3 -c 'import json,sys; print(json.dumps({"tool_name":"mcp__t3-code__delegate_task","session_id":"capS","tool_input":{"task":sys.argv[1],"title":"impl "+sys.argv[2],"role":sys.argv[2]}}))' "$1$AFX" "${2:-implementation}" | python3 "$R/hooks/pre-agent-dedupe.py" 2>/dev/null; echo $?; }
+check "BLOCK: an implementation brief carrying the fan-out line still counts, in role implementation or as a general brief starting You implement" "2 2" "$(cap_impl $'Execute /tmp/x/cap10.md\nFan-out: converge §Running the agents') $(cap_impl $'You implement the cache\nFan-out: design step 3' general)"
 FB="$HOME/.mergeworthy/work/fx/verify-1.md"; mkdir -p "${FB%/*}"; printf 'Verify slice 1.\nFan-out: converge §Running the agents\n' > "$FB"
 check "a fifth launch following a work-folder brief that holds the fan-out line passes" 0 "$(cap capS "Follow $FB exactly")"
 python3 "$R/bin/agent-job" done "$(python3 -c 'import sys; print(sys.argv[1][:40])' "Follow $FB exactly")" >/dev/null  # its key: the title
-python3 "$R/bin/agent-job" done /tmp/x/cap8.md >/dev/null; python3 "$R/bin/agent-job" done /tmp/x/cap1.md >/dev/null
+for k in cap8 cap11 cap12 cap1; do python3 "$R/bin/agent-job" done "/tmp/x/$k.md" >/dev/null; done
 check "a released job no longer counts" 0 "$(cap capS 'Execute /tmp/x/cap4.md')"
 python3 -c 'import glob,json,os,time; [json.dump({**json.load(open(f)), "started": time.time() - 3600, "launched": time.time() - 3600}, open(f + ".n", "w")) or os.replace(f + ".n", f) for f in glob.glob(os.path.expanduser("~/.claude/agent-jobs/*")) if "cap2.md" in open(f).read()]'
 mkdir -p "$HOME/.claude/projects/-cap"; python3 -c 'import json,sys,time; w=lambda o: print(json.dumps(o)); w({"type":"queue-operation","operation":"enqueue","timestamp":time.strftime("%Y-%m-%dT%H:%M:%S.000Z",time.gmtime(time.time()-600)),"content":"Execute /tmp/x/cap2.md"}); w({"type":"user","message":{"content":"Execute /tmp/x/cap2.md"}}); w({"type":"assistant","message":{"content":[{"type":"text","text":"Report written."}]}})' > "$HOME/.claude/projects/-cap/cap2.jsonl"
@@ -1621,6 +1842,24 @@ mlog "$LD/kid.jsonl" 0.5 "a brief naming thread-1"  # a T3 child whose prompt na
 check "under T3, a child with its own thread whose prompt names the program's thread gets no digest and no order; with the program's thread id it gets both" "0 1 1" "$(T3CODE_THREAD_ID=thread-kid ss_mem "$OC" kid | grep -c 'standing memory\|is behind') $(T3CODE_THREAD_ID=thread-1 ss_mem "$OC" kid > "$T/ss.out"; grep -c 'is behind' "$T/ss.out") $(grep -c '^### Ruled out' "$T/ss.out")"
 check "under T3, a new session with no log yet gets the digest when its thread is the program's; another thread gets none" "1 0" "$(T3CODE_THREAD_ID=thread-1 ss_mem "$OC" fresh | grep -c '^### Ruled out') $(T3CODE_THREAD_ID=thread-2 ss_mem "$OC" fresh | grep -c 'standing memory\|is behind')"
 check "outside T3, only a session memory.source lists gets the memory: session B, a later session of the thread and one whose typed prompt names it get none; the init session gets the order and the digest" "0 0 0 1 1" "$(for s in sb later mention; do ss_mem "$OC" $s | grep -c 'standing memory\|is behind'; done | xargs) $(ss_mem "$OC" orch > "$T/ss.out"; grep -c 'is behind' "$T/ss.out") $(grep -c '^### Ruled out' "$T/ss.out")"
+mlog "$LD/relay.jsonl" 0.5 '[T3 Code: the agent in T3 thread "thread-1" sent this message, not the user.]
+
+A brief naming thread-1.'  # T3 relays the thread's agent's prompt to a child: the child's session, not the thread's
+tl() { python3 -c 'import os, sys; sys.path.insert(0, sys.argv[1]); import memory_file as mf; print(*sorted(os.path.basename(p) for p in mf.thread_logs(sys.argv[2])))' "$R/hooks" "$MR"; }
+stale() { python3 -c 'import json, os, sys; sys.path.insert(0, sys.argv[1]); import memory_file as mf; p = sys.argv[2]; json.dump({p: [os.path.getsize(p), True], **({"version": mf.CACHE} if sys.argv[3] == "current" else {})}, open(sys.argv[4], "w"))' "$R/hooks" "$LD/relay.jsonl" "$1" "$MR/.memory-orchestrator-logs.json"; }
+check "thread_logs: a child whose prompt opens with T3's relay header naming the thread isn't the thread's, a handed-off session is; a cache of the old reading is read again once, the current one is kept" "0 1 0 1" \
+  "$(tl | grep -c relay.jsonl) $(tl | grep -c later.jsonl) $(stale old; tl | grep -c relay.jsonl) $(stale current; tl | grep -c relay.jsonl)"
+rm "$MR/.memory-orchestrator-logs.json"
+# under Antigravity T3 Code prepends its instructions and wraps the request in <user_request>: a handoff conversation of the checkout, and a relayed child
+wrap() { printf '<t3_code_instructions>\nT3 Code interaction mode: Default. Thread ids look like thread-1.\n</t3_code_instructions>\n\n<user_request>\n%s\n</user_request><runtime_info>T3 Code</runtime_info>' "$1"; }
+mkdir -p "$HOME/.mergeworthy/agy"
+mlog "$HOME/.mergeworthy/agy/agy-hand.jsonl" 0.5 "$(wrap 'Context handoff (full_thread_summary):
+Provider context handoff. Thread: thread-1.')" "" "{\"promptSource\":\"typed\",\"cwd\":\"$OC\"}"
+mlog "$LD/agy-relay.jsonl" 0.5 "$(wrap '[T3 Code: the agent in T3 thread "thread-1" sent this message, not the user.]
+
+A brief naming thread-1.')"
+check "thread_logs: an Antigravity conversation of the checkout whose wrapped request is T3's handoff is the thread's; a wrapped relayed prompt isn't" "1 0" "$(tl | grep -c agy-hand.jsonl) $(tl | grep -c agy-relay.jsonl)"
+rm "$HOME/.mergeworthy/agy/agy-hand.jsonl" "$LD/agy-relay.jsonl" "$MR/.memory-orchestrator-logs.json"
 python3 "$R/bin/memory-prep" prep "$MR" > "$T/prep.out"
 MB=$(sed -n 's/.*brief: //p' "$T/prep.out")
 check "the first prep takes the thread's last 24 hours only, from the init session and the handed-off one" "1 1 0 0 0 1" "$(grep -c 'USER\] said in the session init ran in' "$MR/memory-new.txt") $(grep -c 'USER\] never use cron' "$MR/memory-new.txt") $(grep -c 'an old ruling' "$MR/memory-new.txt") $(grep -c "another thread" "$MR/memory-new.txt") $(grep -c "a child's brief" "$MR/memory-new.txt") $(grep -c 'skills/delegate/memory-refresh.md' "$MB")"
@@ -1646,8 +1885,94 @@ items = lambda k: ''.join(f'- **{k} item {i}** (2026-10-12 10:00Z). ' + 'A long 
 open(sys.argv[1], 'w').write('# Memory\n## Standing\n' + ''.join(f'### {h}\n' + items(h) for h in ('Rulings in force', 'Ruled out', 'Superseded', 'Still intended')) + '## Recent\n<!-- covered-until: 2099-01-01T00:00:00.000Z -->\n')
 EOF
 check "the digest of a huge memory stays under the aim, one line per item" "yes 0" "$(n=$(python3 "$R/bin/memory-prep" digest "$MR" | wc -c); [ "$n" -le 6400 ] && echo yes || echo "no $n") $(python3 "$R/bin/memory-prep" digest "$MR" | awk 'length > 240' | wc -l)"
+# memory_file.merge: the refresh's notes fold into memory.md, each Standing item known by its lead
+mmerge() { python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import memory_file as mf; mf.merge(sys.argv[2])' "$R/hooks" "$1"; }
+MM="$T/merge"; mkdir -p "$MM"
+printf '# Memory\n## Standing\n### Rulings in force\n- **No cron** (2026-11-20 09:00Z). Recurring work runs in the watcher.\n- **Opus reviews** (2026-11-21 09:00Z). Reviews run on Opus.\n### Ruled out\n### Superseded\n### Still intended\n- **Ship the CLI** (2026-11-22 09:00Z). Waits on the release.\n## Recent\n- 2026-11-25 10:00Z: an old line.\n<!-- covered-until: 2026-11-26T12:00:00.000Z -->\n' > "$MM/memory.md"
+cat > "$MM/memory-notes.txt" <<'EOF'
+# Notes on memory-new.txt
+read-through: 2026-11-26T12:00:00.000Z
+- Rulings in force: **Sonnet implements** (2026-11-27 08:00Z). Implementers run on Sonnet.
+- Rulings in force: **Codex reviews** (2026-11-27 09:00Z). Reviews go to Codex. [replaces Opus reviews]
+- Recent: 2026-11-27 10:00Z: the CLI shipped. [done **Ship the CLI**]
+- Rulings in force: **No cron** (2026-11-27 11:00Z). Recurring work runs in the steward pass.
+- Ruled out: **Haiku drafts** (2026-11-27 11:30Z). Drafts need Opus. [replaces Gemini drafts]
+- Rulings in force (2026-11-27 07:00Z, main-session brief): review fixes change only the sentences a finding names.
+- Still intended (opensource): **Retire the old watcher** (2026-11-27 06:00Z). Waits on the new one.
+read-through: 2026-11-27T12:00:00.000Z
+EOF
+cat > "$T/merged.md" <<'EOF'
+# Memory
+## Standing
+### Rulings in force
+- **No cron** (2026-11-27 11:00Z). Recurring work runs in the steward pass.
+- **Codex reviews** (2026-11-27 09:00Z). Reviews go to Codex.
+- **Sonnet implements** (2026-11-27 08:00Z). Implementers run on Sonnet.
+- review fixes change only the sentences a finding names. (2026-11-27 07:00Z, main-session brief)
+### Ruled out
+- **Haiku drafts** (2026-11-27 11:30Z). Drafts need Opus.
+### Superseded
+- **Opus reviews** (2026-11-21 09:00Z). Reviews run on Opus.
+- **No cron** (2026-11-20 09:00Z). Recurring work runs in the watcher.
+### Still intended
+- **Retire the old watcher** (2026-11-27 06:00Z). Waits on the new one. (opensource)
+## Recent
+- 2026-11-27 10:00Z: the CLI shipped.
+<!-- covered-until: 2026-11-27T12:00:00.000Z -->
+<!-- notes-merged: 10 4374b6a21d6f -->
+EOF
+nsum=$(md5sum < "$MM/memory-notes.txt"); mmerge "$MM"; msum=$(md5sum < "$MM/memory.md"); mmerge "$MM"
+check "merge adds a note (one with a parenthesis after its section too), replaces the item a tag or a reused lead names (the old one under Superseded), takes done work out of Still intended, adds a note whose tag names no item, keeps Recent to 24 hours; a second merge changes nothing, and the notes are left as they were" "same same same" \
+  "$(diff "$T/merged.md" "$MM/memory.md" >/dev/null && echo same) $([ "$msum" = "$(md5sum < "$MM/memory.md")" ] && echo same) $([ "$nsum" = "$(md5sum < "$MM/memory-notes.txt")" ] && echo same)"
+MG="$T/merge-grown"; mkdir -p "$MG"
+printf '# Memory\n## Standing\n### Rulings in force\n- **Delta** (2026-11-10 09:00Z). The old delta ruling.\n### Ruled out\n### Superseded\n### Still intended\n- **Ship the panel** (2026-11-25 10:00Z). Waits on review.\n## Recent\n<!-- covered-until: 2026-11-27T08:00:00.000Z -->\n' > "$MG/memory.md"
+printf '# Notes\nread-through: 2026-11-27T08:00:00.000Z\nread-through: 2026-11-27T09:00:00.000Z\n- Still intended: **Release the extension** (2026-11-27 08:30Z). Waits on the upstream fix.\n- Rulings in force: **Extension released** (2026-11-27 08:50Z). Done by the user. [done Release the extension]\n- Other: 2026-11-20 06:00Z: the delta plan was dropped. [replaces Delta]\n' > "$MG/memory-notes.txt"; mmerge "$MG"
+printf 'read-through: 2026-11-27T10:00:00.000Z\n- Rulings in force: **Delta** (2026-11-27 09:30Z). The new delta ruling.\n' >> "$MG/memory-notes.txt"; mmerge "$MG"
+printf 'read-through: 2026-11-27T11:00:00.000Z\n- Recent: 2026-11-27 10:40Z: review round two started.\n' >> "$MG/memory-notes.txt"; mmerge "$MG"
+{ printf '# Notes on memory-new.txt\nread-through: 2026-11-27T11:00:00.000Z\nread-through: 2026-11-27T12:00:00.000Z\n- Rulings in force: **After prep** (2026-11-27 11:30Z). From the notes prep reset.\n'
+  for i in $(seq 10 21); do echo "- Recent: 2026-11-27 11:${i}Z: line $i."; done; } > "$MG/memory-notes.txt"; mmerge "$MG"  # longer than the notes merged before
+check "a merge applies each note line once: after the notes grew, finished work stays out of Still intended, and an old tagged line Recent dropped leaves the newer ruling in force; once prep resets the notes, all of them apply" "0 1 1 1" \
+  "$(sed -n '/^### Still intended/,/^## /p' "$MG/memory.md" | grep -c 'Release the extension') $(sed -n '/^### Rulings in force/,/^### /p' "$MG/memory.md" | grep -c 'The new delta ruling') $(grep -c 'review round two' "$MG/memory.md") $(grep -c 'After prep' "$MG/memory.md")"
+MK="$T/merge-big"; mkdir -p "$MK"
+python3 - "$MK/memory.md" <<'EOF'
+import datetime as d, random, sys
+heads = ('Rulings in force', 'Ruled out', 'Superseded', 'Still intended')
+at = lambda i: (d.datetime(2026, 10, 1) + d.timedelta(minutes=50 * i)).strftime('%Y-%m-%d %H:%M')
+items = {h: [f'- **Item {i}** ({at(i)}Z). ' + 'A standing line about the work. ' * 8 for i in range(1500) if heads[i % 4] == h] for h in heads}
+for v in items.values(): random.Random(1).shuffle(v)
+open(sys.argv[1], 'w').write('# Memory\n## Standing\n' + ''.join(f'### {h}\n' + '\n'.join(items[h]) + '\n' for h in heads) + '## Recent\n<!-- covered-until: 2026-11-27T12:00:00.000Z -->\n')
+EOF
+cp -r "$MK" "$MK-crash"; cp -r "$MK" "$MK-two"
+items() { cat "$1"/memory.md "$1"/memory-archive-*.md 2>/dev/null | grep -o '^- \*\*Item [0-9]*\*\*' | sort ${2:-} | wc -l; }
+mmerge "$MK"
+check "1500 items: memory.md keeps under 48,000 characters of Standing, every item is in it or its month's archive once, and the digest shows the newest first" "yes 1500 1500 2 - **Item 1496** (2026-11-21 22:40Z)." \
+  "$([ "$(sed -n '/^## Standing/,/^## Recent/p' "$MK/memory.md" | grep '^- ' | wc -c)" -le 48000 ] && echo yes) $(items "$MK") $(items "$MK" -u) $(ls "$MK"/memory-archive-2026-1[01].md | wc -l) $(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import memory_file as mf; print(mf.digest(sys.argv[2]).split("\n")[1].split(" A standing")[0])' "$R/hooks" "$MK")"
+printf '# Notes\nread-through: 2026-11-27T12:00:00.000Z\n- Ruled out: **Item 1 again** (2026-11-27 10:00Z). Ruled out once more. [replaces Item 1]\n' > "$MK/memory-notes.txt"; mmerge "$MK"
+check "a replacement also applies to an archived item: it moves under the archive's Superseded" "1 0" \
+  "$(sed -n '/^### Superseded/,/^###/p' "$MK/memory-archive-2026-10.md" | grep -c '^- \*\*Item 1\*\*') $(sed -n '/^### Ruled out/,/^###/p' "$MK/memory-archive-2026-10.md" | grep -c '^- \*\*Item 1\*\*')"
+python3 -c 'import os, sys; sys.path.insert(0, sys.argv[1]); import memory_file as mf
+r = os.replace
+def stop(a, b):
+    if b.endswith("/memory.md"): raise SystemExit("crashed")
+    r(a, b)
+os.replace = stop; mf.merge(sys.argv[2])' "$R/hooks" "$MK-crash" 2>/dev/null
+check "a merge that stops between the archive and memory.md writes leaves items in both, never lost; the next merge keeps each once" "yes 1500 1500 1500" \
+  "$([ "$(items "$MK-crash")" -gt 1500 ] && echo yes) $(items "$MK-crash" -u) $(mmerge "$MK-crash"; items "$MK-crash") $(items "$MK-crash" -u)"
+ws=(); for i in 1 2 3 4 5 6 7 8; do (mmerge "$MK-two" 2>&1; echo "exit $?") > "$T/two.$i" & ws+=($!); done; wait "${ws[@]}"  # without the lock, 8 at once lose or duplicate items in most runs
+check "eight merges at once all finish, and every item is there once" "8 1500 1500" "$(cat "$T"/two.* | grep -cx 'exit 0') $(items "$MK-two") $(items "$MK-two" -u)"
+OB="$T/orch-b"; MRB="$HOME/.mergeworthy/work/mem-b"; LB="$HOME/.claude/projects/$(printf '%s' "$OB" | sed 's/[^A-Za-z0-9]/-/g')"; mkdir -p "$OB" "$LB"
+(cd "$OB" && CLAUDE_CODE_SESSION_ID=ob python3 "$R/bin/memory-prep" init "$MRB" thread-b >/dev/null)
+mlog "$LB/ob.jsonl" 1 "a ruling an hour ago"; touch -d '1 hour ago' "$LB/ob.jsonl"
+printf '# Memory\n## Standing\n## Recent\n<!-- covered-until: %s -->\n' "$(date -u -d '3 hours ago' +%Y-%m-%dT%H:%M:%S.000Z)" > "$MRB/memory.md"
+check "memory.md written now but covering through 3 hours ago is behind a log line of an hour ago" True "$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import memory_file as mf; print(mf.behind(sys.argv[2]))' "$R/hooks" "$MRB")"
+MF="$T/merge-fixture"; mkdir -p "$MF"; cp "$R/tests/fixtures/memory.md" "$MF/memory.md"
+printf '# Notes\nread-through: 2026-10-12T22:06:43.534Z\n- Rulings in force: **Already merged** (2026-10-12 22:00Z). The refresh wrote it in itself.\n' > "$MF/memory-notes.txt"; touch -d '1 hour ago' "$MF/memory-notes.txt"
+standing() { cat "$1"/memory.md "$1"/memory-archive-*.md 2>/dev/null | sed -n '/^## Standing/,/^## Recent/p' | grep -c '^- '; }
+fx=$(standing "$MF"); mmerge "$MF"; mmerge "$MF"
+check "the first merge of a memory.md a refresh wrote itself keeps its Standing item count, skips the notes that refresh already merged, and keeps one copy of the file as it was" "$fx 0 same" \
+  "$(standing "$MF") $(grep -c 'Already merged' "$MF/memory.md") $(cmp -s "$R/tests/fixtures/memory.md" "$MF/memory-premerge.md" && echo same)"
 # Claude Code shows the model a 2 KB preview of a hook command's output over 10,000 characters: each SessionStart output stays under 9,000 bytes
-cp "$R/tests/fixtures/memory.md" "$MR/memory.md"; touch -d '3 hours ago' "$MR/memory.md"; mlog "$LD/a.jsonl" 0 "after the fixture"
+cp "$R/tests/fixtures/memory.md" "$MR/memory.md"; rm "$MR/memory-notes.txt"; mlog "$LD/a.jsonl" 0 "after the fixture"  # behind, with no notes to merge
 ss_all=$(CLAUDE_PLUGIN_ROOT="$R" bash "$R/hooks/session-start" </dev/null 2>/dev/null | wc -c); ss_m=$(ss_mem "$OC" | tee "$T/ss.out" | wc -c)
 echo "measured with tests/fixtures/memory.md (a real memory.md, words hashed): session-start $ss_all bytes, session-memory $ss_m bytes"
 check "each SessionStart output with a real-sized memory.md stays under 9,000 bytes; the order comes first, the digest after" "yes yes 1 1" "$([ "$ss_all" -le 9000 ] && echo yes) $([ "$ss_m" -le 9000 ] && echo yes) $(head -1 "$T/ss.out" | grep -c 'is behind') $(grep -c '^### Still intended' "$T/ss.out")"
@@ -1710,6 +2035,12 @@ ag() { # cwd task [role]
     | timeout 10 python3 "$R/hooks/pre-agent-dedupe.py" 2>"$T/err"; echo $?; }
 printf '# Memory\n## Standing\n### Ruled out\n- **Cron jobs** (now). The user refused them.\n## Recent\n<!-- covered-until: 2099-01-01T00:00:00.000Z -->\n' > "$MR/memory.md"
 check "BLOCK: a brief pinned to an older commit of the worktree it names, with the ruled-out list" "2 1" "$(ag "$OC" "Fix it in $T/gw at $OLD") $(grep -c 'Cron jobs' "$T/err")"
+cp "$MR/memory.md" "$T/memory.keep"; python3 -c 'import sys; open(sys.argv[1], "w").write("# Memory\n## Standing\n### Ruled out\n" + "".join(f"- **Ruled out {i}** (2026-11-{27 - i // 20:02d} 10:00Z). " + "A path the user refused, and why. " * 6 + "\n" for i in range(400)) + "## Recent\n<!-- covered-until: 2099-01-01T00:00:00.000Z -->\n")' "$MR/memory.md"
+check "BLOCK: with a 400-item Ruled out, the message lists its newest items up to 1,500 characters and where the rest is" "2 yes 1 1" "$(ag "$OC" "Fix it in $T/gw at $OLD, once more") $([ "$(wc -c < "$T/err")" -le 2500 ] && echo yes) $(grep -c '^- \*\*Ruled out 0\*\*' "$T/err") $(grep -c "more in $MR/memory.md" "$T/err")"
+mv "$T/memory.keep" "$MR/memory.md"
+printf '# Memory\n- **Flight streaming chunk order** (2026-11-21 10:00Z). Settled.\n' > "$MR/memory-premerge.md"
+check "memory-premerge.md, the first merge's copy of the file, covers no topic" 0 "$(ag "$OC" $'Look into RSC\nTopic: flight streaming chunk order' research)"
+rm "$MR/memory-premerge.md"
 check "a brief pinned to the worktree's live head passes" 0 "$(ag "$OC" "Fix it again in $T/gw at $NEW, base $OLD")"
 r1=$(rnd gw-r1 "Review $T/gw at head $NEW"); r2=$(rnd gw-r2 "Review $T/gw at head $NEW again"); r3=$(rnd gw-r3 "Review $T/gw at head $NEW once more")
 git -C "$T/gw" commit -q --allow-empty -m fix; FIX=$(git -C "$T/gw" rev-parse HEAD); r3f=$(rnd "gw-r3-${FIX:0:7}" "Review $T/gw at head $FIX")
@@ -1761,6 +2092,10 @@ check "BLOCK: a research brief with no Topic line" 2 "$(ag "$OC" 'Look into CSS'
 printf 'Merge memory-new.txt into memory.md.\n' > "$MR/memory-brief-9.md"
 check "a memory refresh launched as research in the same folder needs no Topic line" 0 "$(ag "$OC" "Follow the brief at $MR/memory-brief-9.md exactly." research)"; rm -f "$MR/memory-brief-9.md"
 check "BLOCK: research the notes already cover, naming the file" "2 1" "$(ag "$OC" $'Look into CSS again\nTopic: tanstack client css' research) $(grep -c "$MR/css-research.md" "$T/err")"
+mkdir -p "$MR/design"; printf 'The tanstack client css seat: its answer.\n' > "$MR/design/css.claudeAgent.debate.md"
+check "a per-provider seat on a topic an earlier seat's report covers passes; BLOCK: an ordinary research launch on it, naming that report" "0 2 1" "$(ag "$OC" $'Debate CSS\nTopic: tanstack client css\nFan-out: design step 3' research) $(ag "$OC" $'Look into CSS\nTopic: tanstack client css' research) $(grep -c "$MR/design/css.claudeAgent.debate.md" "$T/err")"
+check "the other per-provider seats on it pass too; BLOCK: a finality step 2 mapper and a converge verifier on it, naming that report" "0 0 0 2 2 1" "$(for s in 'finality step 3' 'design step 4' 'pull-request step 5' 'finality step 2' 'converge §Running the agents'; do ag "$OC" "$(printf 'Map CSS, %s\nTopic: tanstack client css\nFan-out: %s' "$s" "$s")" research; done | tr '\n' ' ')$(grep -c "$MR/design/css.claudeAgent.debate.md" "$T/err")"
+rm -r "$MR/design"
 check "research passes once each covering file is named as checked" 0 "$(ag "$OC" $'Look into CSS once more\nTopic: tanstack client css\nChecked: '"$MR/css-research.md"' covers dev only' research)"
 check "research whose brief names the covering note under ~/.mergeworthy/work passes" 0 "$(ag "$OC" $'Look into CSS, building on '"$MR/css-research.md"$'\nTopic: tanstack client css' research)"
 printf 'Look into CSS, building on %s\nTopic: tanstack client css\n' "$MR/css-research.md" > "$MR/css-brief.md"
@@ -1770,9 +2105,18 @@ check "research on a topic nothing covers passes" 0 "$(ag "$OC" $'Look into RSC\
 printf '# Design\n\nThe flight protocol.\n\nStreaming is out of scope.\n\nChunk order: later.\n' > "$MR/flight-design.md"
 check "a doc naming the topic's words only in separate paragraphs doesn't cover it" 0 "$(ag "$OC" $'Look into RSC\nTopic: flight streaming chunk order' research)"
 rm "$MR/flight-design.md"
+cp "$MR/memory.md" "$T/memory.keep"; python3 -c 'import sys; open(sys.argv[1], "w").write("# Memory\n## Standing\n### Ruled out\n" + "".join(f"- **Item {i}** (2026-11-20 10:00Z). About {w}.\n" for i in range(1500) for w in ["flight", "streaming", "chunk", "order"][i % 4:i % 4 + 1]) + "## Recent\n<!-- covered-until: 2099-01-01T00:00:00.000Z -->\n")' "$MR/memory.md"
+check "a 1500-item memory.md with no blank lines covers a topic only where one item holds every word; BLOCK when one does" "0 2" "$(ag "$OC" $'Look into RSC\nTopic: flight streaming chunk order' research) $(echo '- **Flight streaming chunk order** (2026-11-21 10:00Z). Settled.' >> "$MR/memory.md"; ag "$OC" $'Look into RSC\nTopic: flight streaming chunk order' research)"
+mv "$T/memory.keep" "$MR/memory.md"
 mkdir -p "$MR/flight"; printf 'Topic: flight streaming chunk order\nGoal: find it\n' > "$MR/flight/brief.md"
 check "the brief being launched is not research that already covers its own topic" 0 "$(ag "$OC" "Follow $MR/flight/brief.md exactly" research)"
 rm -r "$MR/flight"
+mkdir -p "$MR/co/node_modules/pkg" "$MR/co/docs" "$MR/sub/drafts"; echo 'gitdir: /nowhere' > "$MR/co/.git"; ln -s /nowhere/README.md "$MR/co/node_modules/pkg/README.md"; ln -s /nowhere/gone.md "$MR/gone.md"
+echo 'Zebra stripe pattern: the repo documents it.' > "$MR/co/docs/zebra.md"; echo 'Zebra stripe pattern: drafted.' > "$MR/sub/drafts/zebra.md"
+check "issue #289: a checkout in the work folder with a broken-link .md in its node_modules, a broken-link note at the top, a note inside it and one in a nested drafts covering the topic: research passes" 0 "$(ag "$OC" $'Look into zebras\nTopic: zebra stripe pattern' research)"
+echo 'Zebra stripe pattern: answered here.' > "$MR/zebra.md"
+check "issue #289: BLOCK by the work folder's own note on the topic, naming only it" "2 1 0" "$(ag "$OC" $'Look into zebras\nTopic: zebra stripe pattern' research) $(grep -c "$MR/zebra.md" "$T/err") $(grep -c "$MR/co\|$MR/sub" "$T/err")"
+rm -r "$MR/co" "$MR/sub" "$MR/zebra.md" "$MR/gone.md"
 # pre-agent-dedupe: a brief for a repo with maintainers' notes names the notes file
 mkdir -p "$HOME/.mergeworthy/projects/o" "$T/oc"; printf -- '- a convention\n## Who decides\n- maint merges: ~/.mergeworthy/projects/o/r.study.md\n' > "$HOME/.mergeworthy/projects/o/r.md"
 echo "Studied: $(date -u +%F)" > "$HOME/.mergeworthy/projects/o/r.study.md"
@@ -1810,6 +2154,7 @@ check "BLOCK: a Codex delegate_task at high, naming the line; at medium (as opti
 check "BLOCK: under T3 a review on codex at high, and a fallback on Claude at high; medium passes" "2 2 0" "$(T3CODE_THREAD_ID=th aeff mcp__t3-code__delegate_task '{"target":{"providerInstanceId":"codex","options":{"reasoningEffort":"high"}}}') $(T3CODE_THREAD_ID=th aeff mcp__t3-code__delegate_task '{"task":"Review o/r#8 per ~/.mergeworthy/projects/o/r.md\nFallback: codex failed","target":{"options":{"effort":"high"}}}') $(T3CODE_THREAD_ID=th aeff mcp__t3-code__delegate_task '{"target":{"providerInstanceId":"codex","options":{"reasoningEffort":"medium"}}}')"
 check "BLOCK: a Claude delegate_task and an Agent at high, and a launch with no effort option" "2 2 2 1" "$(aeff mcp__t3-code__delegate_task '{"target":{"options":{"effort":"high"}}}') $(aeff Agent '{"effort":"high"}') $(aeff mcp__t3-code__delegate_task '{}') $(grep -c "harness's default" "$T/err")"
 check "an Agent at medium passes" 0 "$(aeff Agent '{"effort":"medium"}')"
+check "under T3 a review and research on antigravity at thought_level medium pass; BLOCK at high, naming its option" "0 0 2 1" "$(T3CODE_THREAD_ID=th aeff mcp__t3-code__delegate_task '{"target":{"providerInstanceId":"antigravity","options":[{"id":"thought_level","value":"medium"}]}}') $(T3CODE_THREAD_ID=th aeff mcp__t3-code__delegate_task '{"role":"research","target":{"providerInstanceId":"antigravity","options":[{"id":"thought_level","value":"medium"}]}}') $(T3CODE_THREAD_ID=th aeff mcp__t3-code__delegate_task '{"target":{"providerInstanceId":"antigravity","options":[{"id":"thought_level","value":"high"}]}}') $(grep -c 'thought_level. for Antigravity' "$T/err")"
 printf -- '- a convention\n## Who decides\n- maint merges: ~/.mergeworthy/projects/o/r.study.md\n## Agents\nEffort: medium\n' > "$HOME/.mergeworthy/projects/o/r.md"
 check "BLOCK: an unbulleted Effort line holds too: high or no option blocks, medium passes" "2 2 0" "$(aeff mcp__t3-code__delegate_task '{"target":{"options":{"reasoningEffort":"high"}}}') $(aeff mcp__t3-code__delegate_task '{}') $(aeff Agent '{"effort":"medium"}')"
 check "BLOCK: a brief naming o/r but not its project file gets that refusal and the file's Effort refusal in one message" "2 1 1" "$(aeff mcp__t3-code__delegate_task '{"task":"Review o/r#8","prompt":"Review o/r#8"}') $(grep -c 'name each project file' "$T/err") $(grep -c 'Effort: medium' "$T/err")"
@@ -1870,6 +2215,20 @@ while re.search(r'<[^<>\n]+>', body): body = re.sub(r'<[^<>\n]+>', 'it', body)
 print(body)
 PY
 check "the implementer template filled as it says passes, by Agent" 0 "$(flaunch Agent '' "$AF/brief-tpl.md")"
+printf 'You implement the fix in %s.\nApproach: `%s`\n' "$AT" "$T/ab1.md.bak" > "$AF/brief-bak.md"
+check "a backticked backup path does not pass as the newest Approach record" 2 "$(flaunch Agent '' "$AF/brief-bak.md")"
+check "the newest record passes when its Approach path is in backticks" 0 \
+  "$(abrief $'You implement the fix in '"$AT"$'.\nApproach: `'"$T/ab1.md"'`')"
+AN="$T/abr-nested"; git init -q "$AN"; git -C "$AN" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a
+mkdir -p "$T/notes.md"; cp "$T/ab1.md" "$T/notes.md/approach.md"
+(cd "$AN" && bash "$R/bin/pr-steps" approach "$T/notes.md/approach.md" >/dev/null)
+check "the newest record passes when its Approach path goes through a directory named notes.md" 0 \
+  "$(abrief $'You implement the fix in '"$AN"$'.\nApproach: '"$T/notes.md/approach.md")"
+AQ="$T/abr-apostrophe"; git init -q "$AQ"; git -C "$AQ" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a
+mkdir -p "$T/O'Brien"; cp "$T/ab1.md" "$T/O'Brien/approach.md"
+(cd "$AQ" && bash "$R/bin/pr-steps" approach "$T/O'Brien/approach.md" >/dev/null)
+check "the newest record passes when its bare Approach path contains an apostrophe" 0 \
+  "$(abrief $'You implement the fix in '"$AQ"$'.\nApproach: '"$T/O'Brien/approach.md")"
 # a brief file the launch says to do, in the work folder's briefs/, is the brief every rule reads: its Approach, project file and standard lines count
 LB="$HOME/.mergeworthy/work/lb/briefs"; mkdir -p "$LB"
 printf 'You implement the fix in %s.\nThe project file: ~/.mergeworthy/projects/o/r.md\nStandard: ~/.mergeworthy/current/skills/code/SKILL.md%s\n' "$T/oc" "$AFX" > "$LB/impl-race.md"
@@ -2578,9 +2937,46 @@ check "BLOCK: a fix log recorded as the shape pass, saying what a pass needs" "1
 # a ratings report in the form a session wrote for #3609 (one rating per item, a summary of the changed ones, no ✅ list) is told all it lacks
 printf '## Files\n\n| # | File | Rating | Reason |\n|---|---|---|---|\n| 1 | `docs/headings.ts` | 9 | One entry, last. |\n| 8 | `packages/vike/package.json` | 6 | Refactor 1. |\n\n## Summary\n\n| Item | Old => new | Commit |\n|---|---|---|\n| File 8 `packages/vike/package.json` | 6 => 9 | f3e4b44bd4 |\n\nGates on f3e4b44bd4:\n- `pnpm run test:types` -> exit 0\n' > "$T/ratings.md"
 check "BLOCK: a ratings report with no ✅ list, standards or CLEAN, naming each, and how a pass that changes nothing records" "1 1" "$(prs shape "$T/ratings.md") $(cd "$G" && bash "$R/bin/pr-steps" shape "$T/ratings.md" 2>&1 | grep -c "lacks the ✅ coverage list, '## Standards read', a last line CLEAN (mergeworthy delegate/shape.md). A pass that changes nothing is one too: it rates each item N ⇒ N and records on the unchanged head")"
-printf '| `loader.ts` | new ⇒ 9 | abc | one step per hook |\n✅ loader.ts\nCLEAN\n' > "$T/newpass.md"; std "$T/newpass.md"
+printf '| `loader.ts` | new ⇒ 9 | abc | one step per hook |\n✅ loader.ts\n## Root cause\n- none\nPre-1.0 shims: none\nCLEAN\n' > "$T/newpass.md"; std "$T/newpass.md"
 GN="$T/prsn"; mkdir -p "$GN"; git -C "$GN" init -q; git -C "$GN" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a
 check "a pass rating only items it added (new ⇒ 9) records" 0 "$(cd "$GN" && bash "$R/bin/pr-steps" shape "$T/newpass.md" >/dev/null 2>&1; echo $?)"
+# a pass rates one item per row and carries code §Root cause's section: each workaround's upstream link or '- none', and no pre-1.0 shims (#288)
+psn() { (cd "$GN" && bash "$R/bin/pr-steps" shape "$1" >/dev/null 2>"$T/err"; echo $?); }
+printf -- '- helperA, helperB (2 fns) - 8 => 8\n- ✅ a.ts\nCLEAN\n' > "$T/grp1.md"; std "$T/grp1.md"
+printf '| `a`, `b` | 6 ⇒ 8 | x | why |\n✅ a\n## Root cause\n- none\nPre-1.0 shims: none\nCLEAN\n' > "$T/grp2.md"; std "$T/grp2.md"
+check "BLOCK: a pass rating '(2 fns)' or two code spans in one row, quoting the row" "1 1 1 1" "$(psn "$T/grp1.md") $(grep -c '^- helperA, helperB (2 fns) - 8 => 8$' "$T/err") $(psn "$T/grp2.md") $(grep -c '^| `a`, `b` | 6 ⇒ 8 | x | why |$' "$T/err")"
+printf '✅ a\nCLEAN\n' > "$T/rc0.md"; std "$T/rc0.md"
+sed 's/^✅ a$/- `a` 6 ⇒ 8\n✅ a\n## Root cause\n- src\/x.ts:3 decodes the path twice\nPre-1.0 shims: none/' "$T/rc0.md" > "$T/rc2.md"
+sed 's/^✅ a$/- `a` 6 ⇒ 8\n✅ a\n## Root cause\n- none\nPre-1.0 shims: kept the v0 alias/' "$T/rc0.md" > "$T/rc3.md"
+sed 's/^✅ a$/- `a` 6 ⇒ 8\n✅ a/' "$T/rc0.md" > "$T/rc1.md"
+check "BLOCK: a pass without '## Root cause', with a bullet carrying no link (quoting it), with 'Pre-1.0 shims:' other than none (quoting it)" "1 1 1 1 1 1" \
+  "$(psn "$T/rc1.md") $(grep -c "has no '## Root cause'" "$T/err") $(psn "$T/rc2.md") $(grep -c '^- src/x.ts:3 decodes the path twice' "$T/err") $(psn "$T/rc3.md") $(grep -c "it has 'Pre-1.0 shims: kept the v0 alias'" "$T/err")"
+sed 's/^✅ a$/- `thread_logs` in `hooks\/memory_file.py` 6 ⇒ 8\n✅ a\n## Root cause\n- `src\/x.ts:3` decodes the path twice: https:\/\/github.com\/o\/r\/issues\/1\nPre-1.0 shims: none/' "$T/rc0.md" > "$T/rc4.md"
+check "a pass rating an item 'in' a file, with a workaround's upstream link and no shims, records" 0 "$(psn "$T/rc4.md")"
+sed 's/^✅ a$/| `x.ts`, `y.ts` | DELETE-NOW | dead |\n&/' "$T/rc4.md" > "$T/rc5.md"; sed 's/^✅ a$/| `x`, `y` | 8 ⇒ 9 | dead |\n&/' "$T/rc4.md" > "$T/rc6.md"
+check "only a rating row is checked for grouping: a findings row naming two files records, a rated row naming two refuses" "0 1" "$(psn "$T/rc5.md") $(psn "$T/rc6.md")"
+sed 's/^✅ a$/| `retention.ts:110–118`, `readFacts` | 8 ⇒ 9 | one |\n&/' "$T/rc4.md" > "$T/rc7.md"; sed 's/^✅ a$/| `x.ts`, `y.ts` | 8 ⇒ 9 | two |\n&/' "$T/rc4.md" > "$T/rc8.md"
+check "a location span beside its one function is not a second item; two file spans are" "0 1" "$(psn "$T/rc7.md") $(psn "$T/rc8.md")"
+sed 's/^✅ a$/| 3 | `a`, `b` | 6 ⇒ 8 | two |\n&/' "$T/rc4.md" > "$T/rc9.md"; sed 's/^✅ a$/- helperA, helperB - 8 => 8\n&/' "$T/rc4.md" > "$T/rc10.md"
+sed 's/^✅ a$/| 3 | `a.ts` | 6 ⇒ 8 | one |\n- `readLog` cached offset, hit, partial line and session-ID branch 7 ⇒ 8\n&/' "$T/rc4.md" > "$T/rc11.md"
+check "a number cell holds no names: the cell after it groups, and bare identifiers joined by ',' are several; one file after a number, or prose after one span, records" "1 1 0" "$(psn "$T/rc9.md") $(psn "$T/rc10.md") $(psn "$T/rc11.md")"
+sed 's/^Pre-1.0 shims: none$/&\nnothing worth changing:\n- the loader reads at one altitude/' "$T/rc4.md" > "$T/rc12.md"; sed 's/^- `src\/x.ts:3`/see below\n&/' "$T/rc4.md" > "$T/rc13.md"
+check "'## Root cause' ends at its first line that is no bullet or shims line: a bullet after it records, a shims line after it is missing from the section" "0 1" "$(psn "$T/rc12.md") $(psn "$T/rc13.md")"
+sed 's/^✅ a$/- `cleanWorktrees` edits (`removedDeletedThreadIds`, `noteRemoved`) 8 ⇒ 8\n&/' "$T/rc4.md" > "$T/rc14.md"; sed 's/^✅ a$/- (`a`, `b`) 8 ⇒ 8\n&/' "$T/rc4.md" > "$T/rc15.md"
+sed 's/^✅ a$/| R1.1 `d275727cbf`, then `63d965e052` and `36f7c77e7d` | 5 ⇒ 8 | closed |\n&/' "$T/rc4.md" > "$T/rc16.md"
+check "spans in the parentheses after an item describe it and records, parentheses that are the whole item refuse; commit shas are references and record" "0 1 0" "$(psn "$T/rc14.md") $(psn "$T/rc15.md") $(psn "$T/rc16.md")"
+sed 's/^✅ a$/| hooks\/guard.py | `proposal` + `check_finality` | 6 ⇒ 7 | two |\n&/' "$T/rc4.md" > "$T/rc17.md"; sed 's/^✅ a$/| helperA, helperB | 8 ⇒ 8 | two |\n&/' "$T/rc4.md" > "$T/rc18.md"
+sed 's/^✅ a$/| hooks\/guard.py | `proposal` | 6 ⇒ 7 | one |\n&/' "$T/rc4.md" > "$T/rc19.md"
+check "a table row's item is every cell before its rating: a function cell after a File cell groups, bare names in a spaced cell group; a File cell and one function records" "1 1 0" "$(psn "$T/rc17.md") $(psn "$T/rc18.md") $(psn "$T/rc19.md")"
+sed 's/^✅ a$/- parse(), render() 6 ⇒ 8\n&/' "$T/rc4.md" > "$T/rc20.md"; sed 's/^✅ a$/- parse() 6 ⇒ 8\n- `loader` (3 lines) 6 ⇒ 8\n&/' "$T/rc4.md" > "$T/rc21.md"
+check "names written with () group ('parse(), render()'); one such name, or a name with a note in parentheses, records" "1 0" "$(psn "$T/rc20.md") $(psn "$T/rc21.md")"
+sed "s/^✅ a\$/> - Test callback 'a switch by hand records what the sessions re-read, as \`use\` and \`next\` make it; choosing the account in use records nothing': 7 ⇒ 8. Literal assertions.\n&/" "$T/rc4.md" > "$T/rc22.md"
+sed 's/^✅ a$/| [inlines the state as it is: `$'"'"'` and `$\&` stay as written, and a name like a placeholder stays a name](\/x\/web.test.ts:395) | 8 ⇒ 8 | KEEP |\n&/' "$T/rc4.md" > "$T/rc23.md"
+sed 's/^✅ a$/| [`a`, `b`](x.ts:3) | 8 ⇒ 8 | two |\n&/' "$T/rc4.md" > "$T/rc24.md"
+sed 's/^✅ a$/| `web.test.ts:394` it: inlines the names as written, `a` and `b` stay names | 8 ⇒ 8 | one |\n&/' "$T/rc4.md" > "$T/rc25.md"
+check "a quoted test title, one after 'it:' or a link whose text is a sentence names one item, its code spans and all; a link whose text is two code spans groups" "0 0 0 1" "$(psn "$T/rc22.md") $(psn "$T/rc23.md") $(psn "$T/rc25.md") $(psn "$T/rc24.md")"
+sed 's/^✅ a$/Evidence: `loopA.md`, `review.md` and `reverify.md`. Overall shape **6\/10 ⇒ 7.5\/10**.\n&/' "$T/rc4.md" > "$T/rc26.md"; sed 's/^✅ a$/| `a`, `b` | 7\/10 ⇒ 9\/10 | two |\n&/' "$T/rc4.md" > "$T/rc27.md"
+check "a prose line rating out of ten is the overall score and records beside its code spans; a table row rating out of ten still groups" "0 1" "$(psn "$T/rc26.md") $(psn "$T/rc27.md")"
 # a carry of a head with two passes (one before a maintainer's ask, one after it) carries the latest
 GC="$T/prsc"; mkdir -p "$GC"; git -C "$GC" init -q; git -C "$GC" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a; GA=$(git -C "$GC" rev-parse HEAD)
 printf '| `a.ts` | 6 ⇒ 7 | x | one |\n✅ a.ts\nCLEAN\n' > "$T/two-old.md"; printf '| `a.ts` | 7 ⇒ 9 | y | two |\n✅ a.ts\nCLEAN\n' > "$T/two-new.md"
@@ -2589,7 +2985,7 @@ echo "2026-10-15T08:04:10Z ${GA:0:10} o/r#9 https://example.invalid/o/r/pull/9#i
 printf 'x\n' > "$GC/f.md"; git -C "$GC" add f.md; git -C "$GC" -c user.name=t -c user.email=t@t commit -q -m b; printf 'carries the pass of %s: one docs line\n' "$GA" > "$T/carry-two.md"
 check "a small follow-up carries the latest of two passes on a head, the one after the ask" 0 "$(cd "$GC" && bash "$R/bin/pr-steps" shape "$T/carry-two.md" >/dev/null 2>&1; echo $?)"
 rm -f "$HOME/.claude/refactor-asks.txt" "$HOME/.claude/pr-steps/$GA"
-printf '| express vike() | 5 ⇒ 8 | abc | named steps |\n✅ express vike()\nCLEAN\n' > "$T/pass.md"; std "$T/pass.md"
+printf '| express vike() | 5 ⇒ 8 | abc | named steps |\n✅ express vike()\n## Root cause\n- none\nPre-1.0 shims: none\nCLEAN\n' > "$T/pass.md"; std "$T/pass.md"
 printf '| express vike() | 5 ⇒ 8 | abc | named steps |\n✅ express vike()\nFIX src/a.ts:3 dead branch\n' > "$T/open.md"
 printf '| express vike() | 5 ⇒ 8 | abc | named steps |\n| render() | 10 = | Unchanged since ratings17. |\n✅ express vike()\nCLEAN\n' > "$T/copied.md"
 check "BLOCK: a re-rating that copies earlier ratings is not a pass, quoting the copied cell" "1 1" "$(prs shape "$T/copied.md") $(cd "$G" && bash "$R/bin/pr-steps" shape "$T/copied.md" 2>&1 | grep -c "rating is copied")"
@@ -2608,7 +3004,7 @@ echo "$(date -u -d '+1 minute' +%FT%TZ) 0123456789 o/r#6 https://example.invalid
 check "an ask on another PR's branch (its head not in this history) leaves the carry allowed" 0 "$(prs shape "$T/carry4.md")"
 echo "$(date -u -d '+1 minute' +%FT%TZ) ${A:0:10} o/r#5 https://example.invalid/o/r/pull/5#issuecomment-2" >> "$HOME/.claude/refactor-asks.txt"
 check "BLOCK: an ask after the carried pass, on this branch: a carry is refused, naming the ask" "1 1" "$(prs shape "$T/carry3.md") $(cd "$G" && bash "$R/bin/pr-steps" shape "$T/carry3.md" 2>&1 | grep -c 'issuecomment-2 asks for a refactor pass')"
-printf '| express vike() | 8 ⇒ 9 | def | one step per hook |\n✅ express vike()\nCLEAN\n' > "$T/pass2.md"; std "$T/pass2.md"
+printf '| express vike() | 8 ⇒ 9 | def | one step per hook |\n✅ express vike()\n## Root cause\n- none\nPre-1.0 shims: none\nCLEAN\n' > "$T/pass2.md"; std "$T/pass2.md"
 check "after the ask, a real pass records" 0 "$(prs shape "$T/pass2.md")"
 rm -f "$HOME/.claude/refactor-asks.txt"
 printf 'NO BUGS\n' > "$T/vA.md"; std "$T/vA.md"; G_A=$A; (cd "$G" && git checkout -q "$G_A" && bash "$R/bin/pr-steps" verify "$T/vA.md" >/dev/null 2>&1; git checkout -q -); 
@@ -2983,7 +3379,7 @@ check "BLOCK: gh pr ready with no step recorded" 2 "$(ready)"
 printf 'slice 1: no bug that counts\n' > "$T/v0.md"
 check "BLOCK: a Loop A output without NO BUGS" 1 "$(prs2 verify "$T/v0.md")"
 printf 'slice 1: no bug that counts\nNO BUGS\n' > "$T/v.md"; cp "$T/v.md" "$T/v-nostd.md"; std "$T/v.md"; check "BLOCK: a Loop A file without '## Standards read', naming the missing sentence" "1 1" "$(prs2 verify "$T/v-nostd.md") $(cd "$G2" && bash "$R/bin/pr-steps" verify "$T/v-nostd.md" 2>&1 | grep -c '^Every fix passes it.$')"; check "Loop A ending NO BUGS records" 0 "$(prs2 verify "$T/v.md")"
-printf '| vike() | 5 ⇒ 8 | abc | why |\n✅ vike()\nnothing worth changing\nCLEAN\n' > "$T/rf.md"; std "$T/rf.md"; check "Loop B's shape report records" 0 "$(prs2 shape "$T/rf.md")"
+printf '| vike() | 5 ⇒ 8 | abc | why |\n✅ vike()\nnothing worth changing\n## Root cause\n- none\nPre-1.0 shims: none\nCLEAN\n' > "$T/rf.md"; std "$T/rf.md"; check "Loop B's shape report records" 0 "$(prs2 shape "$T/rf.md")"
 printf 'NO LOOP B COMMITS\n' > "$T/rv.md"; check "Loop A again, with no Loop B commits, records" 0 "$(prs2 reverify "$T/rv.md")"
 printf 'Maintainer: hi-ogawa\nCLEAN\n' > "$T/fr0.md"; std "$T/fr0.md"; check "BLOCK: a fresh read without MERGE AS IS: yes" 1 "$(prs2 fresh "$T/fr0.md")"
 printf 'MERGE AS IS: yes\nCLEAN\n' > "$T/fr1.md"; std "$T/fr1.md"; check "BLOCK: a fresh read that names no maintainer" 1 "$(prs2 fresh "$T/fr1.md")"
@@ -3353,7 +3749,7 @@ check "codex login under T3 passes" 0 "$(cx th 'codex login status')"
 # ---------- pre-design-gate: Tier M code waits for prior-art.md and decisions/*.md ----------
 D="$T/dg"; mkdir -p "$D" "$D-work"; git -C "$D" init -q
 (cd "$D" && bash "$R/bin/pr-steps" preflight 'none, because the design gate is tested here' >/dev/null && bash "$R/bin/pr-steps" approach "$T/approach.md" >/dev/null)
-gate() { python3 -c 'import json,sys; print(json.dumps({"tool_name":sys.argv[1],"tool_input":json.loads(sys.argv[2]),"cwd":sys.argv[3]}))' "$1" "$2" "$D" | python3 "$R/hooks/pre-design-gate.py" 2>/dev/null; echo $?; }
+gate() { python3 -c 'import json,sys; print(json.dumps({"tool_name":sys.argv[1],"tool_input":json.loads(sys.argv[2]),"cwd":sys.argv[3]}))' "$1" "$2" "$D" | python3 "$R/hooks/pre-design-gate.py" 2>"$T/dg.err"; echo $?; }
 check "no scope.md: an edit passes" 0 "$(gate Edit "{\"file_path\":\"$D/a.ts\"}")"
 printf 'Tier: M, because x\n' > "$D-work/scope.md"
 check "BLOCK: Tier M edit with no prior art or decision" 2 "$(gate Edit "{\"file_path\":\"$D/a.ts\"}")"
@@ -3362,6 +3758,8 @@ check "a research agent passes" 0 "$(gate mcp__t3-code__delegate_task '{"role":"
 check "an artifact-root write passes" 0 "$(gate Write "{\"file_path\":\"$D-work/prior-art.md\"}")"
 touch "$D-work/prior-art.md"; mkdir -p "$D-work/design"; touch "$D-work/design/x.debate.md" "$D-work/design/x.review.md"
 check "BLOCK: Tier M edit with only the design debate and review records" 2 "$(gate Edit "{\"file_path\":\"$D/a.ts\"}")"
+check "the refusal waits for the agreed design, design step 9" "2 1" "$(gate Edit "{\"file_path\":\"$D/a.ts\"}") $(grep -c 'design step 9) in decisions/<name>.md' "$T/dg.err")"
+check "with no decision, a Tier M prototype written into a plain folder outside any checkout passes" 0 "$(gate Write "{\"file_path\":\"$T/dg-proto/a.ts\"}")"
 mkdir -p "$D-work/decisions"; touch "$D-work/decisions/x.md"
 check "Tier M edit passes once prior art and a decision exist" 0 "$(gate Edit "{\"file_path\":\"$D/a.ts\"}")"
 DW="$HOME/.mergeworthy/work/dg"; D="$DW/repo"; mkdir -p "$D"; git -C "$D" init -q  # the work folder holding the checkout
@@ -3753,6 +4151,8 @@ check "BLOCK: post-lint without writing" 2 "$(sgb "post-lint $T/d.md --kind repl
 check "a reply's lint names reply, post and writing" "mergeworthy:post mergeworthy:reply mergeworthy:writing" "$(grep -o '^- mergeworthy:[a-z-]*' "$T/sg.err" | cut -c3- | sort | xargs)"
 sgb "post-lint $T/d.md --kind=proposal" >/dev/null
 check "a proposal's lint names design" 1 "$(grep -c '^- mergeworthy:design, for post-lint proposal' "$T/sg.err")"
+sgb "post-lint $T/d.md --kind wip" >/dev/null
+check "a WIP comment's lint names design" 1 "$(grep -c '^- mergeworthy:design, for post-lint wip' "$T/sg.err")"
 sgb "post-lint $T/d.md --kind tracker" >/dev/null
 check "a tracker's lint names task" 1 "$(grep -c '^- mergeworthy:task, for post-lint tracker' "$T/sg.err")"
 sgb "post-lint $T/d.md --kind plan" >/dev/null
@@ -4975,6 +5375,11 @@ pn() { fx "$1"; echo 1 >> "$1/a.py"; rc "$1" -am reviewed; pre "$1" reverify "$T
   (cd "$1" && bash "$R/bin/pr-steps" finality "$1.md" >/dev/null); git -C "$1" notes --ref=drift show HEAD | grep '^plan'; }
 check "a 1-step plan, then an indented ## Tests heading with its own 1. and 2., records plan 1; a 2-step plan with a fenced column-one # comment between its steps records plan 2" "plan 1 plan 2" \
   "$(pn "$T/plansteps-heading" $'1. fold the patches\n\n  ## Tests\n1. a case\n2. another case\n') $(pn "$T/plansteps-fence" $'1. fold the patches\n```sh\n# comment\n```\n2. drop the special case\n')"
+# a clone of the branch, in the same home, has no drift note: the plan comes from the finality's record, which carries its size
+PC="$T/plan-c1"; plan12=; for i in $(seq 12); do plan12+="$i. step $i"$'\n'; done; pn "$PC" "$plan12" >/dev/null
+for i in 1 2 3 4 5 6 7; do echo "c$i" >> "$PC/a.py"; rc "$PC" -am "c$i"; done; git clone -q -b fix "$PC" "$PC-clone" 2>/dev/null; git -C "$PC-clone" remote set-head origin main
+dr() { python3 -c "import sys; sys.path.insert(0, '$R/hooks'); import drift; print(drift.over(sys.argv[1]))" "$1"; }
+check "a clone of a branch whose finality recorded a 12-step plan, which has no drift note, gives no drift after 7 changes to the planned file, as the first clone" "{} {}" "$(dr "$PC") $(dr "$PC-clone")"
 git -C "$SR" reset -q --soft origin/main; rc "$SR" -m squashed; for i in 1 2 3 4 5; do echo "s$i" >> "$SR/a.py"; rc "$SR" -am "s$i"; done; echo s6 >> "$SR/a.py"; git -C "$SR" add a.py; rs=$(bg 'git commit -m s6' "$SR")
 (cd "$SR" && bash "$R/bin/pr-steps" reverify "$T/rv.md" >/dev/null); for i in 6 7 8 9 10; do echo "s$i" >> "$SR/a.py"; rc "$SR" -am "s$i"; done; echo s11 >> "$SR/a.py"; git -C "$SR" add a.py
 check "a squash of the reviewed branch by a reset and a commit counts nothing; BLOCK: the 6th change since its next review" "0 2" "$rs $(bg 'git commit -m s11' "$SR")"
@@ -5126,7 +5531,7 @@ lg() { # command [cwd]: pre-bash-guard's exit code with $T/ask.jsonl as the sess
 sed -i '/^## Merging/,$d' "$HOME/.mergeworthy/projects/o/r.md"; mpr CLEAN 2026-10-28T13:00:00Z
 printf '{"total_commits":1,"commits":[{"sha":"b1","commit":{"committer":{"date":"2026-10-28T12:00:00Z"}}}]}' > "$FX/repos_o_r_compare_hd...main"; printf '{"files":[{"filename":"b.py"}]}' > "$FX/repos_o_r_commits_b1"
 said 'looks good'
-check "BLOCK: a merge nobody asked for, naming the way out" "2 1" "$(lg "$M") $(grep -c "needs their ask.*reply \`merge\` (mergeworthy:merging steps 3-4)" "$T/err")"
+check "BLOCK: a merge nobody asked for, naming the way out" "2 1" "$(lg "$M") $(grep -c "needs their ask.*reply \`merge #41\` (mergeworthy:merging steps 3-4)" "$T/err")"
 oa() { python3 -c 'import sys; sys.path.insert(0, sys.argv[1] + "/hooks"); import owner_ask
 n = 0
 for i, l in enumerate(open(sys.argv[1] + "/tests/owner-ask.tsv"), 1):
@@ -5144,6 +5549,15 @@ check "a merge the typed message asks for passes, as the owner asked for one; BL
 printf '## Merging\n- Merge each PR as soon as it is ready (gates, CI)\n' >> "$HOME/.mergeworthy/projects/o/r.md"
 check "a merge under the project file's standing order passes with no ask; BLOCK: the typed message holding it back wins over the order" "0 2" \
   "$(said 'thanks'; lg "$M") $(said "Don't merge #41."; lg "$M")"
+base() { sed -i "s/\"baseRefName\":\"[^\"]*\"/\"baseRefName\":\"$1\"/" "$FX/pr_view_41"; cp "$FX/repos_o_r_compare_hd...main" "$FX/repos_o_r_compare_hd...$1"; }
+order() { sed -i '/^## Merging/,$d' "$HOME/.mergeworthy/projects/o/r.md"; printf '## Merging\n%s\n' "$1" >> "$HOME/.mergeworthy/projects/o/r.md"; }
+said 'thanks'
+check "a merge under an order naming a base, in backticks or bare, passes into that base; BLOCK: into another base, the order not named as worded otherwise; the order naming none passes into any" "0 0 2 0 0 0" \
+  "$(order '- Merge each PR into `carry` as soon as it is ready (owner)'; base carry; lg "$M") $(order '- Merge each PR into carry as soon as it is ready'; lg "$M") $(base main; lg "$M") $(grep -c "in no order's form" "$T/err") \
+$(order '- Merge each PR as soon as it is ready'; lg "$M") $(base carry; lg "$M"; base main)"
+check "BLOCK: a merge under a \`## Merging\` line in no order's form names the line and the forms; GitLab, whose base the guard doesn't read, takes only the order naming none" "2 1 2 0" \
+  "$(order '- Merge each other PR (into `carry`) as soon as it is ready (owner 2026-11-23)'; lg "$M") $(grep -c "holds '- Merge each other PR (into \`carry\`) as soon as it is ready (owner 2026-11-23)', in no order's form: an order is \`- Merge each PR as soon as it is ready\`, \`- Merge each PR into <base> as soon as it is ready\` or \`- Push to <branch>\`" "$T/err") \
+$(order '- Merge each PR into main as soon as it is ready'; lg 'glab mr merge 41 -R o/r') $(order '- Merge each PR as soon as it is ready'; lg 'glab mr merge 41 -R o/r')"
 sed -i '/^## Merging/,$d' "$HOME/.mergeworthy/projects/o/r.md"
 # --admin merges past the base's rules only on the owner's own user repo, every rule on the base from a ruleset GitHub lets them always bypass, no
 # classic protection, and on their ask: the typed one, or the project file's order; a repo with no project file has no standing order
@@ -5179,9 +5593,25 @@ $(echo '"x"' > "$FX/repos_o_r_rulesets_7"; lg "$MA") $(grep -c "gh couldn't read
 sed 's/"statusCheckRollup":\[/&{"name":"lint","conclusion":"NEUTRAL"},{"context":"e2e","state":"PENDING"},{"name":"docs","conclusion":"","status":"IN_PROGRESS"},{"name":"t","conclusion":"FAILURE"},/' "$FX/pr_view_41" > "$T/pv"
 check "BLOCK: --admin while a check on the head failed or is pending, naming each; a neutral one passes" "2 1" \
   "$(cp "$FX/pr_view_41" "$T/pv41"; cp "$T/pv" "$FX/pr_view_41"; lg "$MA") $(grep -c "its head's checks haven't all succeeded (e2e pending, docs pending, t failure)" "$T/err"; mv "$T/pv41" "$FX/pr_view_41")"
+# an Actions job no runner ever took, on labels neither GitHub nor a runner of the repo offers (nitedani/t3code's job 140286824381), carries no verdict
+unrun() { # the head's one other check: conclusion, status; its job: runner_id, steps, labels; a label the repo's runner offers (- for no runner); a fixture gh can't read
+  cp "$FX/pr_view_41" "$T/pv41"; sed -i "s|\"statusCheckRollup\":\[|&{\"name\":\"fp\",\"conclusion\":\"$1\",\"status\":\"$2\",\"detailsUrl\":\"https://github.com/o/r/actions/runs/5/job/9\"},|" "$FX/pr_view_41"
+  printf '{"runner_id":%s,"steps":%s,"labels":%s}' "$3" "$4" "$5" > "$FX/repos_o_r_actions_jobs_9"; [ "${6-}" = - ] && printf '{"total_count":0,"runners":[]}' > "$FX/repos_o_r_actions_runners_per_page_100" ||
+    printf '{"total_count":1,"runners":[{"labels":[{"name":"%s"}]}]}' "${6:-x}" > "$FX/repos_o_r_actions_runners_per_page_100"
+  rm -f "$FX/${7:-none}"; lg "$MA"; mv "$T/pv41" "$FX/pr_view_41"; }
+BS='["blacksmith-8vcpu-ubuntu-2404"]'
+check "--admin past a cancelled check whose job never got a runner, on a label nothing offers, passes; BLOCK: the same on a GitHub-hosted label, with a runner, with steps, or with a runner of the repo offering the label" "0 2 2 2 2 1" \
+  "$(unrun CANCELLED COMPLETED 0 '[]' "$BS") $(unrun CANCELLED COMPLETED 0 '[]' '["ubuntu-latest"]') $(unrun CANCELLED COMPLETED 7 '[]' "$BS") $(unrun CANCELLED COMPLETED 0 '[{"name":"Set up job"}]' "$BS") $(unrun CANCELLED COMPLETED 0 '[]' "$BS" blacksmith-8vcpu-ubuntu-2404) $(grep -c "its head's checks haven't all succeeded (fp cancelled)" "$T/err")"
+check "--admin past such a job on a self-hosted label passes when the repo has no runners; BLOCK: a runner of the repo offers one of its labels" "0 2 1" \
+  "$(unrun CANCELLED COMPLETED 0 '[]' '["self-hosted","linux","gpu"]' -) $(unrun CANCELLED COMPLETED 0 '[]' '["self-hosted","linux","gpu"]' gpu) $(grep -c "its head's checks haven't all succeeded (fp cancelled)" "$T/err")"
+check "BLOCK: --admin past such a job still queued, naming the command that cancels it" "2 1" \
+  "$(unrun '' QUEUED null '[]' "$BS") $(grep -c 'fp is queued on blacksmith-8vcpu-ubuntu-2404, which neither GitHub nor a runner of o/r offers: cancel it (`gh run cancel 5 -R o/r`)' "$T/err")"
+check "BLOCK: --admin past a cancelled check whose job or the repo's runners gh can't read, saying to retry" "2 1 2 1" \
+  "$(unrun CANCELLED COMPLETED 0 '[]' "$BS" x repos_o_r_actions_jobs_9) $(grep -c "gh couldn't read fp's job or o/r's runners: retry once gh answers" "$T/err") \
+$(unrun CANCELLED COMPLETED 0 '[]' "$BS" x repos_o_r_actions_runners_per_page_100) $(grep -c "gh couldn't read fp's job or o/r's runners: retry once gh answers" "$T/err"; rm -f "$FX"/repos_o_r_actions_*)"
 mv "$HOME/.mergeworthy/projects/o/r.md" "$T/or.md"
 check "with no project file, BLOCK: --admin unasked, or asked for another PR; a plain merge unasked passes, and --admin asked for passes" "2 1 2 0 0" \
-  "$(said 'looks good'; lg "$MA") $(grep -c "merging https://github.com/o/r/pull/41 past its base's rules (--admin) lands on o/r.*reply \`merge\`" "$T/err") $(said 'merge #40'; lg "$MA") $(said 'looks good'; lg "$M") $(said 'merge #41'; lg "$MA")"
+  "$(said 'looks good'; lg "$MA") $(grep -c "merging https://github.com/o/r/pull/41 past its base's rules (--admin) lands on o/r.*reply \`merge #41\`" "$T/err") $(said 'merge #40'; lg "$MA") $(said 'looks good'; lg "$M") $(said 'merge #41'; lg "$MA")"
 mv "$T/or.md" "$HOME/.mergeworthy/projects/o/r.md"; rm "$FX/user"
 check "BLOCK: --admin when gh can't read the login, saying to retry" "2 1" "$(lg "$MA") $(grep -c "gh couldn't read the login or o/r: retry once gh answers" "$T/err")"
 echo '{"login":"o"}' > "$FX/user"; printf '[{"type":"update","ruleset_id":7}][{"type":"deletion","ruleset_id":8}]' > "$FX/repos_o_r_rules_branches_main_per_page_100"; printf '{"name":"maint","current_user_can_bypass":"never"}' > "$FX/repos_o_r_rulesets_8"
@@ -5215,6 +5645,10 @@ check "BLOCK: a push whose remote.<name>.push sends it to the default branch, na
   "$(lg 'git push origin' "$OWN") $(lg 'git push' "$OWN") $(git -C "$OWN" config remote.origin.push 'refs/heads/*:refs/heads/*'; lg 'git push origin' "$OWN") $(grep -c "comes from git's config" "$T/err") \
 $(git -C "$OWN" config --unset remote.origin.push; git -C "$OWN" config push.default matching; lg 'git push' "$OWN") $(grep -c "comes from git's config" "$T/err")"
 git -C "$OWN" config --unset push.default
+check "a push to the default branch under \`- Push to main (directly, and deploy live) as soon as gates pass\` or with main in backticks passes; BLOCK: under \`- Push directly to main\`, naming that line and not the merge order beside it" "0 0 2 1 0" \
+  "$(printf '## Merging\n- Merge each PR as soon as it is ready\n- Push to main (directly, and deploy live) as soon as gates pass\n' >> "$HOME/.mergeworthy/projects/nitedani-agent/notes.md"; lg 'git push origin HEAD:main' "$OWN") \
+$(sed -i 's/^- Push to main (directly,/- Push to `main` (directly,/' "$HOME/.mergeworthy/projects/nitedani-agent/notes.md"; lg 'git push origin HEAD:main' "$OWN") \
+$(sed -i 's/^- Push to `main` (directly,/- Push directly to main (/' "$HOME/.mergeworthy/projects/nitedani-agent/notes.md"; lg 'git push origin HEAD:main' "$OWN") $(grep -c "holds '- Push directly to main (" "$T/err") $(grep -c "Merge each PR as soon as it is ready'" "$T/err"; sed -i '/^## Merging/,$d' "$HOME/.mergeworthy/projects/nitedani-agent/notes.md")"
 said 'looks good'; printf '## Merging\n- Push to main once the gates pass\n' >> "$HOME/.mergeworthy/projects/nitedani-agent/notes.md"
 check "a push to the default branch under the project file's \`- Push to main\` order passes; without a project file it is unchanged" "0 0" \
   "$(lg 'git push origin HEAD:main' "$OWN") $(rm "$HOME/.mergeworthy/projects/nitedani-agent/notes.md"; lg 'git push origin HEAD:main' "$OWN")"
@@ -5227,11 +5661,22 @@ check "BLOCK: an ask-first command unasked, at any command position and inside s
 $(lg 't3-update 2>&1 | tail -5') $(lg 'systemctl --user restart t3code') $(lg 'ssh -p 22 h t3-update') $(lg 'echo t3-update')"
 check "an ask-first command the typed message asks for passes, over ssh too; BLOCK: one asked for by another name" "0 0 2" \
   "$(said 'update t3'; lg "ssh collab@opensource 'export PATH=x; t3-update'") $(lg 't3-update') $(said 'update the README'; lg 't3-update')"
+check "a lookup of an ask-first command passes, as an argument too; BLOCK: command run it, with or without -p" "0 0 0 2 2" \
+  "$(lg 'command -v t3-update') $(lg 'command -V t3-update') $(lg 'grep x $(command -v t3-update)') $(lg 'command t3-update') $(lg 'command -p t3-update')"
 rt() { # command [cwd]: refused unasked, then passing once the user replies as the refusal says
-  said 'looks good'; local a; a=$(lg "$@"); said "$(grep -o 'reply `[a-z]*`' "$T/err" | tr -d '`' | cut -d' ' -f2)"; echo "$a $(lg "$@")"; }
+  said 'looks good'; local a; a=$(lg "$@"); said "$(grep -o 'reply `[^`]*`' "$T/err" | cut -d'`' -f2)"; echo "$a $(lg "$@")"; }
 mkdir -p "$HOME/.mergeworthy/projects/nitedani-agent"; echo '# notes' > "$HOME/.mergeworthy/projects/nitedani-agent/notes.md"
-check "the reply each refusal asks the owner for lets that command through: a merge, a push to the default branch, a release, an ask-first command" "2 0 2 0 2 0 2 0" \
-  "$(rt "$M") $(rt 'git push origin HEAD:main' "$OWN") $(rt 'gh release create v1.2.0 -R o/r') $(rt 't3-update')"
+prnum() { # from to: the number of the PR `gh pr merge 41` reads
+  sed -i "s|/pull/$1\"|/pull/$2\"|" "$FX/pr_view_41"; }
+default() { # branch: nitedani-agent/notes's default branch, as GitHub names it
+  echo "{\"default_branch\":\"$1\"}" > "$FX/repos_nitedani-agent_notes"; }
+check "the reply each refusal dictates lets that target through and, after it, refuses a sibling: a GitHub PR (PR 40), a GitLab MR by iid (!40) or by branch, a push to the default branch (dev as default), a release, an ask-first command" "2 0 2 2 0 2 2 0 2 0 2 2 0 2 0" \
+  "$(rt "$M") $(prnum 41 40; lg "$M"; prnum 40 41) $(rt 'glab mr merge 41 -R o/r') $(lg 'glab mr merge 40 -R o/r') $(rt 'glab mr merge fix -R o/r') \
+$(rt 'git push origin HEAD:main' "$OWN") $(default dev; lg 'git push origin HEAD:dev' "$OWN"; default main) $(rt 'gh release create v1.2.0 -R o/r') $(rt 't3-update')"
+check "only an imperative of the action's word asks: mergeldd, frissítsed, mergeljük and frissítsük pass; BLOCK: a pasted Updates page, a pasted PR list's restarts, a Releases heading, merges, merger, pushing, releasing, updater" "0 0 0 0 2 2 2 2 2 2 2 2" \
+  "$(said 'mergeldd'; lg "$M") $(said 'mergeljük'; lg "$M") $(said 'frissítsük'; lg 't3-update') $(said 'Igen, frissítsed és akkor kezdhetted a feladatokat, ahogy tudod csinálni az elkészíthetőeket.'; lg 't3-update') \
+$(said $'Select all pull requests: Pull requests\nOne command updates mergeworthy and restarts the registered live watchers by their real unit names'; lg 't3-update') $(said $'Updates\nUp 24 h'; lg 't3-update') $(said 'Releases'; lg 'git push origin HEAD:main' "$OWN") $(said 'merges it'; lg "$M") $(said 'merger #41'; lg "$M") \
+$(said 'pushing to main'; lg 'git push origin HEAD:main' "$OWN") $(said 'releasing v1.3.0'; lg 'gh release create v1.3.0 -R o/r') $(said 'updater'; lg 't3-update')"
 rm "$HOME/.mergeworthy/ask-first" "$HOME/.mergeworthy/projects/nitedani-agent/notes.md"
 # ---------- Antigravity (agy): hooks/agy.py runs Claude Code's hooks on agy's events and answers in agy's JSON ----------
 AG="$T/agy"; AGR="$AG/repo"; mkdir -p "$AG"; git init -q -b main "$AGR"; git -C "$AGR" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a
@@ -5363,6 +5808,8 @@ rm -rf "$HOME/.local/bin"; agt "$U"; agy_ev SessionStart >/dev/null
 check "agy: SessionStart links the bin/ commands an agy session runs (pr-steps, gate-pass, gh-watch-start) through ~/.mergeworthy/current" \
   "$HOME/.mergeworthy/current/bin/pr-steps $HOME/.mergeworthy/current/bin/gate-pass $HOME/.mergeworthy/current/bin/gh-watch-start" \
   "$(readlink "$HOME/.local/bin/pr-steps") $(readlink "$HOME/.local/bin/gate-pass") $(readlink "$HOME/.local/bin/gh-watch-start")"
+check "agy: under T3 a SessionStart whose thread T3's session list doesn't hold says so; outside T3 it says nothing" "1 0" \
+  "$(T3CODE_THREAD_ID=th-agy agy_ev SessionStart | inj | grep -c "T3's session list .* \(can't be read\|holds no session of this thread\)") $(agy_ev SessionStart | inj | grep -c "T3's session list")"
 # two sessions starting at once both record their catalog while both clear the same expired records
 SD="$HOME/.mergeworthy/sessions"; mkdir -p "$SD"; for i in $(seq 1500); do : > "$SD/old-$i"; done; touch -d 2000-01-01 "$SD"/old-*; rm -f "$SD/ag-a" "$SD/ag-b"
 for c in ag-a ag-b; do echo "{\"conversationId\":\"$c\",\"hookEventName\":\"SessionStart\"}" | python3 "$R/hooks/agy.py" SessionStart > "$T/$c.out" & done; wait

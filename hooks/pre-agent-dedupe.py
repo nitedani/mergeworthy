@@ -13,7 +13,7 @@ child wakes again when its background commands end."""
 import datetime, fcntl, functools, glob, hashlib, itertools, json, os, re, shlex, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import failclosed
-import agent_jobs, launch, memory_file, project_file, review_launch, testpaths
+import agent_jobs, launch, memory_file, project_file, review_launch, t3_tasks, testpaths
 from post_words import fence_spans
 from records import branch_record
 from shellcmd import segments, prog, git_argv, rlines, Where
@@ -62,24 +62,25 @@ def round_heads():
 def brief_approach(strict=True):
     """(record file, its newest line's time, the unchanged reason or '') of an implementer brief's Approach line; when it has none,
     None, refusing first when strict (the PRE call)."""
-    m = re.search(r'^[ \t>*-]*Approach:\s*(\S+\.md)\b(.*)$', brief, re.M)
+    m = re.search(r'''^[ \t>*-]*Approach:\s*(?:`([^`\n]+?\.md)`|"([^"\n]+?\.md)"|'([^'\n]+?\.md)'|(\S+\.md)\b)(.*)$''', brief, re.M)
     if not m:
         if strict:
             sys.stderr.write("BLOCKED: an implementer brief names the approach it builds (mergeworthy:pull-request step 5, delegate/implementer.md): "
                              "a line `Approach: <abs path of approach.md>`, recorded first by `pr-steps approach` in the PR branch's checkout the brief names\n")
             refused()
         return None
-    named, recs, newest = os.path.realpath(os.path.expanduser(m[1])), {}, []
+    path = m[1] or m[2] or m[3] or m[4]
+    named, recs, newest = os.path.realpath(os.path.expanduser(path)), {}, []
     for p in (p for p in paths if not p.startswith('//')):  # the //host/… of a URL, not a path
         if (top := git_top(p)) and (r := branch_record(top, 'approach')) and os.path.isfile(r): recs[r] = top
     for r, top in sorted(recs.items()):
         rows = [l.split() for l in open(r) if len(l.split()) >= 3]
         if rows and os.path.realpath(rows[-1][1]) == named:
-            why = re.search(r'\(unchanged:\s*([^)]*\S)\s*\)', m[2])
+            why = re.search(r'\(unchanged:\s*([^)]*\S)\s*\)', m[5])
             return r, rows[-1][2], why[1] if why else ''
         if rows: newest.append(f"{top}: {rows[-1][1]}")
     if strict:
-        sys.stderr.write(f"BLOCKED: {m[1]} is not the newest `pr-steps approach` record of a checkout this brief names "
+        sys.stderr.write(f"BLOCKED: {path} is not the newest `pr-steps approach` record of a checkout this brief names "
                          + (f"(newest: {'; '.join(newest)})" if newest else "(no checkout this brief names has a record)")
                          + ": name the newest one, or record this one in the PR branch's checkout (mergeworthy:pull-request step 5) and name that checkout in the brief\n")
         refused()
@@ -116,9 +117,11 @@ class Kinds:
         self.author = self.implementation or self.drafter or 'MERGE AS IS' in brief
         self.research = req.role == 'research' or bool(re.search(r'\bresearch', f"{req.title} {req.description}", re.I))
         self.refresh = memory_launch(req.task)  # decided here, at admission, and stored on the pending call; `refresh` on the job too
-        # A fan-out a step names (finality steps 2-3, converge's per-slice verifiers) says so on a `Fan-out:` line, in the task or its brief, and passes
-        # the cap; the fan-out agents already open still count against an ordinary launch
-        self.fanout = not self.implementation and bool(re.search(r'^Fan-out: (finality step [23]|converge §Running the agents)$', brief, re.M))
+        # A fan-out a step names (finality steps 2-3, converge's per-slice verifiers, the per-provider seats of delegate §Model class) says so on a
+        # `Fan-out:` line, in the task or its brief, and passes the cap; the fan-out agents already open still count against an ordinary launch
+        fan = None if self.builds else re.search(r'^Fan-out: (finality step [23]|design step [34]|pull-request step 5|converge §Running the agents)$', brief, re.M)
+        self.fanout = bool(fan)
+        self.seat = bool(fan) and fan[1] not in ('finality step 2', 'converge §Running the agents')  # one opinion per provider
         self.writer = req.role not in READERS
 k = Kinds(req, brief)
 def is_refresh(r):
@@ -145,7 +148,7 @@ def register_launch():
             except (OSError, ValueError, KeyError, TypeError): rec, launched = {}, time.time()
             json.dump({'key': key, 'started': time.time(), 'launched': launched, 'brief': req.task, 'role': req.role, 'worktrees': L.worktrees, 'refresh': bool(ran_memory),
                        'session': req.session, 'transcript': req.transcript, 'handle': agent_jobs.handle(req.response)}, open(job_file, 'w'))
-    if req.client_id: agent_jobs.locked_update(agent_jobs.CIDS, lambda seen: seen.setdefault(req.client_id, time.time()))
+    if req.client_id: agent_jobs.locked_update(agent_jobs.CIDS, lambda seen: [seen.setdefault(c, time.time()) for c in (req.client_id, req.replay)])
     if k.review and not k.post_review:
         agent_jobs.locked_update(agent_jobs.ROUNDS, lambda rounds: rounds.setdefault(k.round[0], []).append([k.round[1], rec['heads'] if 'heads' in rec else round_heads()[1]]))
     if k.builds and (approach := rec['approach'] if 'approach' in rec else brief_approach(strict=False)):
@@ -170,6 +173,10 @@ if k.refresh and req.t3 and str(req.tool).endswith('delegate_task') and req.role
     sys.stderr.write("BLOCKED: launch the memory refresh with role research: T3 then opens its task with \"Act as the research sub-agent\"; "
                      "without it the Haiku reads the task as another agent's message, not the user's, and declines it.\n")
     refused()
+@functools.cache
+def cids():
+    """agent_jobs.CIDS: when each clientRequestId's launch, and each exact request with one (Request.replay), registered."""
+    return json.load(open(agent_jobs.CIDS)) if os.path.exists(agent_jobs.CIDS) else {}
 def codex_reset():
     """The soonest reset while claude-swap reads every saved Codex account as used up ($CODEX_HOME/profiles/limited.json), else None."""
     profiles = os.path.join(os.environ.get('CODEX_HOME') or os.path.expanduser('~/.codex'), 'profiles')
@@ -179,30 +186,46 @@ def codex_reset():
     except (OSError, ValueError, AttributeError, TypeError):
         return None
     return min(until) if until and min(until) > time.time() else None
-# Delegated agents run on Claude, reviews first on Codex (mergeworthy:delegate §Model class, §Reviewers), whichever host the session runs
-# on: a delegate_task with no target runs on the launching session's provider, Antigravity's under hooks/agy.py (MERGEWORTHY_HOST)
+# Implementers run on Claude, reviews first on Codex (mergeworthy:delegate §Model class, §Reviewers), whichever host the session runs
+# on: a delegate_task with no target runs on the launching session's provider, Antigravity's under hooks/agy.py (MERGEWORTHY_HOST);
+# an Antigravity seat names its target, so a launch without one is refused there too. Each refusal names one instance of the driver
+# it asks for that passes the instance check below (t3_tasks.instead); another linked environment's sessions aren't here, so there it
+# names the driver's own id
+targets = lambda kind: (t3_tasks.instead(kind) if req.here else kind) or f"an instance of {kind} that loads mergeworthy, which no session here has shown yet: open one thread on such an instance first"
 drivers = req.drivers or {'antigravity' if os.environ.get('MERGEWORTHY_HOST') == 'antigravity' else 'claudeAgent'}
-if req.t3 and str(req.tool).endswith('delegate_task') and 'antigravity' in drivers:
-    sys.stderr.write("BLOCKED: no delegated agent runs on Antigravity (mergeworthy:delegate §Model class, §Reviewers)"
-                     + ("; with no target this launch would run on this session's Antigravity" if not req.providers else '')
-                     + f": set target.providerInstanceId to {'codex' if req.role == 'review' else 'claudeAgent'}.\n")
+delegated = req.t3 and str(req.tool).endswith('delegate_task')
+if delegated and (k.builds or req.role == 'review') and req.instance and not req.driver and req.instance not in ('antigravity', 'claudeAgent', 'codex'):
+    sys.stderr.write(f"BLOCKED: no session here shows which driver T3's instance {req.instance} runs, which decides where an implementer or a review may run: "
+                     "name it in target.driverKind, as T3 lists the instance.\n")
     refused()
-elif req.role == 'review' and req.t3:
-    reset = codex_reset()
-    if reset and 'codex' in req.providers:
-        at = time.localtime(reset)
-        sys.stderr.write(f"BLOCKED: claude-swap reads every saved Codex account as used up until {time.strftime('%H:%M' if at[:3] == time.localtime()[:3] else '%a %H:%M', at)}, so this launch would fail. "
-                         "Launch the review on Claude (target.providerInstanceId claudeAgent); it needs no Fallback line while that holds.\n")
-        refused()
-    # the fallback keeps the first review's prompt, so its claim may sit in the brief file the task names; `<what failed>` is the form, no claim
-    elif not reset and 'claudeAgent' in drivers and not re.search(r'\bFallback:[ \t]*[^\s<]', launch.Brief(req.task).brief):
-        sys.stderr.write("BLOCKED: an independent check starts on another company's model (mergeworthy:delegate §Reviewers): set target.providerInstanceId to codex. "
-                         "Only when that call failed, launch on Claude (claudeAgent) with `Fallback: <what failed>` in the task or the brief file it names.\n")
-        refused()
+elif delegated and 'antigravity' in drivers and (k.builds or not req.providers):
+    why = ["no implementer runs on Antigravity (mergeworthy:delegate §Model class)"] if k.builds else []
+    why += [] if req.providers else ["with no target this launch would run on this session's Antigravity"]
+    sys.stderr.write(f"BLOCKED: {'; '.join(why)}: set target.providerInstanceId to {targets('codex' if req.role == 'review' and not k.builds else 'claudeAgent')}.\n")
+    refused()
+elif req.role == 'review' and req.t3 and (reset := codex_reset()) and 'codex' in req.providers:
+    at = time.localtime(reset)
+    sys.stderr.write(f"BLOCKED: claude-swap reads every saved Codex account as used up until {time.strftime('%H:%M' if at[:3] == time.localtime()[:3] else '%a %H:%M', at)}, so this launch would fail. "
+                     f"Launch the review on Claude (target.providerInstanceId {targets('claudeAgent')}); it needs no Fallback line while that holds.\n")
+    refused()
+# the fallback keeps the first review's prompt, so its claim may sit in the brief file the task names; `<what failed>` is the form, no claim
+elif req.role == 'review' and req.t3 and not reset and 'claudeAgent' in drivers and not re.search(r'\bFallback:[ \t]*[^\s<]', launch.Brief(req.task).brief):
+    sys.stderr.write(f"BLOCKED: an independent check starts on another company's model (mergeworthy:delegate §Reviewers): set target.providerInstanceId to {targets('codex')}. "
+                     f"Only when that call failed, launch on Claude ({targets('claudeAgent')}) with `Fallback: <what failed>` in the task or the brief file it names.\n")
+    refused()
+# an agent runs only on a T3 instance whose newest session loaded mergeworthy; a t3_thread_launch (the user's), a linked environment and
+# a retry of this exact request registered under 10 minutes ago (T3 answers it with that task) pass
+elif delegated and req.here and time.time() - cids().get(req.replay, 0) > 600 and t3_tasks.runs_plain(req.instance, req.driver):
+    what = (f"driverKind {req.kind} alone lets T3 pick an instance, which may load no mergeworthy" if not req.instance else
+            f"T3's instance {req.instance} ran its newest session without mergeworthy" if t3_tasks.witness(req.instance, req.driver) == 'plain' else
+            f"T3's instance {req.instance} has no session yet that shows it loads mergeworthy")
+    sys.stderr.write(f"BLOCKED: {what}, so this agent could run without its skills and hooks: "
+                     f"set target.providerInstanceId to {targets(req.driver)}.\n")
+    refused()
 # T3 answers a delegate_task whose clientRequestId it has seen with that earlier task's result, without running anything.
 # Reuse is allowed only within 10 minutes (a retry of the same launch).
 if req.client_id:
-    seen = json.load(open(agent_jobs.CIDS)) if os.path.exists(agent_jobs.CIDS) else {}
+    seen = cids()
     if req.client_id in seen and time.time() - seen[req.client_id] > 600:
         sys.stderr.write(f"BLOCKED: clientRequestId '{req.client_id}' was used before; T3 would return that earlier task's result instead of running this one. Use a new id (add the date or the head SHA).\n")
         refused()
@@ -237,7 +260,7 @@ for wt in sorted(paths if shas else ()):
         old = [x for x in shas if git(wt, 'merge-base', '--is-ancestor', x, head).returncode == 0]
         if old:
             root = memory_file.for_cwd(req.cwd, req.session)
-            ruled = memory_file.section(open(memory_file.path(root)).read(), 'Ruled out') if root and os.path.isfile(memory_file.path(root)) else ''
+            ruled = memory_file.newest(memory_file.path(root), 'Ruled out', 1500).rstrip() if root else ''
             sys.stderr.write(f"BLOCKED: the brief pins {', '.join(sorted(old))} in {wt}, which has moved on to {head[:12]}. "
                              "Pin the live head (and check the work isn't already done there)." + (f" Ruled out:\n{ruled}\n" if ruled else "\n"))
             refused()
@@ -396,7 +419,7 @@ for pf in sorted({os.path.expanduser('~/.mergeworthy/projects/' + r + '.md') for
     want = re.search(r'^(?:[-*] +)?Effort: *(\w+)', sec[1], re.M) if sec else None
     if want and str(req.effort or '').lower() != want[1].lower():
         sys.stderr.write(f"BLOCKED: {pf}'s `## Agents` says `Effort: {want[1]}`: launch with effort {want[1]} (the Agent tool's `effort`, "
-                         f"delegate_task's target.options `effort` for Claude or `reasoningEffort` for Codex), not "
+                         f"delegate_task's target.options `effort` for Claude, `reasoningEffort` for Codex or `thought_level` for Antigravity), not "
                          + (f"{req.effort}.\n" if req.effort else "the harness's default.\n"))
         refused()
 approach = brief_approach() if k.builds else None
@@ -408,9 +431,10 @@ if approach and not approach[2]:
                          "approach is rated and recorded first (mergeworthy:pull-request step 5); the same approach says so: "
                          "`Approach: <path> (unchanged: <why, in one line>)`\n")
         refused()
-# Research the program already wrote up (memory.md, the notes) is read, not redone; a memory refresh, launched as research, writes them
+# Research the program already wrote up (memory.md, the notes) is read, not redone; a memory refresh, launched as research, writes them,
+# and a per-provider seat starts from the evidence its brief gives, never from another seat's report
 root = memory_file.for_cwd(req.cwd, req.session)
-if root and k.research and not k.refresh:
+if root and k.research and not k.refresh and not k.seat:
     topic = re.search(r'^\s*Topic:\s*(.+?)\s*$', brief, re.M)
     if not topic:
         sys.stderr.write("BLOCKED: a research brief names its topic in a `Topic: <key words>` line, so the hook can search the work folder's files for research already done (mergeworthy:delegate §Brief).\n")
@@ -418,8 +442,12 @@ if root and k.research and not k.refresh:
     else:
         words = [w.lower() for w in re.findall(r'[\w.-]{3,}', topic.group(1))]
         checked = ' '.join(re.findall(r'^\s*Checked:\s*(.+)$', brief, re.M))
-        # covered = one paragraph holds every topic word: a long design doc that mentions them apart covers nothing
-        covers = lambda p: any(all(w in para for w in words) for para in re.split(r'\n\s*\n', open(p, errors='replace').read().lower()))
+        # covered = one paragraph holds every topic word, one item of a memory file: a long file that mentions them apart covers nothing
+        unit = lambda p: r'\n' if re.fullmatch(r'memory(-archive-.*)?\.md', os.path.basename(p)) else r'\n\s*\n'
+        def covers(p):
+            try: text = open(p, errors='replace').read().lower()
+            except OSError: return False  # a broken link or a file gone since the walk
+            return any(all(w in para for w in words) for para in re.split(unit(p), text))
         hits = [p for p in memory_file.notes(root) if p not in checked and os.path.abspath(p) not in {os.path.abspath(x) for x in L.paths} and covers(p)]
         if hits:
             sys.stderr.write("BLOCKED: these files already cover the topic; read them first. If one answers it, use it; "

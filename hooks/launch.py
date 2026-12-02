@@ -3,9 +3,9 @@
 brief, what the agent is told (the launch's own text plus each file it executes: one it says to follow, execute or do, or whose
 path names it a brief, ticket or prompt; never an installed skill or a project file), the other .md files it names, the
 checkouts its brief names, and those it says it works in."""
-import os, re
+import hashlib, json, os, re
 from shellcmd import transcript
-from t3_tasks import driver, under_t3
+from t3_tasks import driver, here, under_t3
 from work_folder import git_top, task_of
 
 MW = os.path.abspath(os.path.expanduser('~/.mergeworthy')) + os.sep
@@ -62,17 +62,23 @@ class Request:
         self.title = str(ti.get('title') or self.description).strip()  # the Agent tool names its launch by its description
         self.client_id = str(ti.get('clientRequestId') or '')
         self.round_name = (self.client_id or self.description).strip()
+        self.replay = self.client_id and f'{self.client_id} {hashlib.sha256(json.dumps(ti, sort_keys=True).encode()).hexdigest()[:16]}'  # this exact request
         self.role, self.background = ti.get('role'), ti.get('run_in_background') is not False
         target = ti.get('target') or {}
         self.providers = {target.get('providerInstanceId'), target.get('driverKind')} - {None, ''}
-        # the drivers it runs on, as T3 Code picks them: the named instance's, else any instance of the driver it names
-        k = target.get('driverKind')
-        self.drivers = {driver(i, k)} if (i := target.get('providerInstanceId')) else {k} if k else set()
+        self.instance = str(target.get('providerInstanceId') or '')  # the T3 provider instance delegate_task's target names
+        self.environment = target.get('environmentId')  # the linked T3 environment it runs in, if not this one
+        self.here = here(self.environment)  # it runs on this machine, whose T3 session list the instance check reads
+        # the driver it runs on: the driverKind it names (T3 refuses an instance running another), else here the named instance's
+        # newest session's, else None; the provider checks take an instance no driver is known for as its id's, a built-in one's
+        self.kind = k = target.get('driverKind')
+        self.driver = k or (driver(self.instance) if self.instance and self.here else None)
+        self.drivers = {self.driver or self.instance} - {None, ''}
         # the Agent tool's `effort`, delegate_task's target.options or t3_thread_launch's modelSelection.options, as a list of
-        # {id, value} or an object, `effort` or `reasoningEffort`
+        # {id, value} or an object, `effort`, `reasoningEffort` or Antigravity's `thought_level`
         opts = (ti.get('target') or ti.get('modelSelection') or {}).get('options') or {}
         opts = {o.get('id'): o.get('value') for o in opts if isinstance(o, dict)} if isinstance(opts, list) else opts
-        self.effort = ti.get('effort') or opts.get('effort') or opts.get('reasoningEffort')
+        self.effort = ti.get('effort') or opts.get('effort') or opts.get('reasoningEffort') or opts.get('thought_level')
         self.session, self.transcript, self.cwd = d.get('session_id'), d.get('transcript_path'), d.get('cwd') or ''
         self.caller = transcript(d)  # the transcript of the session or subagent making the call
         # a call that failed (PostToolUseFailure, as T3 returns a refused launch: an MCP error) has its error instead of a response

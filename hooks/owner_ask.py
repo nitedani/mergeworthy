@@ -5,19 +5,28 @@ import re
 from collections import namedtuple
 
 RELEASE = r'(?:(?:a|the)\s+)?(?:new\s+)?(?:(?:major|minor|patch)(?:\s+(?:version|release))?|version|release|package)\b'
-# What runs only on the owner's ask: the words of a sentence that asks for it, what may follow them as their object, the project
-# file's `## Merging` order that stands in for one, and the reply that asks for it
-Action = namedtuple('Action', 'words objects order reply')
-ACTIONS = {'merge': Action(r'merge(?!ab)\w*',  # "mergeable" is a state
+# a Hungarian imperative ending on an action's word: mergeld, pusholj, mergeljük
+HU = r'(?:[oeö]?l(?:d+|j|jed|jad|j[áé]tok|j[eé]tek|j[üu]k))?'
+# What runs only on the owner's ask: the words of a sentence about it, their forms that ask for it (the imperative: `merges`, `pushing`,
+# `Updates` or `updater` only talk about the action, so a hold in their sentence still counts), what may follow them as their object, the
+# project file's `## Merging` order that stands in for one, and the reply that asks for it
+Action = namedtuple('Action', 'words imperative objects order reply')
+ACTIONS = {'merge': Action(r'merge(?!ab)\w*', rf'merge{HU}',  # "mergeable" is a state
                            r'(?:(?:the|this|that|my|your|our|both|a|az)\s+)?(?:(?!(?:other|another|next|previous|last|old)\b)[\w-]+\s+)?(?:(?:pr|mr)(?:s|t|ek|eket|-\w+)?|pull requests?|merge requests?|fix(?:es)?|changes?)\b',
-                           r'Merge each PR as soon as it is ready\b', 'merge'),
-           'push': Action(r'push(?!\w*\s+(?:for|back)\b)\w*|releas\w*|publish\w*',  # a release asked for pushes its version commit
-                          rf"(?:the\s+)?(?:changes|commits?|fix(?:es)?|tags?)\b|v?\d+(?:\.\d+)+|{RELEASE}", r'Push to {branch}(?!\S)', 'push'),
-           'release': Action(r'releas\w*|publish\w*', RELEASE, None, 'release'),
-           'ask-first': Action(r'update\w*|restart\w*|frissít\w*', r'(?!)', None, 'update')}
-# what a command acts on: a merge's PR num of repo, a push's branch, a release's tag or an ask-first command's line (subject), and its
-# other names (its repo, its package)
+                           r'Merge each PR (?:into (`?){branch}\1 )?as soon as it is ready\b', 'merge'),  # into <base>: only a merge into it
+           'push': Action(r'push(?!\w*\s+(?:for|back)\b)\w*|releas\w*|publish\w*', rf'push{HU}|release{HU}|publish{HU}',  # a release asked for pushes its version commit
+                          rf"(?:the\s+)?(?:changes|commits?|fix(?:es)?|tags?)\b|v?\d+(?:\.\d+)+|{RELEASE}", r'Push to (`?){branch}\1(?!\S)', 'push'),
+           'release': Action(r'releas\w*|publish\w*', rf'release{HU}|publish{HU}', RELEASE, None, 'release'),
+           'ask-first': Action(r'update\w*|restart\w*|frissít\w*', rf'update{HU}|restart{HU}|frissíts(?:d|ed|[eé]tek|[üu]k)?', r'(?!)', None, 'update')}
+# what a command acts on: a merge's PR num of repo (branch: its base), a push's branch, a release's tag or an ask-first command's line
+# (subject), and its other names (its repo, its package)
 Target = namedtuple('Target', 'repo num branch subject names', defaults=(None, None, None, None, ()))
+
+def reply(kind, target):
+    """The reply that asks for kind on target, by the shortest name asks() reads as naming it: `merge #<num>`, `push to <branch>`; the
+    bare word where asks() reads no name (a release, an ask-first command, an MR named by its branch)."""
+    word = ACTIONS[kind].reply
+    return f'{word} #{target.num}' if kind == 'merge' and target.num else f'{word} to {target.branch}' if kind == 'push' and target.branch else word
 
 def command_names(line, *hosts):
     """An ask-first command's names besides its line: its words (t3-update, t3code, as a unit t3code.service) and the hosts it runs on."""
@@ -55,7 +64,7 @@ SHAPED = re.compile(r"\d|[/#@_:=~\\]|\w\.\w|^!\w")  # a token that may name a ta
 PEEL = re.compile(r"^([(\[{\"'“‘*]*)(.*?)([)\]}\"'”’*.,;:!?]*)$", re.S)  # a token's outer punctuation
 WORDS = {k: rf'\b(?:{a.words})\b{MENTION}' for k, a in ACTIONS.items()}
 # a clause that asks: openers, the word as an imperative, then this target, a pronoun, a thing the action takes or nothing, then courtesy or time
-ASK = {k: re.compile(rf"{LEAD}(?:‹t›\s*)?{PAST}{w}(?:\s+be\b)?"
+ASK = {k: re.compile(rf"{LEAD}(?:‹t›\s*)?(?=(?:{ACTIONS[k].imperative})\b){w}(?:\s+be\b)?"
                      rf"(?:\s*{PRONOUN}|\s*(?:(?:all|every|each|both)(?:\s+of)?\s+)?(?:{ACTIONS[k].objects})(?:{NAME if k in ('release', 'push') else '(?!)'})?|{NAME if k in ('release', 'push') else '(?!)'})?"
                      rf"(?:\s*(?:(?:the|a|az)\s+)?‹t›(?:\s*-\w+)?)?(?:\s+(?:(?:of|for|on|in)\s+)?‹t›(?:\s*-\w+)?)*(?:\s+(?:in)?to\s+(?:the\s+)?[\w./-]+)?(?:[\s,]*{TAIL})*", re.I)
        for k, w in WORDS.items()}

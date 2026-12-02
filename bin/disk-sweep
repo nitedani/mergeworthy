@@ -28,14 +28,14 @@ deleted.
   aside) up to 5 levels below HOME, in a git repo or not (in a repo: one git ignores, holding no tracked file; hidden folders,
   the work folders and folders named in BUILD aside), whole, unused for 7 days (neither written nor read), unless h-ignored
   takes it or its repo, else its parent (itself directly in HOME), is busy.
-- k-cache, once a day: `pnpm store prune`, `pip cache purge`, `npm cache clean --force` when ~/.npm/_cacache is unused for
+- k-cache, once a day: `pnpm store prune`, `pip cache purge`, `uv cache prune`, `npm cache clean --force` when ~/.npm/_cacache is unused for
   14 days, and each entry of the named tool caches (CACHES: cargo's, and ~/.cache/yarn, node-gyp, go-build and the like) unused for 14 days (neither written nor read), not busy.
 - d-docker: `docker image prune -a` (every unused image) and `docker builder prune`, with `-f --filter until=336h`, each by its
   own age rule, then `docker builder prune` down to a tenth of the filesystem holding Docker's root dir; never containers or volumes.
 Weekly, ~/.mergeworthy/disk-report.md lists the 20 largest folders under HOME unused for 14 days (neither written nor read) that no rule deletes.
 Deleting under the account's home and pruning Docker happen only when the watcher daemon of the main watch dir started the sweep
 (from_daemon); anything else deletes only in folders outside that home, a test's temp roots."""
-import datetime, fcntl, glob, json, os, pwd, re, shutil, stat, subprocess, sys, time
+import datetime, errno, fcntl, glob, json, os, pwd, re, shutil, stat, subprocess, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', 'hooks'))
 import agent_jobs, steward, work_folder
 
@@ -271,6 +271,24 @@ def busy(path):
     return in_use(path) or any(rx.search(t) for t in jobs_text())
 
 
+def take_ownership(path, st, first):
+    """Hand the directories of the tree path, still the inode st, to this process's user with sudo (a rootful container leaves
+    root-owned folders in a checkout), so remove() can run once more: deleting an entry needs only its parent directory. Files keep
+    their owner, as a hard link to a file outside the tree would pass a chown on; find -P follows no symlink and -xdev leaves mounts
+    alone. Raise OSError, naming first too, when sudo is missing or refuses."""
+    now = os.lstat(path)
+    if (now.st_dev, now.st_ino) != (st.st_dev, st.st_ino):
+        raise OSError(f'{path} is no longer the directory the sweep inspected')
+    authorized(path)
+    cmd = ['sudo', '-n', 'find', '-P', path, '-xdev', '-type', 'd', '-exec', 'chown', '-h', f'{os.getuid()}:{os.getgid()}', '--', '{}', '+']
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True)
+    except OSError as e:
+        raise OSError(f'{first}; sudo: {e}') from e
+    if r.returncode:
+        raise OSError(f'{first}; sudo find exited {r.returncode}: {r.stderr.strip()}')
+
+
 def delete(path, owner, dev, rule, age=DAY, vcs=True, skip=None):
     """Delete path, a candidate inside owner (its repo, or a loose node_modules' parent), unless it or owner must stay; None when it
     did (a dry run: would), else why not."""
@@ -286,7 +304,13 @@ def delete(path, owner, dev, rule, age=DAY, vcs=True, skip=None):
     if not DRY:
         record(nbytes, path, rule, 'deleting')
         try:
-            remove(path, st)
+            try:
+                remove(path, st)
+            except PermissionError as e:
+                if e.errno not in (errno.EACCES, errno.EPERM):
+                    raise
+                take_ownership(path, st, e)
+                remove(path, st)
         except OSError as e:
             print(f'disk-sweep: {path}: {e}', file=sys.stderr)
             record(nbytes, path, rule, 'failed')
@@ -571,7 +595,7 @@ def run_tool(*argv):
 
 
 def sweep_caches():
-    """Once a day, k-cache: pnpm's and pip's own cache commands, npm's when ~/.npm/_cacache is unused for 14 days (neither written nor read), and each
+    """Once a day, k-cache: pnpm's, pip's and uv's own cache commands, npm's when ~/.npm/_cacache is unused for 14 days (neither written nor read), and each
     entry of CACHES unused for 14 days (neither written nor read) that isn't busy (a cargo git checkout may hold .git: cargo rebuilds it from its db)."""
     if not due('caches', DAY):
         return
@@ -581,6 +605,7 @@ def sweep_caches():
         if os.path.isdir(cacache) and not changed(cacache, lambda rel: False, OLD):
             run_tool('npm', 'cache', 'clean', '--force')
         run_tool('pip', 'cache', 'purge')
+        run_tool('uv', 'cache', 'prune')
     except PermissionError as e:
         print(f'{e}: package caches skipped', file=sys.stderr)
     for rel in CACHES:

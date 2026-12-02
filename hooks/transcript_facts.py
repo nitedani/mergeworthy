@@ -47,7 +47,8 @@ class Facts:
         self.last, self.last_user = j.get('last', ''), j.get('last_user', '')  # the agent's last text; the user's own last message (t3_tasks.typed)
         self.forks_before_last = j.get('forks_before_last', {})  # the GENUINE-FORK lines of every text the agent wrote but the last
         self.child_opening, self.head_lines = j.get('child_opening', False), j.get('head_lines', 0)  # the first 20 lines open a sub-agent's brief
-        self.models = j.get('models', {})  # each Claude model id the session ran on or launched an agent on, and each Gemini one it ran on: the time of its last line
+        self.models = j.get('models', {})  # each Claude model id the session ran on or launched an agent on, and each Gemini one it ran on or a delegate_task result named: the time of its last line
+        self.delegate_ids = j.get('delegate_ids', {})  # the delegate_task calls whose results may name a model
         self.at = j.get('at', '')  # the time of the transcript's latest line
         self.tail_sdk = collections.deque(j.get('tail_sdk', []), maxlen=20)  # for each of the last 20 lines: the SDK CLI wrote it
         self.tasks = t3_tasks.Observer(j.get('tasks'))
@@ -92,6 +93,10 @@ class Facts:
                 if isinstance(x, dict) and x.get('tool_use_id') in self.monitor_ids:
                     m = re.search(r'Monitor started \(task (\w+)', json.dumps(x.get('content')))
                     if m: self.monitors[m.group(1)] = 1
+            for x in c if isinstance(c, list) else []:
+                if isinstance(x, dict) and x.get('tool_use_id') in self.delegate_ids:
+                    m = re.search(r'"model"\s*:\s*"((?:claude|gemini)-[^"]+)"', ''.join(y.get('text', '') for y in x['content'] if isinstance(y, dict)) if isinstance(x.get('content'), list) else str(x.get('content')))
+                    if m: self.models[m.group(1)] = e.get('timestamp') or ''
             typed = c if isinstance(c, str) else ' '.join(x.get('text', '') for x in c or [] if isinstance(x, dict) and x.get('type') == 'text')
             self.last_user = t3_tasks.typed(typed) or self.last_user
             for t in texts:
@@ -109,7 +114,7 @@ class Facts:
                 if not isinstance(x, dict) or x.get('type') != 'tool_use': continue
                 i = x.get('input') if isinstance(x.get('input'), dict) else {}
                 if x.get('name') in ('Agent', 'Task'): self.ran(f"claude-{i['model']}" if i.get('model') in ('opus', 'sonnet', 'haiku', 'fable') else i.get('model'), at)  # an alias: the family, any version
-                if x.get('name', '').endswith('delegate_task') and isinstance(t := i.get('target'), dict): self.ran(t.get('model'), at)
+                if x.get('name', '').endswith('delegate_task'): self.delegate_ids[x.get('id')] = 1  # its result names the model it ran on
                 if x.get('name') == 'Bash' and posts(i.get('command', '')): self.posted, self.posted_at = True, e.get('timestamp') or ''
                 if x.get('name') == 'Bash': self.commands.append(i.get('command', ''))
                 if x.get('name') == 'Skill' and str(i.get('skill', '')) in ('task', 'mergeworthy:task'): self.opened_task = True
