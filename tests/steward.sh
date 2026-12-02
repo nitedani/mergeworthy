@@ -54,8 +54,29 @@ with open(os.path.join(home, '.codex/sessions/2026/c1.jsonl'), 'w') as f:
 EOF
 out=$(python3 "$R/bin/steward" sessions --since "$(iso '-1 day')")
 check "sessions: the Claude log's hours, turns, tokens (one message's two content-block lines counted once) and PR; a tool result is no turn" "1" "$(echo "$out" | grep -c $'^~/.claude/projects/p/s1.jsonl\t.*\t1.0h\t2 turns\t150 tokens\to/r#5$')"
-check "sessions: the correction, with its line; the Codex log's tokens (cache reads left out) and correction" "1 1 1" "$(echo "$out" | grep -c 's1.jsonl:5'$'\t''why did you skip') $(echo "$out" | grep -c $'\t1 turns\t4000 tokens') $(echo "$out" | grep -c 'c1.jsonl:1')"
+check "sessions: the correction, with its line; the Codex log's tokens (cache reads left out) and correction" "1 1 1" "$(echo "$out" | grep -c 's1.jsonl:5'$'\t''correction'$'\t''why did you skip') $(echo "$out" | grep -c $'\t1 turns\t4000 tokens') $(echo "$out" | grep -c 'c1.jsonl:1')"
 check "sessions: text the harness injects (a skill's, isMeta) is no turn and no correction" 0 "$(echo "$out" | grep -c 's1.jsonl:6')"
+check "sessions: every message the owner typed is listed, one that corrects nothing as a turn" 1 "$(echo "$out" | grep -c 's1.jsonl:1'$'\t''turn'$'\t''fix https')"
+mkdir -p "$HOME/.mergeworthy/agy" "$HOME/.claude/projects/p/memory"
+python3 - "$HOME/.mergeworthy/agy/a1.jsonl" "$(iso '-1 hours')" <<'EOF'
+import json, sys
+path, t = sys.argv[1:]
+with open(path, 'w') as f:
+    for e in [{'type': 'user', 'timestamp': t, 'promptSource': 'typed', 'message': {'role': 'user', 'content': '<t3_code_instructions>\nmode: Default\n</t3_code_instructions>\n\n<user_request>\nwhy are you asking me? just do it\n</user_request>'}},
+              {'type': 'user', 'timestamp': t, 'message': {'role': 'user', 'content': 'Stop hook feedback: why is it wrong'}},
+              {'type': 'user', 'timestamp': t, 'message': {'role': 'user', 'content': 'fix it the other way'}},
+              {'type': 'user', 'timestamp': t, 'promptSource': 'typed', 'message': {'role': 'user', 'content': '[T3 Code: the agent in T3 thread "x" sent this message, not the user.]\n\nwhy did it stop'}},
+              {'type': 'assistant', 'timestamp': t, 'message': {'role': 'assistant', 'content': [{'type': 'text', 'text': 'ok'}]}}]:
+        f.write(json.dumps(e) + '\n')
+EOF
+printf -- '---\nname: feedback-x\ndescription: never ask before a push\n---\nbody\n' > "$HOME/.claude/projects/p/memory/feedback_push.md"
+printf -- '---\ndescription: an old one\n---\n' > "$HOME/.claude/projects/p/memory/feedback_old.md"; touch -d '-2 days' "$HOME/.claude/projects/p/memory/feedback_old.md"
+out=$(python3 "$R/bin/steward" sessions --since "$(iso '-1 day')")
+check "sessions: an Antigravity log's typed turn is listed without T3's wrapping; a turn not typed, or one a program relayed, isn't" "1 0 0 0" \
+  "$(echo "$out" | grep -c '/agy/a1.jsonl:1'$'\t''correction'$'\t''why are you asking me? just do it$') $(echo "$out" | grep -c 'a1.jsonl:2') $(echo "$out" | grep -c 'a1.jsonl:3') $(echo "$out" | grep -c 'a1.jsonl:4')"
+check "sessions: a feedback memory file written since --since is listed with its description, an older one isn't" "1 0" \
+  "$(echo "$out" | grep -c '^~/.claude/projects/p/memory/feedback_push.md'$'\t''.*'$'\t''never ask before a push$') $(echo "$out" | grep -c feedback_old)"
+rm -r "$HOME/.mergeworthy/agy" "$HOME/.claude/projects/p/memory"
 check "sessions: a log older than --since is left out" 0 "$(python3 "$R/bin/steward" sessions --since "$(iso '+1 hour')" | grep -c jsonl)"
 check "a bare date steward reads (--since) is local midnight, as before its helpers moved to gh_common: 23:00 UTC the day before at UTC+1" 2026-10-29T23:00:00Z \
   "$(TZ=Etc/GMT-1 python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from gh_common import epoch, iso; print(iso(epoch("2026-10-30")))' "$R/hooks")"
@@ -153,6 +174,34 @@ PATH="$T/bin:$PATH" python3 "$R/bin/steward" metrics "$S" >/dev/null
 check "metrics: a review from an account own-accounts lists accepts nothing" "None" "$(rec o/r#5 first_pass)"
 rm "$HOME/.mergeworthy/own-accounts"
 check "metrics: a window its authors merged alone has no acceptance to count" "| first-pass acceptance (north star) | 0/0 | 0/0 (1 merged by their author) |" "$(PATH="$T/bin:$PATH" python3 "$R/bin/steward" metrics "$S" --since "$(iso '-2 hours')" | grep 'north star')"
+
+# ---------- metrics: corrections, the human comments and reviews after a PR opened; a badged post and a bot's are none ----------
+mkdir -p "$T/cbin" "$T/cs"; CO=$(iso '-3 days'); CA=$(iso '-2 days'); CM=$(iso '-1 days')
+BADGED='<img src=\"https://github.com/claude.png\" alt=\"Claude\">'
+pr() { echo '{"data":{"repository":{"pullRequest":{"state":"MERGED","merged":true,"createdAt":"'"$CO"'","mergedAt":"'"$CM"'","closedAt":"'"$CM"'","author":{"login":"me"},"mergedBy":{"login":"boss"},"timelineItems":{"nodes":[]},"comments":{"nodes":['"$1"']},"reviews":{"nodes":['"$2"']},"commits":{"nodes":[{"commit":{"committedDate":"'"$CO"'","parents":{"totalCount":1}}}]}}}}}'; }
+post() { echo '{"author":{"login":"'"$1"'","__typename":"'"$2"'"},"body":"'"$3"'","createdAt":"'"$CA"'"}'; }
+review() { echo '{"author":{"login":"'"$1"'","__typename":"User"},"authorAssociation":"OWNER","state":"COMMENTED","body":"","submittedAt":"'"$CA"'","comments":{"totalCount":1,"nodes":['"$2"']}}'; }
+pr "$(post boss User 'remove the tests')" '' > "$T/cs/14"
+pr "$(post me User "$BADGED *Claude* done"),$(post coderabbitai Bot Walkthrough),$(post 'renovate[bot]' '' Update)" "$(review me "$(post me User "$BADGED fixed")")" > "$T/cs/15"
+pr '' "$(review boss "$(post boss User 'rename this')")" > "$T/cs/16"
+item() { echo '{"number":'"$1"',"url":"https://api.github.com/repos/o/r/issues/'"$1"'","repository_url":"https://api.github.com/repos/o/r","user":{"login":"me"},"body":"'"$BADGED"' *x*"}'; }
+echo '{"total_count":3,"incomplete_results":false,"items":['"$(item 14),$(item 15),$(item 16)"']}' > "$T/cs/search"
+cat > "$T/cbin/gh" <<EOF
+#!/usr/bin/env bash
+case "\$*" in
+  "api user") echo '{"login":"me"}' ;;
+  *n=14|*n=15|*n=16) last="\${!#}"; cat "$T/cs/\${last#n=}" ;;
+  *search/issues*closed*) cat "$T/cs/search" ;;
+  *search/issues*) echo '{"total_count":0,"incomplete_results":false,"items":[]}' ;;
+  *) echo "unexpected gh \$*" >&2; exit 1 ;;
+esac
+EOF
+chmod +x "$T/cbin/gh"; S2="$T/s2"; mkdir -p "$S2"
+out=$(PATH="$T/cbin:$PATH" python3 "$R/bin/steward" metrics "$S2" --since "$(iso '-2 days')"); rc=$?
+rec2() { python3 -c 'import json,sys; r=[json.loads(l) for l in open(sys.argv[1])]; p=[x for x in r if x["pr"]==sys.argv[2]][-1]; print(*(p[k] for k in sys.argv[3:]))' "$S2/metrics.jsonl" "$@"; }
+check "metrics: a PR whose only human comment asks for a change, or whose review holds only a human's inline comment, has 1 correction and isn't first-pass; badged posts and bots' are no correction" \
+  "0|1 False|1 False|0 True" "$rc|$(rec2 o/r#14 corrections first_pass)|$(rec2 o/r#16 corrections first_pass)|$(rec2 o/r#15 corrections first_pass)"
+check "metrics: the summary counts corrections per merged PR" "| corrections per merged PR | - | 0.7 |" "$(echo "$out" | grep 'corrections per merged')"
 
 check "sessions <folder>: the window starts at the folder's last pass" 2 "$(python3 "$R/bin/steward" sessions "$S" | grep -c "^~")"
 touch -d '-1 minute' "$HOME/.claude/projects/p/s1.jsonl" "$HOME/.codex/sessions/2026/c1.jsonl"  # written before the pass ends
