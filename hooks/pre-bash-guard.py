@@ -203,7 +203,7 @@ def asks(text, kind, repo=None, num=None, branch=None):
     for s in re.split(r'(?<=[.!?])\s+|\n', text):
         if not re.search(words, bare(s), re.I): continue
         clauses = re.split(r'[,;]|\b(?:and|és)\b(?!\s*(?:[#!]\d|https?:|[\w.-]+/[\w./-]*[#!]\d))', s)
-        held = [c for c in clauses if NEGATED.search(bare(c))]
+        held = [c for k, c in enumerate(clauses) if NEGATED.search(bare(c)) and (named(c) or any(re.search(words, bare(p), re.I) for p in clauses[:k + 1]))]  # a negation before the action's words is about something else
         if any(not named(c) or hits(named(c)) for c in held): return False
         found = found or not s.rstrip().endswith('?') and any(
             c not in held and re.match(LEAD + rf'(?=(?:{IMPERATIVE[kind]})\b)' + words, bare(c).strip(), re.I) and (not (t := named(c) or (refs(text) if kind == 'merge' else [])) or hits(t)) for c in clauses) or None

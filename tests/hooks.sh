@@ -5540,6 +5540,8 @@ $(said 'Review #41. Merge #40.'; lg "$M") $(said 'Merge #40, and review #41.'; l
 printf '## Merging\n- Merge each PR as soon as it is ready (gates, CI)\n' >> "$HOME/.mergeworthy/projects/o/r.md"
 check "a merge under the project file's standing order passes with no ask, or with another PR held back; BLOCK: the user's last message holding it back wins over the order, a past 'merged' too" "0 0 2 2 2 2" \
   "$(said 'thanks'; lg "$M") $(said "Don't merge #40."; lg "$M") $(said 'Dont merge pr when ready, I want to see it.'; lg "$M") $(said 'ne mergeld'; lg "$M") $(said "Don't merge #41."; lg "$M") $(said "I don't want it merged yet."; lg "$M")"
+check "a negation in a clause without the merge words or a PR (a question about the threads, near 'merged') holds nothing back under the standing order; BLOCK: don't merge, merge later, wait until CI is green then merge, a question about the merge, Hungarian ne mergeld még" "0 0 2 2 2 2 2" \
+  "$(said 'why doesnt it check the threads, and gets the PRS merged quicker?'; lg "$M") $(said 'like, why doesnt it actually check the threads, github and local chat interactions, and try to steer the library so it understands the user more and gets the PRS merged quicker?'; lg "$M") $(said "don't merge #41"; lg "$M") $(said 'merge #41 later'; lg "$M") $(said "wait until #41's CI is green, then merge it"; lg "$M") $(said 'why did you merge #41?'; lg "$M") $(said 'ne mergeld még a #41-t'; lg "$M")"
 base() { sed -i "s/\"baseRefName\":\"[^\"]*\"/\"baseRefName\":\"$1\"/" "$FX/pr_view_41"; cp "$FX/repos_o_r_compare_hd...main" "$FX/repos_o_r_compare_hd...$1"; }
 order() { sed -i '/^## Merging/,$d' "$HOME/.mergeworthy/projects/o/r.md"; printf '## Merging\n%s\n' "$1" >> "$HOME/.mergeworthy/projects/o/r.md"; }
 said 'thanks'
