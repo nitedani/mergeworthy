@@ -25,7 +25,7 @@ case "$1 $2" in
   "builder prune") printf 'ID\tRECLAIMABLE\tSIZE\nTotal:\t2GB\n' ;;
 esac
 EOF
-for t in pnpm npm pip; do printf '#!/bin/sh\necho "%s $*" >> "%s/tools.log"\n' "$t" "$T" > "$T/bin/$t"; chmod +x "$T/bin/$t"; done  # stub tools: never the machine's
+for t in pnpm npm pip uv; do printf '#!/bin/sh\necho "%s $*" >> "%s/tools.log"\n' "$t" "$T" > "$T/bin/$t"; chmod +x "$T/bin/$t"; done  # stub tools: never the machine's
 chmod +x "$T/bin/docker"; export PATH="$T/bin:$PATH"; : > "$DOCKER_LOG"
 PY=$(python3 -c 'import sys; print(sys.executable)'); python3() { command "$PY" "$@"; }  # no version-manager shim moving its bin ahead of the stubs
 fails=0
@@ -238,7 +238,10 @@ check "a repo anywhere under home loses its 14-day-old build output; 2 days old,
 mkdir -p "$H7/proj/app/dist"; echo x > "$H7/proj/app/dist/x"; old "$H7/proj/app/dist"
 HOME="$H7" python3 "$R/bin/disk-sweep" --delete 2>/dev/null
 check "the home-wide walk runs at most once a day" kept "$(there "$H7/proj/app/dist")"
-check "caches: pnpm, npm (stale _cacache) and pip by their own commands; stale tool-cache and cargo entries go, a fresh one, an unnamed ~/.cache folder an old Playwright browser and an old entry read today stay" "npm cache clean --force|pip cache purge|pnpm store prune| removed removed removed kept kept kept kept" "$(sort -u "$T/tools.log" | tr '\n' '|') $(there "$H7/.cache/yarn/stale") $(there "$H7/.cargo/registry/cache/idx") $(there "$H7/.cargo/git/checkouts/c") $(there "$H7/.cache/yarn/fresh") $(there "$H7/.cache/drafts") $(there "$H7/.cache/ms-playwright/chromium_headless_shell-1200") $(there "$H7/.cache/yarn/readnow")"
+check "caches: pnpm, npm (stale _cacache), pip and uv by their own commands; stale tool-cache and cargo entries go, a fresh one, an unnamed ~/.cache folder an old Playwright browser and an old entry read today stay" "npm cache clean --force|pip cache purge|pnpm store prune|uv cache prune| removed removed removed kept kept kept kept" "$(sort -u "$T/tools.log" | tr '\n' '|') $(there "$H7/.cache/yarn/stale") $(there "$H7/.cargo/registry/cache/idx") $(there "$H7/.cargo/git/checkouts/c") $(there "$H7/.cache/yarn/fresh") $(there "$H7/.cache/drafts") $(there "$H7/.cache/ms-playwright/chromium_headless_shell-1200") $(there "$H7/.cache/yarn/readnow")"
+H8="$T/home8"; mkdir -p "$H8/.mergeworthy" "$T/bin8"; : > "$T/tools.log"; for t in git pnpm; do ln -sf "$(command -v $t)" "$T/bin8/$t"; done  # no uv on this PATH
+PATH="$T/bin8" HOME="$H8" command "$PY" "$R/bin/disk-sweep" --delete 2>/dev/null
+check "without uv on PATH the cache sweep runs the other tools and records nothing for uv" "pnpm store prune|" "$(sort -u "$T/tools.log" | tr '\n' '|')"
 check "a weekly report names the stale folder no rule covers, and deletes nothing" "1 0 kept" "$(cat "$H7/.mergeworthy/disk-report.md" 2>/dev/null | grep -c "$H7/old-stuff") $(cat "$H7/.mergeworthy/disk-report.md" 2>/dev/null | grep -c "$H7/.cache/yarn") $(there "$H7/old-stuff/sub/big")"
 
 # h-cargo: a cargo build folder under home, in a repo or not, goes after 7 unused days; a fresh one, a pytest cache's lone CACHEDIR.TAG
