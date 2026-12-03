@@ -12,12 +12,15 @@ that `round` writes <folder>'s watcher files, `metrics` appends its records to <
 - owed: the leftovers of every work folder whose session is idle (its log unwritten for 2 hours, or unknown): replies-owed.md
   lines not done nor held (a holding or drafting line whose ETA is ahead), FOLLOW-UP and MAINTAINER REVIEW events without a verdict in followups-sorted.txt, PROMISED lines not DONE.
   One `<folder> (<watcher>, <session>)\t<kind>\t<line>` per item.
-- sessions: this machine's Claude Code and Codex logs written since --since (default: the folder's last pass, else 7 days):
-  tokens, turns, hours, the PRs they name, and each user message that corrects the agent, with its line. Paths relative to ~.
-- metrics: the PRs the author opened (default: you; only those whose body starts with an agent's badge) settled (merged or closed)
+- sessions: this machine's Claude Code, Codex and Antigravity logs written since --since (default: the folder's last pass, else 7 days):
+  tokens, turns, hours, the PRs they name, and each message the owner typed, with its line, marked `correction` when it likely
+  corrects the agent, else `turn`; then the feedback memory files (~/.claude/projects/*/memory/feedback_*.md) written since. Paths relative to ~.
+- metrics: the PRs the author opened (default: each github.com account gh is logged in to; of the active one's, only those whose body
+  starts with an agent's badge) settled (merged or closed)
   since --since (default: the last line of <folder>/passes.txt, else 60 days), in the window as long before it, and still open:
-  outcome, hours to merge, first-pass acceptance (merged with no change request and no commit after the first maintainer review
-  but a merge of the base; unknown when its author or an account in ~/.mergeworthy/own-accounts merged it with no other maintainer's review, and left out of the count), review rounds, a maintainer's asks for a pass (a refactor, simplify or review round, or a linked prompt; quotes and code left out),
+  outcome, hours to merge, corrections (the human comments, reviews with a body and inline review comments posted after it opened,
+  an agent's badged post and a bot's left out), first-pass acceptance (merged with no change request, no correction and no commit
+  after the first maintainer review or correction but a merge of the base; unknown when its author or an account in ~/.mergeworthy/own-accounts merged it with no other maintainer's review nor correction, and left out of the count), review rounds, a maintainer's asks for a pass (a refactor, simplify or review round, or a linked prompt; quotes and code left out),
   FOLLOW-UP MISS/TASTE verdicts, and the tokens (cache reads left out) of the local sessions that name the PR more than any other
   (unknown when none does).
 """
@@ -36,6 +39,9 @@ PASS = re.compile(r"(?:apply|appy)\b[^\n]{0,10}https?://|(?:do|run)\s+(?:another
                   r"|look\s+for\s+(?:opportunities|ways)\s+to\s+(?:simplify|refactor)\b"
                   r"|(?:simplify|refactor|re-?review|review)\s+(?:this|the|your)\s+(?:PR|pull\s+request|code|diff|changes)\b", re.I)
 # what puts a sentence to us: @mentions, a condition ("If it is from your perspective, then"), a request ("could you", "please")
+# a typed turn a program sent, not the owner: T3's relays, its delegated-task notices and handoffs, a compaction's summary
+NOT_OWNER = re.compile(r"\s*(?:\[T3 Code: [^\]]*\bnot (?:from )?the user|Delegated task node:|Context handoff|Update on pull request #\d+ |This session is being continued)")
+AGY = os.path.join(HOME, '.mergeworthy', 'agy')  # Antigravity's transcripts
 TO_US = re.compile(r"[^\w@]*(?:@[\w-]+[\s,]*(?:\([^)\n]*\)\s*)?)*(?:(?:if|when|once)\b[^,\n]*,\s*(?:then\s+)?)?(?:(?:can|could|would|will)\s+you\s+)?(?:please\s+)?", re.I)
 
 
@@ -89,9 +95,13 @@ def owed():
                     print(f"{tag}\tpromise\t{l.strip()}")
 
 
-def typed(e):
-    """The text a person typed in one log line: Claude Code's user message (not a tool result or a hook's), Codex's user message."""
+def typed(e, agy=False):
+    """The text a person typed in one log line: Claude Code's user message (not a tool result or a hook's), Codex's user message,
+    Antigravity's user message with promptSource typed, without the instructions T3 wraps it in."""
     m = e.get('message') if isinstance(e.get('message'), dict) else {}
+    if agy:
+        t = m.get('content') if e.get('promptSource') == 'typed' and isinstance(m.get('content'), str) else ''
+        return re.sub(r'(?s)<(t3_code_instructions|runtime_info)>.*?</\1>|</?user_request>', '', t).strip()
     if e.get('isMeta'):
         return ''  # text the harness injects (a skill's), not the user's
     if e.get('type') == 'user' and m.get('role', 'user') == 'user':
@@ -105,9 +115,9 @@ def typed(e):
 
 
 def session(path):
-    """One log's numbers: start, end, turns, tokens, the PRs it names, and the user's corrections as (line, text)."""
-    s = {'path': path.replace(HOME, '~', 1), 'start': None, 'end': None, 'turns': 0, 'tokens': 0, 'prs': {}, 'corrections': []}
-    codex_total, counted = 0, set()
+    """One log's numbers: start, end, turns, tokens (None when it records no usage, as Antigravity's), the PRs it names, and the owner's turns as (line, likely a correction, text)."""
+    s = {'path': path.replace(HOME, '~', 1), 'start': None, 'end': None, 'turns': 0, 'tokens': 0, 'prs': {}, 'owner': []}
+    codex_total, counted, metered = 0, set(), False
     with open(path, errors='replace') as f:
         for n, line in enumerate(f, 1):
             for r, num in PR_URL.findall(line):
@@ -126,34 +136,41 @@ def session(path):
             if m.get('id') not in counted:  # each content block of a message is a line of its own, carrying the message's usage
                 counted.add(m.get('id') or n)
                 u = m.get('usage') or {}
+                metered = metered or bool(u)
                 s['tokens'] += sum(u.get(k) or 0 for k in ('input_tokens', 'output_tokens', 'cache_creation_input_tokens'))  # cache reads left out: they repeat the context
             info = ((e.get('payload') or {}) if isinstance(e.get('payload'), dict) else {}).get('info') or {}
             u = (info.get('total_token_usage') or {}) if isinstance(info, dict) else {}  # cumulative; its input includes the cache reads
+            metered = metered or bool(u)
             codex_total = max(codex_total, (u.get('input_tokens') or 0) - (u.get('cached_input_tokens') or 0) + (u.get('output_tokens') or 0))
-            t = typed(e)
+            t = typed(e, path.startswith(AGY + os.sep))
             if t.strip():
                 s['turns'] += 1
-                if CORRECTION.search(t):
-                    s['corrections'].append((n, ' '.join(t.split())[:160]))
-    s['tokens'] += codex_total
+                if not NOT_OWNER.match(t):
+                    s['owner'].append((n, bool(CORRECTION.search(t)), ' '.join(t.split())[:160]))
+    s['tokens'] = s['tokens'] + codex_total if metered else None
     s['hours'] = round((epoch(s['end']) - epoch(s['start'])) / 3600, 2) if s['start'] and s['end'] else None
     return s
 
 
 def logs(since):
     paths = glob.glob(os.path.join(HOME, '.claude', 'projects', '**', '*.jsonl'), recursive=True) + \
-        glob.glob(os.path.join(HOME, '.codex', 'sessions', '**', '*.jsonl'), recursive=True)
+        glob.glob(os.path.join(HOME, '.codex', 'sessions', '**', '*.jsonl'), recursive=True) + glob.glob(os.path.join(AGY, '*.jsonl'))
     return sorted(p for p in paths if os.path.getmtime(p) >= since)
 
 
 def sessions(since):
     if os.path.isdir(os.path.join(HOME, '.t3', 'userdata')):
-        print("# T3 threads run Claude Code or Codex: their logs are the ones below")
+        print("# T3 threads run Claude Code, Codex or Antigravity: their logs are the ones below")
     for p in logs(since):
         s = session(p)
-        print(f"{s['path']}\t{s['start']}\t{s['hours']}h\t{s['turns']} turns\t{s['tokens']} tokens\t{' '.join(sorted(s['prs']))}")
-        for n, t in s['corrections']:
-            print(f"    {s['path']}:{n}\t{t}")
+        print(f"{s['path']}\t{s['start']}\t{s['hours']}h\t{s['turns']} turns\t{'unknown' if s['tokens'] is None else s['tokens']} tokens\t{' '.join(sorted(s['prs']))}")
+        for n, correction, t in s['owner']:
+            print(f"    {s['path']}:{n}\t{'correction' if correction else 'turn'}\t{t}")
+    memory = sorted(p for p in glob.glob(os.path.join(HOME, '.claude', 'projects', '*', 'memory', 'feedback_*.md')) if os.path.getmtime(p) >= since)
+    print(f"# feedback memory written since {iso(since)}: {len(memory)}")
+    for p in memory:
+        about = re.search(r'^description:\s*(.*)', read(p), re.M)
+        print(f"{p.replace(HOME, '~', 1)}\t{iso(os.path.getmtime(p))}\t{about.group(1) if about else ''}")
 
 
 def gh(*args):
@@ -163,7 +180,8 @@ def gh(*args):
 QUERY = '''query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){
  state merged createdAt mergedAt closedAt author{login} mergedBy{login}
  timelineItems(itemTypes:[READY_FOR_REVIEW_EVENT],first:1){nodes{... on ReadyForReviewEvent{createdAt}}}
- reviews(first:100){nodes{author{login} authorAssociation state submittedAt comments{totalCount}}}
+ comments(first:100){nodes{author{login __typename} body createdAt}}
+ reviews(first:100){nodes{author{login __typename} authorAssociation state body submittedAt comments(first:100){totalCount nodes{author{login __typename} body createdAt}}}}
  commits(last:100){nodes{commit{committedDate parents{totalCount}}}}}}}'''
 
 
@@ -189,21 +207,33 @@ def own_words(body):
     return '\n'.join(l for l in body.splitlines() if not l.lstrip().startswith('>'))
 
 
+def corrections(p):
+    """The times of a PR's corrections: its comments, its reviews with a body and their inline comments, posted after it opened
+    by a person (not a bot) and not an agent's badged post."""
+    posts = [(c, c.get('createdAt')) for c in (p.get('comments') or {}).get('nodes') or []]
+    for v in p['reviews']['nodes']:
+        posts += [(v, v.get('submittedAt'))] if (v.get('body') or '').strip() else []
+        posts += [(c, c.get('createdAt')) for c in (v.get('comments') or {}).get('nodes') or []]
+    person = lambda a: a.get('__typename') != 'Bot' and not (a.get('login') or '').endswith('[bot]')
+    return sorted(at for c, at in posts if at and at > p['createdAt'] and person(c.get('author') or {}) and not BADGE.match(c.get('body') or ''))
+
+
 def pr_record(repo, num):
     o, r = repo.split('/')
     p = gh('api', 'graphql', '-f', f'query={QUERY}', '-F', f'o={o}', '-F', f'r={r}', '-F', f'n={num}')['data']['repository']['pullRequest']
     own = {(p.get('author') or {}).get('login', '').lower(), *own_accounts()}  # the accounts of the PR's author and of this machine's agents accept nothing
     revs = [v for v in p['reviews']['nodes'] if (v.get('author') or {}).get('login', '').lower() not in own
             and v['authorAssociation'] in MAINTAINER and v.get('submittedAt')]
-    first = min((v['submittedAt'] for v in revs), default=None)
+    fixes = corrections(p)
+    first = min([v['submittedAt'] for v in revs] + fixes[:1], default=None)
     after = sum(1 for c in p['commits']['nodes'] if first and c['commit']['committedDate'] > first and c['commit']['parents']['totalCount'] < 2)  # a merge of the base isn't rework
     ready = (p['timelineItems']['nodes'] or [{}])[0].get('createdAt') or p['createdAt']
     changes = sum(v['state'] == 'CHANGES_REQUESTED' for v in revs)
     hours = lambda a: round((epoch(p['mergedAt']) - epoch(a)) / 3600, 1) if p['merged'] else None
     return {'pr': f"{repo}#{num}", 'created': p['createdAt'], 'settled': p['mergedAt'] or p['closedAt'], 'outcome': 'merged' if p['merged'] else p['state'].lower(),
             'hours_to_merge': hours(p['createdAt']), 'hours_ready_to_merge': hours(ready), 'review_rounds': len(revs),
-            'change_requests': changes, 'review_comments': sum(v['comments']['totalCount'] for v in revs),
-            'commits_after_review': after, 'first_pass': None if not revs and (p.get('mergedBy') or {}).get('login', '').lower() in own else bool(p['merged'] and not changes and not after)}
+            'change_requests': changes, 'corrections': len(fixes), 'review_comments': sum(v['comments']['totalCount'] for v in revs),
+            'commits_after_review': after, 'first_pass': None if not revs and not fixes and (p.get('mergedBy') or {}).get('login', '').lower() in own else bool(p['merged'] and not changes and not fixes and not after)}
 
 
 def followups():
@@ -227,6 +257,7 @@ def summary(rows):
     tokens = [r['tokens'] for r in merged if r['tokens'] is not None]
     return [('PRs settled (merged or closed)', len(rows)), ('merged', len(merged)),
             ('first-pass acceptance (north star)', f"{first}/{len(known)}" + (f" ({100 * first // len(known)}%)" if known else '') + (f" ({len(merged) - len(known)} merged by their author)" if len(known) < len(merged) else '')),
+            ('corrections per merged PR', round(sum(r['corrections'] for r in merged) / len(merged), 1) if merged else '-'),
             ('median hours to merge', med([r['hours_to_merge'] for r in merged])),
             ('median tokens per merged PR', f"{med(tokens)}" + (f" ({len(tokens)} known)" if merged else '')),
             ('FOLLOW-UP MISS/TASTE', sum(r['followup_miss_taste'] for r in rows))]
@@ -239,16 +270,27 @@ def costs(since):
         s = session(p)
         most = [pr for pr, n in s['prs'].items() if n == max(s['prs'].values())]
         if len(most) == 1:  # an orchestrator naming many PRs isn't each one's cost
-            c = cost.setdefault(most[0], [0, 0, 0.0])
-            c[0] += s['tokens']; c[1] += s['turns']; c[2] += s['hours'] or 0
+            c = cost.setdefault(most[0], [None, 0, 0.0])  # tokens stay unknown until a session naming the PR records usage
+            c[0] = c[0] if s['tokens'] is None else (c[0] or 0) + s['tokens']; c[1] += s['turns']; c[2] += s['hours'] or 0
     return cost
+
+
+def logins():
+    """The github.com accounts gh is logged in to: `gh auth status --json hosts`, or its text where gh has no --json for it."""
+    r = subprocess.run(['gh', 'auth', 'status', '--json', 'hosts'], capture_output=True, text=True)
+    try:
+        return [a['login'] for a in json.loads(r.stdout)['hosts'].get('github.com', []) if a.get('state') == 'success']
+    except (ValueError, KeyError, TypeError, AttributeError):
+        r = subprocess.run(['gh', 'auth', 'status', '--hostname', 'github.com'], capture_output=True, text=True)
+        return re.findall(r'Logged in to github\.com (?:account|as) ([\w-]+)', r.stdout + r.stderr)
 
 
 def metrics(folder, since, authors):
     """A PR counts in the window it settled in (merged or closed), so a window isn't judged by the fast merges of PRs still open."""
     start = since - (NOW - since)
     me = gh('api', 'user')['login']
-    prs = lambda q: [i for a in authors or [me] for i in search(f"is:pr author:{a} {q}") if BADGE.match(i.get('body') or '') or i['user']['login'] != me]
+    authors = authors or list(dict.fromkeys([me, *logins()]))  # the active login first; another logged-in account's PRs are ours
+    prs = lambda q: [i for a in authors for i in search(f"is:pr author:{a} {q}") if BADGE.match(i.get('body') or '') or i['user']['login'] != me]
     items = prs(f"closed:>={iso(start)[:10]}") + prs("is:open")
     fu, cost, rows = followups(), costs(start - 86400), []
     for i in items:
@@ -279,9 +321,9 @@ def print_tables(rows, since):
     for (name, a), (_, b) in zip(summary(window('previous')), summary(window('this'))):
         print(f"| {name} | {a} | {b} |")
     print(f"\nOpen now: {len(window('open'))}")
-    print("\n| PR | outcome | rounds | change requests | commits after review | hours to merge | tokens |\n|---|---|---|---|---|---|---|")
+    print("\n| PR | outcome | rounds | change requests | corrections | commits after review | hours to merge | tokens |\n|---|---|---|---|---|---|---|---|")
     for r in sorted(window('this'), key=lambda r: r['settled']):
-        print(f"| {r['pr']} | {r['outcome']} | {r['review_rounds']} | {r['change_requests']} | {r['commits_after_review']} | {r['hours_to_merge'] if r['hours_to_merge'] is not None else '-'} | {r['tokens'] if r['tokens'] is not None else 'unknown'} |")
+        print(f"| {r['pr']} | {r['outcome']} | {r['review_rounds']} | {r['change_requests']} | {r['corrections']} | {r['commits_after_review']} | {r['hours_to_merge'] if r['hours_to_merge'] is not None else '-'} | {r['tokens'] if r['tokens'] is not None else 'unknown'} |")
 
 
 def fired(days):
