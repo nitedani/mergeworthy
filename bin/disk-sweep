@@ -31,7 +31,8 @@ deleted.
 - k-cache, once a day: `pnpm store prune`, `pip cache purge`, `uv cache prune`, `npm cache clean --force` when ~/.npm/_cacache is unused for
   14 days, and each entry of the named tool caches (CACHES: cargo's, and ~/.cache/yarn, node-gyp, go-build and the like) unused for 14 days (neither written nor read), not busy.
 - d-docker: `docker image prune -a` (every unused image) and `docker builder prune`, with `-f --filter until=336h`, each by its
-  own age rule, then `docker builder prune` down to a tenth of the filesystem holding Docker's root dir; never containers or volumes.
+  own age rule, then `docker builder prune` down to a tenth of the filesystem holding Docker's root dir; before them `docker rm` (never
+  -v) of each stopped container whose State.FinishedAt (Created for one that never ran) is 14 days old; never volumes.
 Weekly, ~/.mergeworthy/disk-report.md lists the 20 largest folders under HOME unused for 14 days (neither written nor read) that no rule deletes.
 Deleting under the account's home and pruning Docker happen only when the watcher daemon of the main watch dir started the sweep
 (from_daemon); anything else deletes only in folders outside that home, a test's temp roots."""
@@ -654,7 +655,8 @@ def report():
                 + '\n'.join(rows) + '\n')
 
 
-PRUNES = (('image', '-a'), ('builder',))  # no containers: until= selects one created long ago even if it stopped a minute ago
+PRUNES = (('image', '-a'), ('builder',))  # no `container prune`: until= selects one created long ago even if it stopped a minute ago
+NOT_RUNNING = ('ps', '-aq', '--filter', 'status=exited', '--filter', 'status=created', '--filter', 'status=dead')
 
 
 def prune_docker():
@@ -663,7 +665,7 @@ def prune_docker():
     if not shutil.which('docker'):
         return 0
     if DRY:
-        for what, *_ in PRUNES + (('builder',),):
+        for what, *_ in (('container',),) + PRUNES + (('builder',),):
             record('?', f'docker:{what}', 'd-docker', 'deleted')
         return 0
     try:
@@ -674,6 +676,7 @@ def prune_docker():
         return 0
     except subprocess.TimeoutExpired:
         return 0
+    stale = rm_stale_containers()
     failed = 0
     for what, *every in PRUNES:
         r = run_docker(what, 'prune', *every, '-f', '--filter', 'until=336h')
@@ -684,6 +687,37 @@ def prune_docker():
         reclaimed(r, what)
     if not failed:
         failed = cap_builder()
+    return failed or stale
+
+
+def rm_stale_containers():
+    """Remove each stopped container whose State.FinishedAt is OLD or more ago (its Created when it never ran), without its
+    volumes, and log it as docker:container; 1 when a docker call fails, else 0. One container gone since the listing
+    fails inspect for it alone: the others it printed are still judged."""
+    r = run_docker(*NOT_RUNNING)
+    ids = r.stdout.split()
+    if not r.returncode and ids:
+        r = run_docker('inspect', '--size', *ids)
+    failed = 0
+    if r.returncode:
+        print(f'disk-sweep: docker {r.args[1]} exited {r.returncode}: {r.stderr.strip()}', file=sys.stderr)
+        failed = 1
+    try:
+        found = json.loads(r.stdout) if ids else []
+    except ValueError:
+        return 1
+    for c in found:
+        stamp = c['State']['FinishedAt']
+        stamp = c['Created'] if stamp.startswith('0001-') else stamp
+        stopped = datetime.datetime.strptime(stamp[:19], '%Y-%m-%dT%H:%M:%S').replace(tzinfo=datetime.timezone.utc).timestamp()
+        if stopped > NOW - OLD:
+            continue
+        r = run_docker('rm', c['Id'])
+        if r.returncode:
+            print(f'disk-sweep: docker rm exited {r.returncode}: {r.stderr.strip()}', file=sys.stderr)
+            failed = 1
+        else:
+            record(c.get('SizeRw') or 0, 'docker:container', 'd-docker', 'deleted')
     return failed
 
 
