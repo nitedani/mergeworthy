@@ -40,7 +40,7 @@ OPENERS = {'courtesy': r'please|pls|plz|kérlek|kerlek|légyszi|legyszi',
            'sequence': r'now|just|then|so|also|for now|aztán|aztan|most|akkor|szóval',
            'request': r"let['’]?s|let us|i want you to|i'd like you to|i need you to|(?:can|could|would|will) you|go ahead and|you can|feel free to"}
 # the words that hold the action back in a clause that names it
-HOLDS = {'negation': r"don'?t|\w+n['’]t|do not|never|not|no|ne|nem",
+HOLDS = {'negation': r"don'?t|\w+n['’]t|(?:does|did|should|would|could|is|are|was|were|has|have|had|must|need)nt|cant|wont|aint|do not|never|not|no|ne|nem",
          'deferral': r'majd|várj|varj|wait|later|after|until|miután|tomorrow|tonight|eventually|next week|(?:mon|tues|wednes|thurs|fri|satur|sun)day|holnap|később',
          'condition': r'(?<!the )only|once|when|if|ha',
          'reversal': r'cancel\w*|abort\w*|revert\w*|undo|stop',
@@ -81,9 +81,9 @@ def sentences(text, kind, target):
         if kind == 'merge':  # a PR's link names it with a page or comment after it too (/files, #issuecomment-1)
             c = re.sub(r'((?:github\.com/[\w.-]+/[\w.-]+/pull|gitlab\.com/[\w./-]+?/-/merge_requests)/\d+)[/#]\S*?(?=[)\]}"\'”’.,;:!?]*(?:\s|$))', r'\1', c)
             return re.sub(r'(?:https?://)?' + PR_REF.pattern, lambda m: tok((m[1] or m[2] or m[3] or '').lower() in ('', (repo or '').lower()) and m[4] == str(num)), c)
-        if kind == 'push':  # `to <branch>`, `<branch> branch` or `push <branch>`
-            c = re.sub(r'\bto\s+(?:the\s+)?(?:branch\s+)?(?!(?:the|a|this|that)\b)([\w./-]*[\w-])(?:\s+branch\b)?|\b(?!(?:the|a|this|that)\b)([\w./-]*[\w-])\s+branch\b',
-                       lambda m: tok((m[1] or m[2]) == branch), c, flags=re.I)
+        if kind == 'push':  # `to <branch>`, `<branch> branch`, Hungarian `<branch>-re` or `push <branch>`
+            c = re.sub(r'\bto\s+(?:the\s+)?(?:branch\s+)?(?!(?:the|a|this|that)\b)([\w./-]*[\w-])(?:\s+branch\b)?|\b(?!(?:the|a|this|that)\b)([\w./-]*[\w-])\s+branch\b|(?<![\w./-])([\w./-]*?\w)-r[ae]\b',
+                       lambda m: tok((m[1] or m[2] or m[3]) == branch), c, flags=re.I)
             return re.sub(rf"(\bpush\w*\s+)(?!(?:{PRONOUN}|{TAIL}|{ACTIONS['push'].objects}|the|an?|to|and|then|for|back)(?![\w./-]))([\w./-]*[\w-])",
                           lambda m: m[1] + tok(False), c, flags=re.I)
         if kind == 'release':

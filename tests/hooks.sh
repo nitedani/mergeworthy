@@ -5549,6 +5549,8 @@ check "a merge the typed message asks for passes, as the owner asked for one; BL
 printf '## Merging\n- Merge each PR as soon as it is ready (gates, CI)\n' >> "$HOME/.mergeworthy/projects/o/r.md"
 check "a merge under the project file's standing order passes with no ask; BLOCK: the typed message holding it back wins over the order" "0 2" \
   "$(said 'thanks'; lg "$M") $(said "Don't merge #41."; lg "$M")"
+check "BLOCK under the standing order: a condition or deferral before or after the merge words, a question that asks to wait, a question about the merge, don't merge, merge later, Hungarian ne mergeld még, an apostrophe-free shouldnt" "2 2 2 2 2 2 2 2 2 2 2" \
+  "$(said 'the PR is ready to merge, can you wait with it?'; lg "$M") $(said 'wait, are you about to merge #41?'; lg "$M") $(said 'wait until CI is green, then merge #41'; lg "$M") $(said 'if CI passes, merge #41'; lg "$M") $(said 'wait, I want to review before it gets merged'; lg "$M") $(said 'why did you merge #41?'; lg "$M") $(said "don't merge #41"; lg "$M") $(said 'merge #41 later'; lg "$M") $(said 'ne mergeld még a #41-t'; lg "$M") $(said 'shouldnt merge #41 yet'; lg "$M") $(said 'Merge it, but not before CI passes.'; lg "$M")"
 base() { sed -i "s/\"baseRefName\":\"[^\"]*\"/\"baseRefName\":\"$1\"/" "$FX/pr_view_41"; cp "$FX/repos_o_r_compare_hd...main" "$FX/repos_o_r_compare_hd...$1"; }
 order() { sed -i '/^## Merging/,$d' "$HOME/.mergeworthy/projects/o/r.md"; printf '## Merging\n%s\n' "$1" >> "$HOME/.mergeworthy/projects/o/r.md"; }
 said 'thanks'
@@ -5640,6 +5642,8 @@ gql nitedani-agent nitedani-agent; mkdir -p "$HOME/.mergeworthy/projects/nitedan
 said 'looks good'
 check "BLOCK: a push to the default branch unasked, naming it; to another branch, or asked, it passes" "2 1 0 0" \
   "$(lg 'git push origin HEAD:main' "$OWN") $(grep -c 'this push to main lands on nitedani-agent/notes' "$T/err") $(lg 'git push origin HEAD:scratch' "$OWN") $(said 'push it to main'; lg 'git push origin HEAD:main' "$OWN")"
+check "BLOCK: a push to main or a release held back by a condition or a deferral before the words, or asked for as another branch's in Hungarian (pusholj scratch-re); pusholj main-re passes" "2 2 2 2 0" \
+  "$(said 'wait until tests pass, then push to main'; lg 'git push origin HEAD:main' "$OWN") $(said 'no, push to main tomorrow'; lg 'git push origin HEAD:main' "$OWN") $(said 'pusholj scratch-re'; lg 'git push origin HEAD:main' "$OWN") $(said 'wait for CI, then release it'; lg 'gh release create v1.3.0 -R o/r') $(said 'pusholj main-re'; lg 'git push origin HEAD:main' "$OWN")"
 said 'looks good'; git -C "$OWN" config remote.origin.push refs/heads/scratch:refs/heads/main
 check "BLOCK: a push whose remote.<name>.push sends it to the default branch, named or bare; a pattern there or push.default=matching, as untellable" "2 2 2 1 2 1" \
   "$(lg 'git push origin' "$OWN") $(lg 'git push' "$OWN") $(git -C "$OWN" config remote.origin.push 'refs/heads/*:refs/heads/*'; lg 'git push origin' "$OWN") $(grep -c "comes from git's config" "$T/err") \
