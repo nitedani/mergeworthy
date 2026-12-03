@@ -3347,7 +3347,6 @@ r1=$(prsk "$T/sr1.md"); r1="$r1 $(grep -c 'no cold read' "$T/prsk.err")"
 git -C "$GK" -c user.name=t -c user.email=t@t commit -q --allow-empty -m c -m "Cold-read: $T/sd-cold.md"
 r2=$(prsk "$T/sr1.md"); echo '#include <a.h>' >> "$GK/src/a.ts"; git -C "$GK" -c user.name=t -c user.email=t@t commit -qam d
 check "pr-steps small on a diff of code comments alone: BLOCK naming the cold read without one, records with one, BLOCK naming a code line that starts like a comment" "1 1 0 1 1" "$r1 $r2 $(prsk "$T/sr2.md") $(grep -c 'a code line: +#include' "$T/prsk.err")"
-# a comment after code on its line is a comment too (#319); a change inside a string, a regex literal, JSX text or a #! line is code
 prsc() { local G="$T/prsc-$1"; mkdir -p "$G"; git -C "$G" init -q -b main; printf '%b' "$2" > "$G/$1"; git -C "$G" add -A; git -C "$G" -c user.name=t -c user.email=t@t commit -q -m a
   git -C "$G" update-ref refs/remotes/origin/main HEAD; git -C "$G" checkout -q -b fix; printf '%b' "$3" > "$G/$1"; git -C "$G" -c user.name=t -c user.email=t@t commit -qam b -m "Cold-read: $T/sd-cold.md"
   (cd "$G" && bash "$R/bin/pr-steps" small "$T/sr1.md" 2>"$T/prsc.err" >/dev/null; echo $?); }
@@ -3355,6 +3354,18 @@ check "pr-steps small records a comment added after code as comments alone, and 
   "$(prsc a.ts 'type A = {\n  x: boolean\n}\n' 'type A = {\n  x: boolean // Whether y\n}\n') $(prsc b.ts 'f(1)\n' 'f(2) // y\n') $(grep -c 'a code line: -f(1))$' "$T/prsc.err")"
 check "BLOCK: pr-steps small on a change inside a template literal, a Python docstring, a regex literal's next line, JSX text and a #! line" "1 1 1 1 1" \
   "$(prsc t.ts 'const s = `\nx\n`\n' 'const s = `\nx // y\n`\n') $(prsc a.py 's = """\na\n"""\n' 's = """\na # b\n"""\n') $(prsc c.ts 'const r = /[/*]/\nf(1)\n// */\n' 'const r = /[/*]/\nf(2)\n// */\n') $(prsc a.tsx '<a>see http://x.com/a</a>\n' '<a>see http://x.com/b</a>\n') $(prsc a.sh '#!/bin/sh\necho a\n' '#!/bin/bash\necho a\n')"
+check "BLOCK: pr-steps small on a blank added inside a JS template, a Python triple-quoted string and after a shell line continuation" "1 1 1" \
+  "$(prsc s.js 'console.log(JSON.stringify(`\nx\n`));\n' 'console.log(JSON.stringify(`\nx \n`));\n') $(prsc s.py 'print(repr("""\na\n"""))\n' 'print(repr("""\na \n"""))\n') $(prsc s.sh "printf '[%s]\\\\n' first \\\\\necho second\n" "printf '[%s]\\\\n' first \\\\ \necho second\n")"
+check "BLOCK: pr-steps small on a change inside a regex literal or JSX text after an if's condition" "1 1 1" \
+  "$(prsc r.js 'if (true) /a[/*]b/.test("a/b") && console.log(1); // */\n' 'if (true) /a[/*]b/.test("a/b") && console.log(2); // */\n') $(prsc q.js 'if (true) /[/*]cat[*/]/.test("/cat*") && console.log("match");\n' 'if (true) /[/*]dog[*/]/.test("/cat*") && console.log("match");\n') $(prsc j.tsx 'const f = () => { if (x) <a>https://x/a</a>; };\n' 'const f = () => { if (x) <a>https://x/b</a>; };\n')"
+check "BLOCK: pr-steps small on a # changed in a shell \${x:-...}, a YAML plain scalar and a CSS url()" "1 1 1" \
+  "$(prsc p.sh 'unset x\nprintf "%s\\n" ${x:-one #two}\n' 'unset x\nprintf "%s\\n" ${x:-one #three}\n') $(prsc a.yaml 'message: alpha;#one\n' 'message: alpha;#two\n') $(prsc a.css 'a{background:url(/images/*one*/p.png)}\n' 'a{background:url(/images/*two*/p.png)}\n')"
+check "BLOCK: pr-steps small on a comment after the code inside a template's \${}" 1 "$(prsc i.js 'console.log(`x ${\n  1\n}`);\n' 'console.log(`x ${\n  1 // why\n}`);\n')"
+w=$(for n in {0..9999}; do printf '    case %s:\n      return true;\n' "$n"; done)
+check "BLOCK: pr-steps small on one changed line of a 10,000-case switch, naming it" "1 1" \
+  "$(prsc w.ts "function pick(key: number): boolean {\n  switch (key) {\n$w\n    default: return false;\n  }\n}\n" "function pick(key: number): boolean {\n  switch (key) {\n${w/return true/return false}\n    default: return false;\n  }\n}\n") $(grep -c 'a code line: -      return true;)$' "$T/prsc.err")"
+check "pr-steps small records a comment line added to a Latin-1 Python file, and a CSS comment after a rule" "0 0" \
+  "$(prsc l.py '# coding: latin-1\ns = "caf\xe9"\nprint(s)\n' '# coding: latin-1\ns = "caf\xe9"\nprint(s)\n# pourquoi\n') $(prsc b.css 'a{color:red}\n' 'a{color:red} /* why */\n')"
 # a repo keeping no PR-proving test (code §Tests): the report's reproduction, red on this base and green on this head, stands for the test
 GR="$T/prsr"; mkdir -p "$GR/src"; git -C "$GR" init -q -b main; echo 'const a = 1' > "$GR/src/a.ts"; git -C "$GR" add -A; git -C "$GR" -c user.name=t -c user.email=t@t commit -q -m a
 git -C "$GR" update-ref refs/remotes/origin/main HEAD; git -C "$GR" checkout -q -b fix; echo 'const a = 2' > "$GR/src/a.ts"; git -C "$GR" -c user.name=t -c user.email=t@t commit -qam b
