@@ -165,10 +165,10 @@ if [ "$step" = small ]; then
   n=$(git -c core.quotePath=false diff --numstat "$base" HEAD | not_built | awk -F'\t' -v r="$skip" '$3 !~ r {s+=$1+$2} END{print s+0}')
   [ "$n" -le 60 ] || { echo "$n changed lines outside tests, docs, lockfiles and build output (dist/, linguist-generated): past a small fix's 60, run converge steps 1-4" >&2; exit 1; }
   if ! git diff --name-only --diff-filter=AM "$base" HEAD | grep -Eq "$testre"; then
-    # the first changed line that isn't blank or a whole-line comment (//, /*, *, # , -- , <!--), or a binary file: comments alone are docs
+    # the first changed line that is code (hooks/codeline.py), or a binary file: comments alone are docs; a failed check names no line
     code=$(git diff --numstat "$base" HEAD | awk -v r="$docs" '$3 !~ r && $1 == "-" {print "binary " $3; exit}')
-    [ -n "$code" ] || code=$(git diff --name-only "$base" HEAD | grep -Ev "$docs" | xargs -r -d '\n' git diff -U0 "$base" HEAD -- | grep -E '^[-+]' \
-      | grep -Ev '^(\+\+\+|---) (a/|b/|/dev/null)' | grep -Ev '^[-+][[:space:]]*(//|/\*|\*([[:space:]/]|$)|(#|--)([[:space:]]|$)|<!--|$)' | head -n1 || true)
+    [ -n "$code" ] || code=$(git -c core.quotePath=false diff --name-only "$base" HEAD | { grep -Ev "$docs" || true; } \
+      | python3 "$(dirname "$(realpath "$0")")/../hooks/codeline.py" "$base" HEAD) || code="unknown: hooks/codeline.py failed (its error above)"
     # a repo whose habit keeps no PR-proving test (code §Tests): the review's reproduction, red on this base and green on this head
     repro=$(sed -nE 's/^[[:space:]*>-]*Reproduction:.*: red on ([0-9a-f]{7,40}), green on ([0-9a-f]{7,40})[.[:space:]]*$/\1 \2/p' "$out" | head -n1)
     if [ -n "$code" ] && ! { [ -n "$repro" ] && [[ $base == "${repro% *}"* && $sha == "${repro#* }"* ]]; }; then
