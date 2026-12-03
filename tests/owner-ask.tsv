@@ -131,7 +131,32 @@ merge	o/r#41	None	(Re-invocation of /loop merge it)
 merge	o/r#41	True	(Re-invocation of /loop)\nmerge it
 push	main	None	push back on that
 push	main	None	push for a fix
-merge	o/r#41	False	who merged #41
+merge	o/r#41	None	who merged #41
+merge	o/r#41	False	Please wait for my approval, the PR is ready to merge.
+merge	o/r#41	False	Please wait until I approve. #41 is ready to merge.
+merge	o/r#41	False	Once I approve, it can be merged
+push	main	False	Please wait for my approval, this commit is ready to push to main
+push	main	False	Not to main, this commit can be pushed.
+merge	o/r#41	False	Merge #41, and wait before changing the docs.
+merge	o/r#41	False	hold on, I havent looked, merging can come after
+merge	o/r#41	False	shouldnt merge 41 yet
+merge	o/r#41	False	why merge it now? wait
+merge	o/r#41	False	Why don’t these checks finish faster, can you merge #41?
+merge	o/r#41	False	isnt it merged yet?
+merge	o/r#41	False	Merge #41. CI is not green, the merge is fine though.
+merge	o/r#41	False	I havent looked at #41, the merge is fine though
+merge	o/r#41	False	the PR is ready to merge, tell me before you proceed
+merge	o/r#41	False	CI isnt green, merge #41?
+merge	o/r#41	None	why doesnt it actually check the threads, github and local chat interactions, and try to steer the library so it understands the user more and gets the PRS merged quicker? was there an incentive at all?
+merge	o/r#41	None	why isnt 41 merged yet
+merge	o/r#41	None	Why are our PRs getting merged so slowly?
+merge	o/r#41	None	Why isn’t the queue faster, merges are taking hours?
+push	main	None	Why is CI slow, pushes take much longer now?
+merge	o/r#41	None	it doesnt check the threads, and PRs get merged slowly
+merge	o/r#41	None	CI is not green, the merge is fine though
+merge	o/r#41	None	why would you merge it before I look?
+merge	o/r#41	None	why did you merge #41?
+merge	o/r#41	True	merge #41. why is the merge so slow
 merge	o/r#41	False	Merge #41, no rush.
 merge	o/r#41	False	Merge #41. Don't.
 merge	o/r#41	True	Review #41. Merge it.

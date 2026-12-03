@@ -39,12 +39,11 @@ OPENERS = {'courtesy': r'please|pls|plz|kérlek|kerlek|légyszi|legyszi',
            'go-ahead': r'ok(?:ay)?|oké|oke|yes|yeah|yep|sure|alright|igen|rendben',
            'sequence': r'now|just|then|so|also|for now|aztán|aztan|most|akkor|szóval',
            'request': r"let['’]?s|let us|i want you to|i'd like you to|i need you to|(?:can|could|would|will) you|go ahead and|you can|feel free to"}
-# the words that hold the action back in a clause that names it
+# the words that hold the action back, in a clause directed at it or beside an ask (asks)
 HOLDS = {'negation': r"don'?t|\w+n['’]t|(?:does|did|should|would|could|is|are|was|were|has|have|had|must|need)nt|cant|wont|aint|do not|never|not|no|ne|nem",
          'deferral': r'majd|várj|varj|wait|later|after|until|miután|tomorrow|tonight|eventually|next week|(?:mon|tues|wednes|thurs|fri|satur|sun)day|holnap|később',
          'condition': r'(?<!the )only|once|when|if|ha',
-         'reversal': r'cancel\w*|abort\w*|revert\w*|undo|stop',
-         'question': r'who|why'}
+         'reversal': r'cancel\w*|abort\w*|revert\w*|undo|stop'}
 HOLD = re.compile(rf"\b(?:{'|'.join(HOLDS.values())})\b", re.I)
 # a sentence without the action's words that holds it back: "Wait for CI.", "Stop.", "Don't."
 HALT = re.compile(rf"(?:[-*•]\s*)?(?:(?:but|so|ok|{OPENERS['courtesy']})\W+)*(?:(?:wait|várj|varj|not yet|hold on|hold off)\b|(?:stop|cancel|don['’]?t|do not|no|ne|nem)[\s.!]*$)", re.I)
@@ -52,6 +51,7 @@ HALT = re.compile(rf"(?:[-*•]\s*)?(?:(?:but|so|ok|{OPENERS['courtesy']})\W+)*(
 FOLLOW_UP = re.compile(rf"(?:(?:then|and|aztán|aztan|és|majd|just|{OPENERS['courtesy']})\W+)*(?:(?:tell|ask|ping|notify|message|show)\s+me|check\s+with\s+me|let\s+me\s+know|report\s+back|szólj|szolj|jelezz|írd\s+meg|ird\s+meg)\b", re.I)
 FIRST = re.compile(r'\b(?:before|first|discuss\w*|proceed\w*|előtte|először)\b', re.I)
 NO_WAIT = re.compile(r"\b(?:don['’]?t|do not|no need to|ne|nem kell)\s+(?:wait|várj|varj|várni|varni)\b(?:\s+(?:for|until|till|on)\b.*|\s+r[aá]m\b)?", re.I)
+WH = re.compile(r"(?:(?:but|so|and|ok|okay|és|de)\W+)*(?:why|who|how|what|miért|miert|hogyan|ki)\b", re.I)  # a clause that opens a question for information
 LEAD = rf"(?:[-*•]\s*)?(?:(?:{'|'.join(OPENERS.values())})\W+)*"
 REQUEST = rf"(?:[-*•]\s*)?(?:(?:{OPENERS['courtesy']}|{OPENERS['go-ahead']}|{OPENERS['sequence']})\W+)*(?:can|could|would|will) you\b"  # a question that asks
 TAIL = rf"(?:{OPENERS['courtesy']}|thanks|thx|ty|now|too|also|as well|today|right away|asap|as soon as (?:you can|possible)|for me|most|amint (?:tudod|lehet))\b"  # courtesy, time
@@ -119,7 +119,9 @@ def sentences(text, kind, target):
 
 def asks(text, kind, target):
     """True when text (a message the user typed) asks for kind on target (a Target), False when it holds kind back, None when it says
-    neither. A clause asks when the grammar accounts for every token; in a sentence that asks, a clause it can't account for holds."""
+    neither. A clause asks when the grammar accounts for every token; in a sentence that asks, a clause it can't account for holds. A hold
+    word holds on its own in a clause directed at the action (naming it or this target, asking to be told first, or opening with the hold
+    word) in a sentence opening no question for information; anywhere else in a sentence about the action it only takes an ask away."""
     ss = [(q, [(o, ' '.join(c)) for o, c in s]) for q, s in sentences(text, kind, target)]
     on = lambda m: '‹t›' in m or '‹x›' not in m  # names the target, or none
     whole_text = ' '.join(m for _, s in ss for _, m in s)
@@ -137,18 +139,23 @@ def asks(text, kind, target):
               ('holds', lambda m, q: re.match(rf"{LEAD}(?:‹t›\s*)?{PAST}{words}", m, re.I) and not re.search('‹[xo]›', m)),  # a tail it doesn't take: "merge it tomorrow"
               (None, lambda m, q: re.match(rf"{LEAD}(?:‹t›\s*)?{PAST}{words}", m, re.I)),  # a tail about something else: "update t3 to 1.2"
               ('unknown', lambda m, q: True))
-    found = reported = None
+    directed = lambda m: re.search(words, m, re.I) or '‹t›' in m or FOLLOW_UP.match(m) or HOLD.match(NO_WAIT.sub(' ', re.sub(rf'^{LEAD}(?:(?:but|so|and|de)\W+)*', '', m, flags=re.I)))
+    found = reported = loose = None
     for question, s in ss:
         if not re.search(words, ' '.join(m for _, m in s), re.I):
             if HALT.match(m := ' '.join(m for _, m in s)) and on(m): return False
             if any(FOLLOW_UP.match(m) and FIRST.search(m) for _, m in s): return False  # "tell me before you proceed"
             continue
         sts = [(o, next(st for st, test in STANCE if test(m, question)), m) for o, m in s]
-        if any(st == 'holds' and on(m) for _, st, m in sts): return False
+        asking, inquiry = any(st in ('asks', 'question') for _, st, _ in sts), any(WH.match(m) for _, m in s)
+        for _, st, m in sts:
+            if st == 'holds' and on(m):
+                if asking or directed(m) and not inquiry: return False
+                loose = True  # "why doesnt it check the threads, and PRs get merged slowly"
         if any(o == 'or' for o, _, _ in sts) and any(st in ('asks', 'question') for _, st, _ in sts): return False  # "or should I?"
         reported = reported or any(st == 'reports' and on(m) for _, st, m in sts)
         if (a := next((i for i, (_, st, m) in enumerate(sts) if st == 'asks' and ('‹t›' in m or on(whole_text))), None)) is not None:
             later = next((i for i, (o, _, _) in enumerate(sts) if i > a and o in ('and', 'then', 'és')), len(sts))  # "… and open the PR": work after it
             if any(st == 'unknown' and i < later for i, (_, st, _) in enumerate(sts)): return False  # "merge it, unless CI fails"
             found = True
-    return found or (False if reported else None)
+    return False if loose and found else found or (False if reported else None)
