@@ -37,7 +37,7 @@ It judges findings and patches; a design's shape goes through `design`, the part
 
 Before opening a PR, look at the maintainer's recent merged PRs (and ours in that repo): what they keep and what they cut.
 - **One purpose, small:** under ~50 lines of code when possible. Each user-visible fix is its own PR; the same failure in a sibling case of the same mechanism is the same fix (`pull-request §Rating`). Internal cleanups go together in one refactor PR, titled per the repo's convention. Separate items are separate commits.
-- **Features:** before the PR goes ready, list in `scope.md` each feature, control (a button, an input, a setting, a card's number), code path, repo, background loop and fallback the change adds, next to the user's words asking for it today, or the reproduced defect or recorded decision needing it. Remove the rest: one of each per thing asked for, unless asked for more, and no fallback or re-check on a machine the user owns unless asked (it hides a fault to fix, §Root cause).
+- **Features:** before opening the PR or calling it ready, list in `scope.md` each feature, control (a button, an input, a setting, a card's number), code path, repo, background loop and fallback the change adds, next to the user's words asking for it today, or the reproduced defect or recorded decision needing it. Remove the rest: one of each per ask, and no fallback or re-check on a machine the user owns unless asked (it hides a fault to fix, §Root cause).
 - **Docs:** main usage and one example, plus `llms.txt`; no edge cases, nothing obvious.
 - **Deletions:** every comment, guard or workaround the diff deletes gets one line in the body with the evidence that it's obsolete; otherwise it stays.
 - **A test app imports the package by its name,** never by a source path.
@@ -52,7 +52,7 @@ Before opening a PR, look at the maintainer's recent merged PRs (and ours in tha
 
 ### Names
 
-Every new public name gets a one-line "name → what it does in every case" check, and reflects one responsibility. A new option needs a named user scenario that can't be served without it.
+Every new name follows its siblings; a public one gets a one-line "name → what it does in every case" check, and reflects one responsibility. A new option needs a named user scenario that can't be served without it.
 
 ### No regressions
 
@@ -100,7 +100,7 @@ Principles:
 
 ### Comments
 
-At most one line, literally true, stating a constraint the code can't show. No links to source (a workaround's TODO links its upstream issue or PR), and no comparison with the old code ("instead of", "now", "no longer"). Names follow their siblings.
+At most one line, literally true, stating a constraint the code can't show. No links to source (a workaround's TODO links its upstream issue or PR), and no comparison with the old code ("instead of", "now", "no longer").
 
 ### Phantom gate
 
