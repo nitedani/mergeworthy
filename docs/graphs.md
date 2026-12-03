@@ -261,13 +261,13 @@ flowchart TB
   start --> g0
 ```
 
-## Posting or editing anything on GitHub (a step sends you here)
+## Posting or editing anything on GitHub
 
 Opens `mergeworthy:post` (draft, lint, review (two rounds), re-check, post (5 steps)).
 
 ```mermaid
 flowchart TB
-  start(["Posting or editing<br/>anything on GitHub (a<br/>step sends you here)"])
+  start(["Posting or editing<br/>anything on GitHub"])
   subgraph g0["Steps"]
     s0["1. Draft"]
     s1["2. Lint until it passes"]
@@ -289,13 +289,13 @@ flowchart TB
   start --> g0
 ```
 
-## Converging a PR's head before it is ready (a step sends you here)
+## Converging a PR's head before it is ready
 
 Opens `mergeworthy:converge` (Loop A, Loop B, Loop A again, the fresh reader, gates (6 steps)).
 
 ```mermaid
 flowchart TB
-  start(["Converging a PR's head<br/>before it is ready (a<br/>step sends you here)"])
+  start(["Converging a PR's head<br/>before it is ready"])
   subgraph g0["Steps"]
     s0["0. The shape is agreed and<br/>the area is …"]
     s1["1. Loop A"]
@@ -462,7 +462,7 @@ flowchart TB
     s0 --> s1
     s2["3. Say it"]
     s1 --> s2
-    s3["4. Merge only after a<br/>maintainer asks"]
+    s3["4. Merge only after the<br/>user or a maintainer …"]
     s2 --> s3
   end
   s0 -.-> r1[["code"]]
