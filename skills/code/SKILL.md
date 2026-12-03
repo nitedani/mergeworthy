@@ -84,23 +84,23 @@ Aim for deep modules wherever code is written, designed or restructured: a lot o
 
 Principles:
 - **Depth belongs to the interface.** A deep module may be built from small parts with internal seams that its own tests use; those seams are not part of its interface.
-- **The deletion test:** imagine deleting the module. If complexity vanishes, it was a pass-through; if complexity reappears across its callers, it earns its keep.
+- **The deletion test:** imagine deleting the module. If complexity vanishes, it was a pass-through; if it reappears across its callers, it earns its keep.
 - **The interface is the test surface:** callers and tests cross the same seam. Needing to test past the interface means the module has the wrong shape.
 - **One adapter alone does not justify extensibility.** Add a seam only for present variation or a named unstable dependency that needs quarantine.
 - **Shaping an interface,** ask: fewer methods? simpler parameters? more hidden inside?
 - **For testability:** accept dependencies rather than create them; return results rather than produce side effects.
 
-**Deepening a cluster of shallow modules:** classify each dependency first, since its category decides how the deep module is tested at its seam.
+**Deepening a cluster of shallow modules:** classify each dependency first: its category decides how the deep module is tested at its seam.
 - **In-process** (pure computation, in-memory state): merge the modules and test through the new interface; no adapter.
 - **Local-substitutable** (a local stand-in exists, e.g. PGLite for Postgres): test with the stand-in; the seam stays internal.
 - **Remote but owned** (your own services over a network): a port at the seam; the transport is an injected adapter (in-memory in tests, HTTP or a queue in production).
 - **True external** (a third party you don't control): an injected port, a mock adapter in tests.
 
-**Tests after deepening:** internal seams stay internal; once tests at the deepened interface exist, delete the old tests on the shallow parts; assert outcomes through the interface.
+**Tests after deepening:** once tests at the deepened interface exist, delete the old tests on the shallow parts; assert outcomes through the interface.
 
 ### Comments
 
-At most one line, literally true, stating a constraint the code can't show. No links to source (a workaround's TODO links its upstream issue or PR), and no comparison with the old code ("instead of", "now", "no longer"). Names follow their siblings.
+At most one line, literally true, stating a constraint the code can't show. No links to source (a workaround's TODO links its upstream issue or PR), and no comparison with the old code ("instead of", "now", "no longer").
 
 ### Phantom gate
 
