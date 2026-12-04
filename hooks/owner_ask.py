@@ -11,7 +11,7 @@ HU = r'(?:[oeö]?l(?:d+|j|jed|jad|j[áé]tok|j[eé]tek|j[üu]k))?'
 # `Updates` or `updater` only talk about the action, so a hold in their sentence still counts), what may follow them as their object, the
 # project file's `## Merging` order that stands in for one, and the reply that asks for it
 Action = namedtuple('Action', 'words imperative objects order reply')
-ACTIONS = {'merge': Action(r'merge(?!ab)\w*', rf'merge{HU}',  # "mergeable" is a state
+ACTIONS = {'merge': Action(r'merge(?!ab)\w*|merging', rf'merge{HU}',  # "mergeable" is a state
                            r'(?:(?:the|this|that|my|your|our|both|a|az)\s+)?(?:(?!(?:other|another|next|previous|last|old)\b)[\w-]+\s+)?(?:(?:pr|mr)(?:s|t|ek|eket|-\w+)?|pull requests?|merge requests?|fix(?:es)?|changes?)\b',
                            r'Merge each PR (?:into (`?){branch}\1 )?as soon as it is ready\b', 'merge'),  # into <base>: only a merge into it
            'push': Action(r'push(?!\w*\s+(?:for|back)\b)\w*|releas\w*|publish\w*', rf'push{HU}|release{HU}|publish{HU}',  # a release asked for pushes its version commit
@@ -41,12 +41,13 @@ OPENERS = {'courtesy': r'please|pls|plz|kérlek|kerlek|légyszi|legyszi',
            'request': r"let['’]?s|let us|i want you to|i'd like you to|i need you to|(?:can|could|would|will) you|go ahead and|you can|feel free to"}
 # the words that hold the action back, in a clause directed at it or beside an ask (asks)
 HOLDS = {'negation': r"don'?t|\w+n['’]t|(?:does|did|should|would|could|is|are|was|were|has|have|had|must|need)nt|cant|wont|aint|do not|never|not|no|ne|nem|nothing|semmit",
-         'deferral': r'majd|várj|varj|wait|later|after|until|miután|tomorrow|tonight|eventually|next week|(?:mon|tues|wednes|thurs|fri|satur|sun)day|holnap|később',
+         'wait': r'wait|várj|varj|hold off|hold on|not yet',  # a sentence opening with one holds without the action's words
+         'deferral': r'majd|later|before|after|until|miután|tomorrow|tonight|eventually|next week|(?:mon|tues|wednes|thurs|fri|satur|sun)day|holnap|később',
          'condition': r'(?<!the )only|once|when|if|ha',
          'reversal': r'cancel\w*|abort\w*|revert\w*|undo|stop'}
 HOLD = re.compile(rf"\b(?:{'|'.join(HOLDS.values())})\b", re.I)
 # a sentence without the action's words that holds it back: "Wait for CI.", "Stop.", "Don't."
-HALT = re.compile(rf"(?:[-*•]\s*)?(?:(?:but|so|ok|{OPENERS['courtesy']})\W+)*(?:(?:wait|várj|varj|not yet|hold on|hold off)\b|(?:stop|cancel|don['’]?t|do not|no|ne|nem)[\s.!]*$)", re.I)
+HALT = re.compile(rf"(?:[-*•]\s*)?(?:(?:but|so|ok|{OPENERS['courtesy']})\W+)*(?:(?:{HOLDS['wait']})\b|(?:{HOLDS['negation']}|{HOLDS['reversal']})[\s.!]*$)", re.I)
 # a clause asking to be told after the action ("then tell me if CI fails") says nothing about it, one asking first ("tell me before you proceed") holds it
 FOLLOW_UP = re.compile(rf"(?:(?:then|and|aztán|aztan|és|majd|just|{OPENERS['courtesy']})\W+)*(?:(?:tell|ask|ping|notify|message|show)\s+me|check\s+with\s+me|let\s+me\s+know|report\s+back|szólj|szolj|jelezz|írd\s+meg|ird\s+meg)\b", re.I)
 FIRST = re.compile(r'\b(?:before|first|discuss\w*|proceed\w*|előtte|először)\b', re.I)

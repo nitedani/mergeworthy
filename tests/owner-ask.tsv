@@ -20,6 +20,9 @@ merge	o/r#41	False	majd en mergelem
 merge	o/r#41	None	Review #41. Merge #40.
 merge	o/r#41	None	Merge #40, and review #41.
 merge	o/r#41	False	Merge it, but not before CI passes.
+merge	o/r#41	False	No merging until I approve.
+merge	o/r#41	False	Please hold off on the merge.
+merge	o/r#41	False	I want to see the PR before it is merged.
 merge	o/r#41	None	Merge https://github.com/o/r/pull/41?
 merge	o/r#41	None	Merge https://github.com/o/pkg/pull/41
 merge	o/r#41	False	wait, not yet
