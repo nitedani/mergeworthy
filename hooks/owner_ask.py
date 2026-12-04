@@ -136,7 +136,7 @@ def asks(text, kind, target):
               (None, lambda m, q: FILLER.fullmatch(NO_WAIT.sub(' ', m).strip())),  # "please", "don't wait for CI"
               (None, lambda m, q: '‹x›' in m and '‹t›' not in m),  # about another target: "#40 too"
               (None, lambda m, q: any(a.fullmatch(re.sub('‹[xo]›', '‹t›', m)) for k, a in ASK.items() if k != kind)),  # "… and release it", on its own target
-              ('holds', lambda m, q: re.match(rf"{LEAD}(?:‹t›\s*)?{PAST}{words}", m, re.I) and not re.search('‹[xo]›', m)),  # a tail it doesn't take: "merge it tomorrow"
+              ('tail', lambda m, q: re.match(rf"{LEAD}(?:‹t›\s*)?{PAST}{words}", m, re.I) and not re.search('‹[xo]›', m)),  # a tail it doesn't take: "merge main into this branch"
               (None, lambda m, q: re.match(rf"{LEAD}(?:‹t›\s*)?{PAST}{words}", m, re.I)),  # a tail about something else: "update t3 to 1.2"
               ('unknown', lambda m, q: True))
     directed = lambda m: re.search(words, m, re.I) or '‹t›' in m or FOLLOW_UP.match(m) or HOLD.match(NO_WAIT.sub(' ', re.sub(rf'^{LEAD}(?:(?:but|so|and|de)\W+)*', '', m, flags=re.I)))
@@ -152,6 +152,7 @@ def asks(text, kind, target):
             if st == 'holds' and on(m):
                 if asking or directed(m) and not inquiry: return False
                 loose = True  # "why doesnt it check the threads, and PRs get merged slowly"
+            elif st == 'tail': loose = True  # no ask, and it takes away one beside it
         if any(o == 'or' for o, _, _ in sts) and any(st in ('asks', 'question') for _, st, _ in sts): return False  # "or should I?"
         reported = reported or any(st == 'reports' and on(m) for _, st, m in sts)
         if (a := next((i for i, (_, st, m) in enumerate(sts) if st == 'asks' and ('‹t›' in m or on(whole_text))), None)) is not None:
