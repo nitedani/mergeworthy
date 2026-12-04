@@ -118,9 +118,10 @@ def sentences(text, kind, target):
 
 def asks(text, kind, target):
     """True when text (a message the user typed) asks for kind on target (a Target), False when it holds kind back, None when it says
-    neither. A clause asks when the grammar accounts for every token; in a sentence that asks, a clause it can't account for holds. A hold
-    word holds on its own in a clause directed at the action (naming it or this target, asking to be told first, or opening with the hold
-    word) in a sentence opening no question for information; anywhere else in a sentence about the action it only takes an ask away."""
+    neither; beside it, the clause that held it back (this target in it by its number, branch or subject), else None. A clause asks when
+    the grammar accounts for every token; in a sentence that asks, a clause it can't account for holds. A hold word holds on its own in a
+    clause directed at the action (naming it or this target, asking to be told first, or opening with the hold word) in a sentence opening
+    no question for information; anywhere else in a sentence about the action it only takes an ask away."""
     ss = [(q, [(o, ' '.join(c)) for o, c in s]) for q, s in sentences(text, kind, target)]
     on = lambda m: '‹t›' in m or '‹x›' not in m  # names the target, or none
     whole_text = ' '.join(m for _, s in ss for _, m in s)
@@ -140,23 +141,26 @@ def asks(text, kind, target):
               (None, lambda m, q: re.match(rf"{LEAD}(?:‹t›\s*)?{PAST}{words}", m, re.I)),  # a tail about something else: "update t3 to 1.2"
               ('unknown', lambda m, q: True))
     directed = lambda m: re.search(words, m, re.I) or '‹t›' in m or FOLLOW_UP.match(m) or HOLD.match(NO_WAIT.sub(' ', re.sub(rf'^{LEAD}(?:(?:but|so|and|de)\W+)*', '', m, flags=re.I)))
+    name = {'merge': target.num and f'#{target.num}', 'push': target.branch}.get(kind, target.subject) or 'it'
+    said = lambda m: re.sub('‹[xo]›', '…', m.replace('‹t›', name))
     found = reported = loose = None
     for question, s in ss:
         if not re.search(words, ' '.join(m for _, m in s), re.I):
-            if HALT.match(m := ' '.join(m for _, m in s)) and on(m): return False
-            if any(FOLLOW_UP.match(m) and FIRST.search(m) for _, m in s): return False  # "tell me before you proceed"
+            if HALT.match(m := ' '.join(m for _, m in s)) and on(m): return False, said(m)
+            if (m := next((m for _, m in s if FOLLOW_UP.match(m) and FIRST.search(m)), None)): return False, said(m)  # "tell me before you proceed"
             continue
         sts = [(o, next(st for st, test in STANCE if test(m, question)), m) for o, m in s]
         asking, inquiry = any(st in ('asks', 'question') for _, st, _ in sts), any(WH.match(m) for _, m in s)
         for _, st, m in sts:
             if st == 'holds' and on(m):
-                if asking or directed(m) and not inquiry: return False
-                loose = True  # "why doesnt it check the threads, and PRs get merged slowly"
-            elif st == 'tail': loose = True  # no ask, and it takes away one beside it
-        if any(o == 'or' for o, _, _ in sts) and any(st in ('asks', 'question') for _, st, _ in sts): return False  # "or should I?"
-        reported = reported or any(st == 'reports' and on(m) for _, st, m in sts)
+                if asking or directed(m) and not inquiry: return False, said(m)
+                loose = loose or m  # "why doesnt it check the threads, and PRs get merged slowly"
+            elif st == 'tail': loose = loose or m  # no ask, and it takes away one beside it
+        if asking and (m := next((m for o, _, m in sts if o == 'or'), None)) is not None: return False, said(m)  # "or should I?"
+        reported = reported or next((m for _, st, m in sts if st == 'reports' and on(m)), None)
         if (a := next((i for i, (_, st, m) in enumerate(sts) if st == 'asks' and ('‹t›' in m or on(whole_text))), None)) is not None:
             later = next((i for i, (o, _, _) in enumerate(sts) if i > a and o in ('and', 'then', 'és')), len(sts))  # "… and open the PR": work after it
-            if any(st == 'unknown' and i < later for i, (_, st, _) in enumerate(sts)): return False  # "merge it, unless CI fails"
+            if (m := next((m for i, (_, st, m) in enumerate(sts) if st == 'unknown' and i < later), None)) is not None: return False, said(m)  # "merge it, unless CI fails"
             found = True
-    return False if loose and found else found or (False if reported else None)
+    if found: return (False, said(loose)) if loose else (True, None)
+    return (False, said(reported)) if reported else (None, None)

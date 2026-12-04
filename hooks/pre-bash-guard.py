@@ -179,13 +179,13 @@ def need_ask(kind, what, target, strict=False):
     text = project_file(repo)
     if text is None and kind != 'ask-first' and not strict: return
     sec = re.search(r'^## Merging\b[^\n]*\n(.*?)(?=^## |\Z)', text or '', re.M | re.S)
-    asked = asks(last_typed(d.get('transcript_path')), kind, target._replace(repo=repo, names=(repo, *target.names)))
+    asked, held = asks(last_typed(d.get('transcript_path')), kind, target._replace(repo=repo, names=(repo, *target.names)))
     order = line(re.escape(target.branch) if target.branch else '(?!)')
     if asked or asked is None and order and sec and re.search(order, sec[1], re.M):
         return
     # the lines opening with the action's word that are no order for any branch: a standing order worded otherwise
     drift = [l[:80] for l in re.findall(rf'^[-*] +{kind}\b.*', sec[1] if sec and form else '', re.M | re.I) if not re.match(line(r'[^\s`]+'), l)]
-    why = 'holds it back' if asked is False else 'asks for it in no clause'
+    why = f'holds it back in "{held}"' if asked is False else 'asks for it in no clause'
     if kind == 'ask-first':
         block(f"{what} is on this machine's ~/.mergeworthy/ask-first list: it runs only when the message the user last typed asks for it, and that "
               f"message {why} (your own scheduled prompt, scope or goal is no ask). Say what it would restart and ask the owner to reply `{reply(kind, target)}`")
