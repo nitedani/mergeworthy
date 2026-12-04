@@ -3605,8 +3605,8 @@ check "BLOCK: a base commit after the last CI run on a PR past gh's 100 files, w
 RT='{"name":"rtritto","email":"rtritto@example.invalid"}'; HU='{"name":"Ann","email":"ann@example.invalid"}'; AG='{"name":"Claude Opus 5.5","email":"noreply@anthropic.com"}'
 mpr CLEAN 2026-10-28T13:00:00Z "$RT,$HU,$AG"; MB='gh pr merge 41 -R o/r --squash --delete-branch --subject "Fix it (#41)" --body'
 AL='Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>'; HL='Co-authored-by: Ann <ann@example.invalid>'; RL='Co-authored-by: rtritto <rtritto@example.invalid>'
-check "a squash body of the co-author lines the PR's commits carry, the agent's included, passes; so does one with the commit author's line, or the agent's alone" "0 0 0" \
-  "$(guard "$MB \"$HL"$'\n'"$AL\"") $(guard "$MB \"$RL"$'\n'"$HL"$'\n'"$AL\"") $(guard "$MB \"$AL\"")"
+check "a squash body of the co-author lines the PR's commits carry, the agent's included, passes; so does one with the commit author's line, the agent's alone, or a blank line of spaces after them" "0 0 0 0" \
+  "$(guard "$MB \"$HL"$'\n'"$AL\"") $(guard "$MB \"$RL"$'\n'"$HL"$'\n'"$AL\"") $(guard "$MB \"$AL\"") $(guard "$MB \"$HL"$'\n'"$AL"$'\n'"  \"")"
 check "BLOCK: a squash body dropping the agent's line a commit carries, naming it; an empty one though a commit carries co-author lines" "2 1 2 1" \
   "$(guard "$MB \"$HL\"") $(grep -c "copied from \`gh pr view <N> --json commits\` (mergeworthy:merging step 4); it leaves out 'Claude Opus 5.5 <noreply@anthropic.com>'" "$T/err") $(guard "$MB ''") $(grep -c "it leaves out 'Ann <ann@example.invalid>'" "$T/err")"
 CX='{"name":"Codex","email":"codex@openai.com"}'; mpr CLEAN 2026-10-28T13:00:00Z "$RT,$CX"
