@@ -3601,20 +3601,22 @@ mv "$FX/cmp.keep" "$FX/repos_o_r_compare_hd...main"
 python3 -c 'import json; print(json.dumps({"url":"https://github.com/o/r/pull/41","headRefName":"fix","headRefOid":"hd","baseRefName":"main","mergeStateStatus":"CLEAN","changedFiles":101,"files":[{"path":f"f{i}.py"} for i in range(100)],"statusCheckRollup":[{"completedAt":"2026-10-28T11:00:00Z"}],"commits":[]}))' > "$FX/pr_view_41"
 printf '{"files":[{"filename":"z101.py"}]}' > "$FX/repos_o_r_commits_b1"
 check "BLOCK: a base commit after the last CI run on a PR past gh's 100 files, which may touch one gh left out" "2 1" "$(guard "$M") $(grep -c "100 files a PR" "$T/err")"
-# a squash keeps the human authors' credit: a body of only Co-authored-by lines naming the PR's commit authors (gh lists co-authors as authors), never the agent's
-RT='{"name":"rtritto","email":"rtritto@example.invalid"}'; AG='{"name":"Claude Opus 5.5","email":"noreply@anthropic.com"},{"name":"Claude","email":"81847+claude@users.noreply.github.com"}'
-mpr CLEAN 2026-10-28T13:00:00Z "$RT,$AG"; MB='gh pr merge 41 -R o/r --squash --delete-branch --subject "Fix it (#41)" --body'
-check "a squash body of the PR's authors' Co-authored-by lines passes" 0 "$(guard "$MB \"Co-authored-by: rtritto <rtritto@example.invalid>\"")"
-check "BLOCK: a squash body with other text, a co-author no commit of the PR has (a guessed email), or two bodies" "2 2 2 1" \
-  "$(guard "$MB \"Co-authored-by: rtritto <rtritto@example.invalid>"$'\n'"Fixes the thing.\"") $(guard "$MB \"Co-authored-by: rtritto <rtritto@users.noreply.github.com>\"") $(guard "$MB '' --body ''") $(grep -c 'squash-merge as the repo asks' "$T/err")"
-check "BLOCK: the agent's co-author line, by its email or its name, though gh lists it among the PR's authors" "2 2" \
-  "$(guard "$MB \"Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>\"") $(guard "$MB \"Co-authored-by: Claude <81847+claude@users.noreply.github.com>\"")"
+# a squash body is the Co-authored-by lines the PR's commits carry, the agent's included (gh lists a commit's author, then its co-authors, as its authors)
+RT='{"name":"rtritto","email":"rtritto@example.invalid"}'; HU='{"name":"Ann","email":"ann@example.invalid"}'; AG='{"name":"Claude Opus 5.5","email":"noreply@anthropic.com"}'
+mpr CLEAN 2026-10-28T13:00:00Z "$RT,$HU,$AG"; MB='gh pr merge 41 -R o/r --squash --delete-branch --subject "Fix it (#41)" --body'
+AL='Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>'; HL='Co-authored-by: Ann <ann@example.invalid>'; RL='Co-authored-by: rtritto <rtritto@example.invalid>'
+check "a squash body of the co-author lines the PR's commits carry, the agent's included, passes; so does one with the commit author's line, or the agent's alone" "0 0 0" \
+  "$(guard "$MB \"$HL"$'\n'"$AL\"") $(guard "$MB \"$RL"$'\n'"$HL"$'\n'"$AL\"") $(guard "$MB \"$AL\"")"
+check "BLOCK: a squash body dropping the agent's line a commit carries, naming it; an empty one though a commit carries co-author lines" "2 1 2 1" \
+  "$(guard "$MB \"$HL\"") $(grep -c "copied from \`gh pr view <N> --json commits\` (mergeworthy:merging step 4); it leaves out 'Claude Opus 5.5 <noreply@anthropic.com>'" "$T/err") $(guard "$MB ''") $(grep -c "it leaves out 'Ann <ann@example.invalid>'" "$T/err")"
+check "BLOCK: a squash body with other text, a co-author no commit of the PR has (a guessed email), or two bodies" "2 2 1 2 1" \
+  "$(guard "$MB \"$AL"$'\n'"Fixes the thing.\"") $(guard "$MB \"$AL"$'\n'"Co-authored-by: rtritto <rtritto@users.noreply.github.com>\"") $(grep -c "not one: 'Co-authored-by: rtritto <rtritto@users.noreply.github.com>'" "$T/err") $(guard "$MB '' --body ''") $(grep -c 'squash-merge as the repo asks' "$T/err")"
 sed 's/"rtritto","email":"rtritto@example.invalid"/"Other","email":"other@example.invalid"/' "$FX/pr_view_41" > "$FX/pr_view_current"; cp "$FX/pr_view_41" "$FX/pr_view_https___github.com_o_r_pull_41"
 U='gh pr merge https://github.com/o/r/pull/41 --squash --subject "Fix it (#41)" --body'
-check "a squash by URL checks the credit against that PR's authors, not the current branch's" "0 2" "$(guard "$U \"Co-authored-by: rtritto <rtritto@example.invalid>\"") $(guard "$U \"Co-authored-by: Other <other@example.invalid>\"")"
+check "a squash by URL checks the credit against that PR's authors, not the current branch's" "0 2" "$(guard "$U \"$RL"$'\n'"$AL\"") $(guard "$U \"Co-authored-by: Other <other@example.invalid>"$'\n'"$AL\"")"
 cp "$FX/pr_view_41" "$FX/pr_view_current"; : > "$T/pwd"
 check "a squash of the current branch's PR after a cd reads its authors in that dir" "0 0" \
-  "$(guard "cd $T/other && GH_STUB_PWD=$T/pwd gh pr merge --squash --subject \"Fix it (#41)\" --body \"Co-authored-by: rtritto <rtritto@example.invalid>\"") $(grep -vc " $T/other$" "$T/pwd")"
+  "$(guard "cd $T/other && GH_STUB_PWD=$T/pwd gh pr merge --squash --subject \"Fix it (#41)\" --body \"$RL"$'\n'"$AL\"") $(grep -vc " $T/other$" "$T/pwd")"
 rm "$FX/pr_view_current" "$FX/pr_view_https___github.com_o_r_pull_41"
 rm "$FX/pr_view_41"
 check "BLOCK: a merge state gh can't read" "2 1" "$(guard "$M") $(grep -c "gh couldn't read this PR's merge state" "$T/err")"
