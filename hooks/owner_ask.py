@@ -77,15 +77,16 @@ def sentences(text, kind, target):
     repo, num, branch, subject = target.repo, target.num, target.branch, target.subject
     names = {n.lower() for n in target.names if n}
     tok = lambda ours: ' ‹t› ' if ours else ' ‹x› '
+    branched = lambda n: tok(branch in (n, re.sub(rf'(?<=.){SUFFIX}$', '', n)))  # a push's branch, with a Hungarian ending or none
     def marked(c):  # c with each target it names in kind's notations as ‹t› (this command's) or ‹x› (another)
         if kind == 'merge':  # a PR's link names it with a page or comment after it too (/files, #issuecomment-1)
             c = re.sub(r'((?:github\.com/[\w.-]+/[\w.-]+/pull|gitlab\.com/[\w./-]+?/-/merge_requests)/\d+)[/#]\S*?(?=[)\]}"\'”’.,;:!?]*(?:\s|$))', r'\1', c)
             return re.sub(r'(?:https?://)?' + PR_REF.pattern, lambda m: tok((m[1] or m[2] or m[3] or '').lower() in ('', (repo or '').lower()) and m[4] == str(num)), c)
         if kind == 'push':  # `to <branch>`, `<branch> branch`, Hungarian `<branch>-re` or `push <branch>`
             c = re.sub(r'\bto\s+(?:the\s+)?(?:branch\s+)?(?!(?:the|a|this|that)\b)([\w./-]*[\w-])(?:\s+branch\b)?|\b(?!(?:the|a|this|that)\b)([\w./-]*[\w-])\s+branch\b|(?<![\w./-])([\w./-]*?\w)-r[ae]\b',
-                       lambda m: tok((m[1] or m[2] or m[3]) == branch), c, flags=re.I)
+                       lambda m: branched(m[1] or m[2] or m[3]), c, flags=re.I)
             return re.sub(rf"(\bpush\w*\s+)(?!(?:{PRONOUN}|{TAIL}|{ACTIONS['push'].objects}|the|an?|to|and|then|for|back|nothing|semmit)(?![\w./-]))([\w./-]*[\w-])",
-                          lambda m: m[1] + tok(False), c, flags=re.I)
+                          lambda m: m[1] + branched(m[2]), c, flags=re.I)
         if kind == 'release':
             return re.sub(r'(?<![\w./@-])v?\d+(?:\.\d+)+(?:[-+][\w.-]*\w)?(?![\w/-]|\.\w)', lambda m: tok(subject is None or m[0].lower().lstrip('v') == subject.lower().lstrip('v')), c)
         own = set(re.split(r'[^\w.]+', (subject or '').lower())) - {''}  # an ask-first command's words: "update t3" names t3-update
@@ -100,10 +101,7 @@ def sentences(text, kind, target):
         if kind == 'push' and re.fullmatch(r'v?\d+(?:\.\d+)+', core): return chunk  # a release's version, asked for with a release's word
         return lead + (' ‹o› ' if SHAPED.search(core) else core) + trail
     t = re.sub(r'`([^`\s]+)`', r'\1', re.sub(r'^\s*\(Re-invocation of .*', ' ', text, flags=re.I))  # a target as inline code
-    if kind == 'push' and branch:  # the pushed branch as a whole token; git's branch names are case-sensitive
-        t = re.sub(r'(?<![^\s(\[{"\'“‘])' + re.escape(branch) + r'(?=[)\]}"\'”’.,;:!?]*(?:\s|$))', '‹T›', t)
-        t = re.sub(r'\bto\s+(?:the\s+)?(?:branch\s+)?‹T›(?:\s+branch\b)?|‹T›\s+branch\b', '‹T›', t, flags=re.I)
-    t = re.sub(r'\S+', lambda m: whole(m[0]), marked(t.replace('—', ' — ').replace('–', ' – ')).replace('‹T›', tok(True)))
+    t = re.sub(r'\S+', lambda m: whole(m[0]), marked(t.replace('—', ' — ').replace('–', ' – ')))
     for line in t.split('\n'):
         chunks, sentence, clause, opener = line.split(), [], [], ''
         for i, chunk in enumerate(chunks):
