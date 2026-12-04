@@ -5546,6 +5546,9 @@ n or print("no phrasings")' "$R"; }
 check "each phrasing of tests/owner-ask.tsv gets its verdict from owner_ask.asks; a failing one is named by its line, a runner error or an empty table fails" "" "$(oa 2>&1 || echo "the runner exited $?")"
 check "a merge the typed message asks for passes, as the owner asked for one; BLOCK: an older ask, a T3 scheduled prompt" "0 2 2" \
   "$(said 'for now lets just merge the sentry pr and release it'; lg "$M") $(said 'merge it' 'wait, not yet'; lg "$M") $(said 'thanks' '[T3 Code: scheduled task "zqs-check" sent this prompt.] Goal: merge and land PR #41'; lg "$M")"
+check "BLOCK: a merge held back quotes the holding clause as typed, a link in it and an alternative's or included" "2 1 2 1" \
+  "$(said "Don't merge #41 until the CI run at https://ci.example/checks/123 is green."; lg "$M") $(grep -c "holds it back in \"Don't merge #41 until the CI run at https://ci.example/checks/123 is green\"" "$T/err") \
+$(said 'Merge #41, or should I?'; lg "$M") $(grep -c 'holds it back in "or should I"' "$T/err")"
 printf '## Merging\n- Merge each PR as soon as it is ready (gates, CI)\n' >> "$HOME/.mergeworthy/projects/o/r.md"
 check "a merge under the project file's standing order passes with no ask; BLOCK: the typed message holding it back wins over the order" "0 2" \
   "$(said 'thanks'; lg "$M") $(said "Don't merge #41."; lg "$M")"

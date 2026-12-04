@@ -18,9 +18,9 @@ ACTIONS = {'merge': Action(r'merge(?!ab)\w*|merging', rf'merge{HU}',  # "mergeab
                           rf"(?:the\s+)?(?:changes|commits?|fix(?:es)?|tags?)\b|v?\d+(?:\.\d+)+|{RELEASE}", r'Push to (`?){branch}\1(?!\S)', 'push'),
            'release': Action(r'releas\w*|publish\w*', rf'release{HU}|publish{HU}', RELEASE, None, 'release'),
            'ask-first': Action(r'update\w*|restart\w*|frissít\w*', rf'update{HU}|restart{HU}|frissíts(?:d|ed|[eé]tek|[üu]k)?', r'(?!)', None, 'update')}
+VERBS = {'restart': 'restart', 'update': 'update|frissít'}  # an ask-first command's verb, by the words that ask for it
 # what a command acts on: a merge's PR num of repo (branch: its base), a push's branch, a release's tag or an ask-first command's line
 # (subject), and its other names (its repo, its package)
-VERBS = {'restart': 'restart', 'update': 'update|frissít'}  # an ask-first command's verb, by the words that ask for it
 Target = namedtuple('Target', 'repo num branch subject names', defaults=(None, None, None, None, ()))
 
 def reply(kind, target):
@@ -159,13 +159,17 @@ def asks(text, kind, target):
               ('unknown', lambda m, q: True))
     directed = lambda m: re.search(words, m, re.I) or '‹t›' in m or FOLLOW_UP.match(m) or HOLD.match(NO_WAIT.sub(' ', re.sub(rf'^{LEAD}(?:(?:but|so|and|de)\W+)*', '', m, flags=re.I)))
     name = {'merge': target.num and f'#{target.num}', 'push': target.branch}.get(kind, target.subject) or 'it'
-    said = lambda m: re.sub('‹[xo]›', '…', m.replace('‹t›', name))
+    def said(m):  # clause m as the owner typed it, where text first has it; a target last in it runs to its token's end
+        ws = m.split()
+        mark = lambda i: r'\S+?(?=[)\]}"\'”’.,;:!?]*(?:\s|$))' if i == len(ws) - 1 else r'\S.*?'
+        hit = ws and re.search(r'\W*'.join(mark(i) if w[0] == '‹' else re.escape(w) for i, w in enumerate(ws)), text, re.I)
+        return hit[0] if hit else re.sub('‹[xo]›', '…', m.replace('‹t›', name))
     found = reported = loose = asked = None
     for question, s in ss:
         if not re.search(words, ' '.join(m for _, m in s), re.I):
             if HALT.match(m := ' '.join(m for _, m in s)) and on(m): return False, said(m)
             if (m := next((m for _, m in s if PAUSE.match(m) and on(m)), None)) is not None: return False, said(m)
-            if asked and (m := next((m for o, m in s if o == 'or'), None)) is not None: return False, said(m)  # "Can you merge it? Or should I?"
+            if asked and (m := next((m for o, m in s if o == 'or'), None)) is not None: return False, said(f'or {m}')  # "Can you merge it? Or should I?"
             if (m := next((m for _, m in s if FOLLOW_UP.match(m) and FIRST.search(m)), None)): return False, said(m)  # "tell me before you proceed"
             continue
         sts = [(o, next(st for st, test in STANCE if test(m, question)), m) for o, m in s]
@@ -176,7 +180,7 @@ def asks(text, kind, target):
                 if asking or directed(m) and not WH.match(m): return False, said(m)
                 loose = loose or m  # "why doesnt it check the threads, and PRs get merged slowly"
             elif st == 'tail': loose = loose or m  # no ask, and it takes away one beside it
-        if asking and (m := next((m for o, _, m in sts if o == 'or'), None)) is not None: return False, said(m)  # "or should I?"
+        if asking and (m := next((m for o, _, m in sts if o == 'or'), None)) is not None: return False, said(f'or {m}')  # "or should I?"
         reported = reported or next((m for _, st, m in sts if st == 'reports' and on(m)), None)
         if (a := next((i for i, (_, st, m) in enumerate(sts) if st == 'asks' and ('‹t›' in m or on(whole_text))), None)) is not None:
             later = next((i for i, (o, _, _) in enumerate(sts) if i > a and o in ('and', 'then', 'és')), len(sts))  # "… and open the PR": work after it
