@@ -5,16 +5,16 @@ description: "The finality pass, for code that has drifted through many patches,
 
 # Finality
 
-Converges code or a design to the final state that will need no rewrite. The prompt is `delegate/finality.md`'s, filled; each step gives one agent its part. Called by `converge` step 0, `design` steps 5 and 7 (steps 2–3) and `pull-request` steps 5–6; when done, return to the calling step.
+Converges code or a design to the final state that will need no rewrite. `delegate/finality.md` supplies each phase's prompt by role. Called by `converge` step 0 (remaining phases), `design` steps 4 (step 3), 5 and 7 (steps 2–3), and `pull-request` steps 5 (step 3; reshape: steps 2–3) and 6 (step 5); when done, return to the calling step.
 
 ## Steps
 
 1. **When:** run it unasked when the work reshapes existing code rather than changing what it does, or a change meant to be small can't be made cleanly because the area has taken too many patches; when you're stuck (every option costs something the user ruled out, or two fixes in the same area haven't held), before bringing options to the user; when someone asks for the ideal design (brainstorming, "in a perfect world", the pinnacle); when a design thread has drifted (three or more rounds of proposals, or replies answering only the latest idea), before the next reply.
 2. **Phase A, map:** one mapper for all subsystems when they fit one context, else one per subsystem in parallel, each brief naming its own on a line `Subsystem: <name and paths>`; fresh-context agents (role `research`, `Fan-out: finality step 2`), never the author's.
    Open: `delegate/finality.md` (PHASE A) · Record: `<work folder>/finality/<name>-map-<subsystem>.md` each
-3. **Phase B, imagine.** You write the clean problem and its 6–9 frames first (PHASE B); 3 branch agents in parallel, `branch1`–`branch3` (`delegate §Model class`); then one converging agent with the graph and every branch's lists. You rate the pinnacle and decide.
-   Open: `delegate/finality.md` (PHASE B) · Record: branches' `<work folder>/finality/<name>.<provider>.branch<N>.md`; `<work folder>/finality/<name>-pinnacle.md` with a line `Pinnacle: <the design>` and a line `Plan:`, then one numbered line per step · Run (on a branch): `pr-steps finality <that file>` · Hook: pre-bash-guard (a code file's 6th change since review waits for it)
-4. **Phase B½, hunt phantom fixes:** the graph queries by Phase B's converging agent; instrumenting guards, running the full suite and e2e, and the removals by the implementer.
+3. **Phase B, imagine.** You write the clean problem and its 6–9 frames first (PHASE B — no checkout, project file, current design, file names or options menu); 3 blind branch agents in parallel, `branch1`–`branch3`, then up to two converging agents in parallel from different providers (`delegate §Model class` and its availability fallbacks) with CONVERGE's real context and every branch's frame-labeled lists. The main session applies CONVERGE's decision and stop rules (running any decisive probe before deciding).
+   Open: `delegate/finality.md` (PHASE B) · Record: in `<work folder>/finality/` (or the caller's folder): `<name>.<provider>.branch<N>.md`, `<name>.<provider>.converge.md`, and for a drift or reshape pass `<name>-pinnacle.md` (`Pinnacle: <the design>`, `Plan:`, then one numbered line per step) · Run (drift or reshape pass on a branch): `pr-steps finality <that file>` · Hook: pre-bash-guard (a code file's 6th change since review waits for it)
+4. **Phase B½, hunt phantom fixes:** when Phase A produced a graph, the adopted converger (else the first available convergence seat in provider order) runs the graph queries; the implementer owns instrumenting guards, running the full suite and e2e, and the removals.
    Open: `delegate/finality.md` (PHASE B½); `code §Removal gate` · Record: `<work folder>/finality/<name>-phantoms.md`: suspects, counters, removals
 5. **Phase C, converge:** behavior-preserving, revert-ready commits through an implementer, gates after each.
    Open: `delegate/implementer.md` · Record: commits

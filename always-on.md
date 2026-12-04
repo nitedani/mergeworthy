@@ -14,7 +14,7 @@ How steps point: `<skill> step N` is a numbered step; `<skill> §<Heading>` is a
 | Any multi-step or GitHub task, first; an `/ai` or `/agent` command | `mergeworthy:task` | triage, scope, the project file, the watcher, then the deliverable's skill (10 steps) |
 | A change that will land in a PR: from an issue or not, until it merges | `mergeworthy:pull-request` | worktree to ready PR (12 steps) |
 | Woken by the Monitor; a comment to answer; any watcher event | `mergeworthy:reply` | the event table, then the answer (8 steps) |
-| A design question, designing an API, protocol or module, restructuring code, your own proposal | `mergeworthy:design` | goal, debate, design it twice, prototype, propose (9 steps) |
+| A design question, designing an API, protocol or module, restructuring code, your own proposal | `mergeworthy:design` | goal, invariants, diverge and converge, prototype, propose (9 steps) |
 | Reviewing a PR you didn't write, or any standalone review | `mergeworthy:review` | an independent reviewer, findings settled by runs (4 steps) |
 | Opening an issue | `mergeworthy:open-issue` | already filed?, reproduce, body, post (5 steps) |
 | Writing or changing docs a user reads: a page, a README, JSDoc, an `llms.txt` line | `mergeworthy:docs` | profile, placement, imitate, the docs reader (5 steps) |

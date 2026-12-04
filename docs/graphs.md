@@ -8,8 +8,8 @@ Generated from the skills by `docs/build-graphs.py`; edit the skills, then run i
 |---|---|
 | `code` | `delegate` |
 | `converge` | `design`, `finality`, `task`, `delegate`, `code`, `writing`, `pull-request`, `rules`, `post`, `merging` |
-| `delegate` | `code`, `writing` |
-| `design` | `delegate`, `pull-request`, `code`, `finality`, `writing`, `open-issue`, `post` |
+| `delegate` | `finality`, `code`, `writing` |
+| `design` | `delegate`, `finality`, `code`, `pull-request`, `writing`, `open-issue`, `post` |
 | `docs` | `delegate`, `converge`, `code` |
 | `evidence` | `delegate`, `converge`, `post` |
 | `finality` | `delegate`, `code`, `post`, `design`, `converge` |
@@ -111,18 +111,18 @@ flowchart TB
 
 ## A design question, designing an API, protocol or module, restructuring code, your own proposal
 
-Opens `mergeworthy:design` (goal, debate, design it twice, prototype, propose (9 steps)).
+Opens `mergeworthy:design` (goal, invariants, diverge and converge, prototype, propose (9 steps)).
 
 ```mermaid
 flowchart TB
   start(["A design question,<br/>designing an API,<br/>protocol or module,<br/>restructuring code, your<br/>own proposal"])
   subgraph g0["Steps"]
-    s0["9 rules: Question the goal, Prototype on existing<br/>extension points first, Debate…"]
+    s0["9 rules: Question the goal, Prototype on existing<br/>extension points first, State the invariants…"]
   end
   s0 -.-> r1[["delegate"]]
-  s0 -.-> r2[["pull-request"]]
+  s0 -.-> r2[["finality"]]
   s0 -.-> r3[["code"]]
-  s0 -.-> r4[["finality"]]
+  s0 -.-> r4[["pull-request"]]
   s0 -.-> r5[["writing"]]
   s0 -.-> r6[["open-issue"]]
   s0 -.-> r7[["post"]]
@@ -226,8 +226,9 @@ flowchart TB
     s6["7. Relay the result to the<br/>user and act …"]
     s5 --> s6
   end
-  s6 -.-> r1[["code"]]
-  s6 -.-> r2[["writing"]]
+  s2 -.-> r1[["finality"]]
+  s6 -.-> r2[["code"]]
+  s6 -.-> r3[["writing"]]
   start --> g0
 ```
 

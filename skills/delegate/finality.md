@@ -2,8 +2,8 @@
 
 Standards: `~/.mergeworthy/current/skills/code/SKILL.md` §Deep modules, §Phantom gate, §Removal gate. Include `delegate/agent.md`.
 
-The prompt below, verbatim with its slots filled; `finality`'s steps say which part each agent gets. Its words:
-- **The orchestrator** is the main session: it starts every agent the prompt names (the mappers, `finality` step 3's branch agents, the converging agent); each agent does its share itself, without starting agents.
+The prompt below, filled by role (`finality` step 2 sends PHASE A to mappers; step 3 sends DIVERGE's verbatim instruction and frames to branches, and CONVERGE plus real context to convergers; use the opening drift paragraph only for an existing accreted feature). Its words:
+- **The orchestrator** is the main session: it starts every agent the prompt names (the mappers, `finality` step 3's branch agents and converging agents); each agent does its share itself, without starting agents.
 - **§A, the shared node schema** is the per-function field list under PHASE A.
 - **§B** is PHASE B; **§B½** is PHASE B½; Phase C is the implementer's (`delegate/implementer.md`).
 - **§Closure** is the Owner-Safe closure paragraph at the end. *Every SETTLED decision propagated to its named surfaces*: every decision in `<work folder>/decisions/*.md` reached every place that describes it (code, tests, types, docs, PR bodies). *Owning lanes, mutations, reference captures, clean-tree scope*: the lanes that own the changed code (`code §Gates`), mutation probes (`code §Tests`), before/after screenshots, and a `git status` with only in-scope changes, each observed on the head.
@@ -79,19 +79,27 @@ of one design are decoration.
 | ant colony | No planner: many simple agents, local rules, trails. How does it solve itself? | code, wild |
 | 3am on-call | You are paged at 3am when this breaks. What design never pages you? | code, design |
 (The frames and this phase's method are adapted from github.com/UditAkhourii/adhd, Copyright (c) 2026 ADHD contributors, under the MIT license in `delegate/adhd-LICENSE.txt`.)
-CONVERGE: only now does the graph come in: the orchestrator gives the clean problem, the
-assembled graph AND every branch’s lists, labeled by frame, to ONE converging agent. It clusters every design by its underlying
-angle, not its wording ("remove the server", "cache-shaped", "batch window"); the obvious
-designs are its baseline. A design that breaks what the clean problem says must happen or may never cost is out,
-with its one-line reason. It ranks every other design on merit only (correctness, cost on the fast
-path, behavior at the edges, simplicity; novelty earns nothing) and flags each trap with its
-one-line reason (a hidden cost, a false economy, won't scale, premature abstraction). It
-deepens the best 3 that aren't traps (fewer when fewer remain): how each works in 4 to 8 sentences, its load-bearing risk,
-the first concrete step, and 3 to 5 child designs (variations, hybrids, what it unlocks), judged and ranked like the rest. A
-non-obvious design wins only by beating the best obvious one; it commits to one, never "here
-are the options". When no design remains, it names the limits that rule them all out instead of a pinnacle, and the orchestrator brings them to the user. From that it derives the PINNACLE design — the shape this feature would have if
-designed today, from scratch, knowing everything the graph knows, with NO obligation to the
-current file layout.
+CONVERGE: only now does reality come in: the orchestrator gives the clean problem, the real context (Phase A's
+graph when mapped, plus as applicable: traced code, root cause or goal, prior art, invariants, extension-point
+prototype and maintainer suggestion) AND every branch’s frame-labeled lists to up to TWO parallel convergers
+from different providers (`delegate §Model class`, blind to each other). Each clusters designs by angle
+("remove the server", "cache-shaped", "batch window") against baselines: obvious designs, "not building it",
+any extension-point prototype and the simplest distinct alternative. Any design breaking an invariant or the
+clean problem's limits is ineligible (score `0` if a required baseline, with its one-line reason). Each ranks
+survivors on merit (correctness, fast-path cost, edges, interface size/depth, simplicity; novelty earns
+nothing), rates every candidate 0–10 (`pull-request §Rating`) and flags traps (hidden cost, false economy,
+won't scale, premature abstraction). If no branch dropped the shared assumption, name it and add one candidate
+that drops it. Deepen the best 3 non-traps (how each works in 4–8 sentences, load-bearing risk, first concrete
+step, and 3–5 child designs judged like the rest). A non-obvious design wins only by beating the best obvious
+one and every simpler baseline; write `SIMPLER: <candidate and sketch> — <probe> — <what breaks, nothing, or
+pending>` per distinct simpler alternative, answer a rejected maintainer suggestion with another way to reach
+its goal (measured or pending probe), and pick one winner (never "here are the options"). If none survives,
+list the blocking constraints instead of a pinnacle. From the winner state the PINNACLE design — the shape
+from scratch knowing everything the context knows, with NO obligation to the current file layout. Synthesis by the orchestrator (no extra prose round): run any pending assumption, baseline, blocking-constraint
+or tie-break probe (for one rejection + one recommendation, test that constraint against the recommendation),
+discard any falsified candidate, and decide among remaining eligible candidates (simplest baseline included);
+if none survives, report the blocking constraints and stop (or bring an unresolvable product fork to the
+maintainer/user).
 Design pressures:
 (1) every module must be able to STATE the reason for its complexity ("essential because
     <specific reality>") or be collapsed — complexity that cannot name its reason is accidental;
@@ -102,18 +110,20 @@ Design pressures:
     churn (build only the seam needed to quarantine that present dependency, not a hypothetical
     consumer);
 (4) no speculative fixes, and specifically NO PHANTOM HOLES FROM PARTIAL READS — a hole claim is only valid
-    AGAINST THE WHOLE GRAPH:
+    AGAINST THE WHOLE GRAPH (or, when Phase B runs alone, every actual entry point and layer in the traced
+    code):
     - the finder must name the layer that SHOULD own the behavior,
-    - look up in the full map whether any layer DOES own it,
+    - look up in the full map or trace whether any layer DOES own it,
     - and only an empty search is a hole.
     A hole that survives must also have a plausible trigger; otherwise it is a documented
     accepted contract;
 (5) keep cognitive complexity low;
-(6) every corrective mechanism in the graph passes the PROMISE test — name the promise it
-    enforces and whether anyone deliberately chose it; mechanisms whose promise lives only in
-    themselves and their tests are accretion candidates for the plan.
-Output: the pinnacle architecture, the diff between it and the tree, and a ranked convergence
-plan of behavior-preserving refactors.
+(6) every corrective mechanism in the graph or trace passes the PROMISE test — name the promise it
+    enforces and whether anyone deliberately chose it (for a fresh design, the invariant that justifies it);
+    mechanisms whose promise lives only in themselves and their tests are accretion candidates for the plan.
+Output (written to each converger's assigned report path): the rated candidates table (including required
+baselines), `SIMPLER:` lines, the pinnacle architecture (or blocking limits), and a numbered plan (behavior-
+preserving refactors for an existing feature; implementation and verification steps for a fresh design).
 
 PHASE B½ — HUNT CREPT-IN PHANTOM FIXES.
 Past phantom holes may already be IN the code, and they are hard to see because a crept-in
