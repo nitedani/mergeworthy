@@ -336,3 +336,23 @@ release	v1.2.0-rc.1+build.1	True	Release v1.2.0-rc.1+build.1.
 release	- @o/pkg	None	Release other.
 ask-first	t3-update	None	Restart t3
 ask-first	systemctl --user restart t3code	None	Update t3code.service.
+merge	o/r#41	False	Merge #41. No, hold off.
+merge	o/r#41	False	Merge #41. Actually, wait.
+merge	o/r#41	False	Merge #41. Not until CI is green.
+merge	o/r#41	False	Merge #41. Please do not proceed.
+merge	o/r#41	False	Can you hold off on #41?
+merge	o/r#41	False	Can you merge #41? Or should I?
+merge	o/r#41	False	Merge #41. Can you tell me before you proceed?
+merge	o/r#41	False	Merge #41. I'd like you to tell me before you proceed.
+merge	o/r#41	False	Merge #41. Let me review #42 before merging.
+merge	o/r#41	False	Don't merge until #42 is green.
+merge	o/r#41	False	Don't merge #41, why is CI still red?
+push	main	False	Push nothing.
+push	main	False	Pusholj semmit.
+push	main	False	Don't push before tests.
+push	main	False	Don't push until the scratch branch is green.
+push	main	False	Push to main. Dont push without CI.
+push	main	False	I'll push it.
+push	main	False	Push tomorrow.
+push	main	True	Push it.
+push	main	True	Push please.

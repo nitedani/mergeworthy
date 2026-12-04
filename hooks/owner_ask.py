@@ -42,15 +42,19 @@ OPENERS = {'courtesy': r'please|pls|plz|kérlek|kerlek|légyszi|legyszi',
            'request': r"let['’]?s|let us|i want you to|i'd like you to|i need you to|(?:can|could|would|will) you|go ahead and|you can|feel free to"}
 # the words that hold the action back, in a clause directed at it or beside an ask (asks)
 HOLDS = {'negation': r"don'?t|\w+n['’]t|(?:does|did|should|would|could|is|are|was|were|has|have|had|must|need)nt|cant|wont|aint|do not|never|not|no|ne|nem|nothing|semmit",
-         'wait': r'wait|várj|varj|hold off|hold on|not yet',  # a sentence opening with one holds without the action's words
+         'wait': r'wait|várj|varj|hold off|hold on|not yet',  # a clause opening with one holds without the action's words
          'deferral': r'majd|later|before|after|until|miután|tomorrow|tonight|eventually|next week|(?:mon|tues|wednes|thurs|fri|satur|sun)day|holnap|később',
          'condition': r'(?<!the )only|once|when|if|ha',
          'reversal': r'cancel\w*|abort\w*|revert\w*|undo|stop'}
 HOLD = re.compile(rf"\b(?:{'|'.join(HOLDS.values())})\b", re.I)
-# a sentence without the action's words that holds it back: "Wait for CI.", "Stop.", "Don't."
-HALT = re.compile(rf"(?:[-*•]\s*)?(?:(?:but|so|ok|{OPENERS['courtesy']})\W+)*(?:(?:{HOLDS['wait']})\b|(?:{HOLDS['negation']}|{HOLDS['reversal']})[\s.!]*$)", re.I)
+# a sentence without the action's words that holds it back: "Stop.", "Don't."; a clause of one: "Wait for CI.", "Not until CI is green.", "Can you hold off?",
+# "Please do not proceed."
+HALT = re.compile(rf"(?:[-*•]\s*)?(?:(?:but|so|ok|{OPENERS['courtesy']})\W+)*(?:{HOLDS['negation']}|{HOLDS['reversal']})[\s.!]*$", re.I)
+PAUSE = re.compile(rf"(?:[-*•]\s*)?(?:(?:but|so|and|no|actually|ok|okay|{OPENERS['courtesy']}|{OPENERS['request']})\W+)*"
+                   rf"(?:(?:{HOLDS['wait']})\b|not\s+(?:yet|now|until|till|before)\b|(?:{HOLDS['negation']})\s+(?:proceed|continue|go ahead|do (?:it|that|this|so))\b)", re.I)
 # a clause asking to be told after the action ("then tell me if CI fails") says nothing about it, one asking first ("tell me before you proceed") holds it
-FOLLOW_UP = re.compile(rf"(?:(?:then|and|aztán|aztan|és|majd|just|{OPENERS['courtesy']})\W+)*(?:(?:tell|ask|ping|notify|message|show)\s+me|check\s+with\s+me|let\s+me\s+know|report\s+back|szólj|szolj|jelezz|írd\s+meg|ird\s+meg)\b", re.I)
+FOLLOW_UP = re.compile(rf"(?:(?:then|and|aztán|aztan|és|majd|just|{OPENERS['courtesy']}|{OPENERS['request']})\W+)*(?:(?:tell|ask|ping|notify|message|show)\s+me|check\s+with\s+me|let\s+me\s+know|report\s+back|szólj|szolj|jelezz|írd\s+meg|ird\s+meg)\b", re.I)
+CUT = re.compile(r'\b(?:before|after|until|till|once|when|if|unless|while|miután|amíg|ha)\b', re.I)  # a condition's opening word
 FIRST = re.compile(r'\b(?:before|first|discuss\w*|proceed\w*|előtte|először)\b', re.I)
 NO_WAIT = re.compile(r"\b(?:don['’]?t|do not|no need to|ne|nem kell)\s+(?:wait|várj|varj|várni|varni)\b(?:\s+(?:for|until|till|on)\b.*|\s+r[aá]m\b)?", re.I)
 WH = re.compile(r"(?:(?:but|so|and|ok|okay|és|de)\W+)*(?:why|who|how|what|miért|miert|hogyan|ki)\b", re.I)  # a clause that opens a question for information
@@ -90,7 +94,7 @@ def sentences(text, kind, target):
         if kind == 'push':  # `to <branch>`, `<branch> branch`, Hungarian `<branch>-re` or `push <branch>`
             c = re.sub(r'\bto\s+(?:the\s+)?(?:branch\s+)?(?!(?:the|a|this|that)\b)([\w./-]*[\w-])(?:\s+branch\b)?|\b(?!(?:the|a|this|that)\b)([\w./-]*[\w-])\s+branch\b|(?<![\w./-])([\w./-]*?\w)-r[ae]\b',
                        lambda m: branched(m[1] or m[2] or m[3]), c, flags=re.I)
-            return re.sub(rf"(\bpush\w*\s+)(?!(?:{PRONOUN}|{TAIL}|{ACTIONS['push'].objects}|the|an?|to|and|then|for|back|nothing|semmit)(?![\w./-]))([\w./-]*[\w-])",
+            return re.sub(rf"(\bpush\w*\s+)(?!(?:{PRONOUN}|{TAIL}|{ACTIONS['push'].objects}|{'|'.join(HOLDS.values())}|the|an?|to|and|then|for|back|with|without|on|in|at|by|from)(?![\w/-]|\.\w))([\w./-]*[\w-])",
                           lambda m: m[1] + branched(m[2]), c, flags=re.I)
         if kind == 'release':
             tag = lambda w: subject is None or w.lower().lstrip('v') == subject.lower().lstrip('v')
@@ -126,12 +130,15 @@ def asks(text, kind, target):
     """True when text (a message the user typed) asks for kind on target (a Target), False when it holds kind back, None when it says
     neither; beside it, the clause that held it back (this target in it by its number, branch or subject), else None. A clause asks when
     the grammar accounts for every token; in a sentence that asks, a clause it can't account for holds. A hold word holds on its own in a
-    clause directed at the action (naming it or this target, asking to be told first, or opening with the hold word) in a sentence opening
-    no question for information; anywhere else in a sentence about the action it only takes an ask away."""
+    clause directed at the action (naming it or this target, asking to be told first, or opening with the hold word) that opens
+    no question for information; anywhere else in a sentence about the action it only takes an ask away. A hold in a sentence without the
+    action's words, or an alternative ("Or should I?") after an ask, holds too."""
     own = [w for v, w in VERBS.items() if v in (target.subject or '')]  # an ask-first command named with another verb is another command
     other = lambda m: kind == 'ask-first' and (v := re.search(WORDS[kind], m, re.I)) and not any(re.match(w, v[0], re.I) for w in own)
     ss = [(q, [(o, m.replace('‹t›', '‹x›') if other(m) else m) for o, m in ((o, ' '.join(c)) for o, c in s)]) for q, s in sentences(text, kind, target)]
     on = lambda m: '‹t›' in m or '‹x›' not in m  # names the target, or none
+    # a hold names the target it holds beside the action's word, not in its condition: "don't merge until #42 is green" holds this one
+    held = lambda m: on(next((p for p in CUT.split(m) if re.search(words, p, re.I)), m))
     whole_text = ' '.join(m for _, s in ss for _, m in s)
     words, ask = WORDS[kind], ASK[kind]
     known = kind == 'release' and (target.subject or any(target.names))  # a release names its tag or package: a name besides it is another
@@ -152,17 +159,20 @@ def asks(text, kind, target):
     directed = lambda m: re.search(words, m, re.I) or '‹t›' in m or FOLLOW_UP.match(m) or HOLD.match(NO_WAIT.sub(' ', re.sub(rf'^{LEAD}(?:(?:but|so|and|de)\W+)*', '', m, flags=re.I)))
     name = {'merge': target.num and f'#{target.num}', 'push': target.branch}.get(kind, target.subject) or 'it'
     said = lambda m: re.sub('‹[xo]›', '…', m.replace('‹t›', name))
-    found = reported = loose = None
+    found = reported = loose = asked = None
     for question, s in ss:
         if not re.search(words, ' '.join(m for _, m in s), re.I):
             if HALT.match(m := ' '.join(m for _, m in s)) and on(m): return False, said(m)
+            if (m := next((m for _, m in s if PAUSE.match(m) and on(m)), None)) is not None: return False, said(m)
+            if asked and (m := next((m for o, m in s if o == 'or'), None)) is not None: return False, said(m)  # "Can you merge it? Or should I?"
             if (m := next((m for _, m in s if FOLLOW_UP.match(m) and FIRST.search(m)), None)): return False, said(m)  # "tell me before you proceed"
             continue
         sts = [(o, next(st for st, test in STANCE if test(m, question)), m) for o, m in s]
-        asking, inquiry = any(st in ('asks', 'question') for _, st, _ in sts), any(WH.match(m) for _, m in s)
+        asking = any(st in ('asks', 'question') for _, st, _ in sts)
+        asked = asked or asking
         for _, st, m in sts:
-            if st == 'holds' and on(m):
-                if asking or directed(m) and not inquiry: return False, said(m)
+            if st == 'holds' and held(m):
+                if asking or directed(m) and not WH.match(m): return False, said(m)
                 loose = loose or m  # "why doesnt it check the threads, and PRs get merged slowly"
             elif st == 'tail': loose = loose or m  # no ask, and it takes away one beside it
         if asking and (m := next((m for o, _, m in sts if o == 'or'), None)) is not None: return False, said(m)  # "or should I?"
