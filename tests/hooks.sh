@@ -3607,6 +3607,7 @@ mpr CLEAN 2026-10-28T13:00:00Z "$RT,$HU,$AG"; MB='gh pr merge 41 -R o/r --squash
 AL='Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>'; HL='Co-authored-by: Ann <ann@example.invalid>'; RL='Co-authored-by: rtritto <rtritto@example.invalid>'
 check "a squash body of the co-author lines the PR's commits carry, the agent's included, passes; so does one with the commit author's line, the agent's alone, or a blank line of spaces after them" "0 0 0 0" \
   "$(guard "$MB \"$HL"$'\n'"$AL\"") $(guard "$MB \"$RL"$'\n'"$HL"$'\n'"$AL\"") $(guard "$MB \"$AL\"") $(guard "$MB \"$HL"$'\n'"$AL"$'\n'"  \"")"
+check "BLOCK: a squash body whose edge line holds a no-break space, which git counts as text, so it reads no trailer" 2 "$(guard "$MB \"$HL"$'\n'"$AL"$'\n\u00a0'"\"")"
 check "BLOCK: a squash body dropping the agent's line a commit carries, naming it; an empty one though a commit carries co-author lines" "2 1 2 1" \
   "$(guard "$MB \"$HL\"") $(grep -c "copied from \`gh pr view <N> --json commits\` (mergeworthy:merging step 4); it leaves out 'Claude Opus 5.5 <noreply@anthropic.com>'" "$T/err") $(guard "$MB ''") $(grep -c "it leaves out 'Ann <ann@example.invalid>'" "$T/err")"
 CX='{"name":"Codex","email":"codex@openai.com"}'; mpr CLEAN 2026-10-28T13:00:00Z "$RT,$CX"
