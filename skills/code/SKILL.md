@@ -9,16 +9,16 @@ description: "The standard every diff meets: code, tests, comments, module shape
 
 - Read three sibling files: note sentence length, comment density, naming and platform wording.
 - **Find what already does it.** Search for code doing the same work (`delegate/agent.md` §Code search) and `rg` the constants, literals and imports the new code will use; reuse the existing function, and when it needs a fix to be reused, that fix is part of this diff. Never claim something is missing without linking the code. In a program of PRs, search the sibling PRs too, open and merged: when one already enforces a rule, extend that layer, never add a second check.
-- **Behavior before removal.** Before removing or rewriting behavior, inventory what exists (triggers, paths, gates) and run `git log -S` on it. Keep all of it unless the task says otherwise. After a move or rename, `rg` the repo and the sibling PRs' diffs (`gh pr diff <N> | rg`) for the old name.
+- **Behavior before removal.** Before removing or rewriting behavior, inventory what exists (triggers, paths, gates) and run `git log -S` on it. Keep all of it unless the task says otherwise. After a move or rename, `rg` the repo and the sibling PRs' diffs for the old name.
 - **Read the contract first.** The feature's docs page, JSDoc and README say what it promises; the change keeps every sentence, or changes one per §Docs are a claim.
 - **Work in four passes** (after github.com/Leonxlnx/unlazy): build the whole interaction, no placeholder or "later" (users change their mind, go back, reload, mistype, use the keyboard, leave halfway); reread it as the domain's expert and replace each shortcut they wouldn't ship; hunt defects in it and the files it edits, listing each in your report for the main session (`task §Dispositions`); polish. Repeat until the hunt finds nothing.
 
 ### Root cause
 
-Fix at the root; never document around a defect. A sentence telling users to work around the product ("order by seq when order matters", "may miss for 60 s") is a bug to fix, upstream included, unless the user explicitly accepts it.
+Fix at the root; never document around a defect. A sentence telling users to work around the product ("may miss for 60 s") is a bug to fix, upstream included, unless the user explicitly accepts it.
 - A workaround for another project's bug ships only once that bug is filed there (an issue, or the PR that fixes it), with a one-line `TODO: remove once <issue or PR link> is released` at the workaround.
 - These workarounds need the user's OK, with a written reason the root fix is impossible: parsing twice, encoding to dodge a transport, retry or reload loops, a second code path for old runtimes, silent fallbacks.
-- Unreleased, experimental or pre-1.0 code gets no compatibility code or shims (check `npm view <pkg> versions`). Losing something users can do on `main` is still a regression.
+- Unreleased, experimental or pre-1.0 code gets no compatibility code or shims. Losing something users can do on `main` is still a regression.
 - Before an upstream PR, find which side relies on behavior the other side doesn't promise (hook order, file layout). Fix that side first, ours included.
 - Before changing a mechanism (a hook, a scheduler, an agent's lifecycle), state how it starts and what running and finished look like, checked against one real observation of it.
 - Before removing, moving or rewriting, list what depends on it and what its owner wrote: change what depends on it, keep the owner's words unless they asked for new ones.
@@ -26,18 +26,18 @@ Fix at the root; never document around a defect. A sentence telling users to wor
 ### Earn every line
 
 A reviewer's, verifier's or shape pass's finding is a candidate, not a mandate. Before it becomes code, a test, a doc or an option, ask:
-- **How likely does a real user hit it, and what happens then?** A contrived case (a staged race, a folder moved in at the exact moment) gets no code however severe its failure, nor does a rare one failing mildly or arguably as asked: nits (`delegate/agent.md`). Wrong data returned silently (a misattribution, a lenient parse that hides the cause) is never mild: fix it at the root.
+- **How likely does a real user hit it, and what happens then?** A contrived case gets no code however severe its failure, nor does a rare one failing mildly or arguably as asked: nits (`delegate/agent.md`). Wrong data returned silently (a misattribution, a lenient parse that hides the cause) is never mild: fix it at the root.
 - **What does `main` do for the analogous case?** Add guards, asserts and caches only where `main` has an analogous one. `main` having the bug too is no reason to drop it.
-- **What does it cost** in lines, new state (maps, globals, build tracking) and tests? More than a few lines for a rare case is overkill.
-- **Would the maintainer write it?** Lean code, no special-casing. Performance work stops at the plainest conventional code winning the order of magnitude; more shaving (planner hints, caches, odd query shapes) waits for the user's ask.
+- **What does it cost** in lines, new state and tests? More than a few lines for a rare case is overkill.
+- **Would the maintainer write it?** Lean code, no special-casing. Performance work stops at the plainest conventional code winning the order of magnitude; more shaving waits for the user's ask.
 
-It judges findings and patches, never the shape of a design (`design`). Record the judgment as the finding's ledger outcome (`declined: <why>`, `delegate §Review rounds`). When unsure, don't add; ask with a recommendation. A converged PR is the smallest clean diff that does the job and reads as obviously right to its maintainers.
+It judges findings and patches; a design's shape goes through `design`, the parts it adds through §Shape that gets merged. Record the judgment as the finding's ledger outcome (`declined: <why>`, `delegate §Review rounds`). When unsure, don't add; ask with a recommendation. A converged PR is the smallest clean diff that does the job and reads as obviously right to its maintainers.
 
 ### Shape that gets merged
 
 Before opening a PR, look at the maintainer's recent merged PRs (and ours in that repo): what they keep and what they cut.
 - **One purpose, small:** under ~50 lines of code when possible. Each user-visible fix is its own PR; the same failure in a sibling case of the same mechanism is the same fix (`pull-request §Rating`). Internal cleanups go together in one refactor PR, titled per the repo's convention. Separate items are separate commits.
-- **Features:** before opening the PR or calling it ready, list each feature with non-trivial code in `scope.md`, next to the link that needs it today. Remove the rest.
+- **Features:** before opening the PR or calling it ready, list in `scope.md` each feature, control (a button, an input, a setting, a card's number), code path, repo, background loop and fallback the change adds, next to the user's words asking for it today, or the reproduced defect or recorded decision needing it. Remove the rest: one of each per ask, and no fallback or re-check on a machine the user owns unless asked (it hides a fault to fix, §Root cause).
 - **Docs:** main usage and one example, plus `llms.txt`; no edge cases, nothing obvious.
 - **Deletions:** every comment, guard or workaround the diff deletes gets one line in the body with the evidence that it's obsolete; otherwise it stays.
 - **A test app imports the package by its name,** never by a source path.
@@ -52,7 +52,7 @@ Before opening a PR, look at the maintainer's recent merged PRs (and ours in tha
 
 ### Names
 
-Every new public name gets a one-line "name → what it does in every case" check, and reflects one responsibility. A new option needs a named user scenario that can't be served without it.
+Every new name follows its siblings; a public one gets a one-line "name → what it does in every case" check, and reflects one responsibility. A new option needs a named user scenario that can't be served without it.
 
 ### No regressions
 
@@ -84,23 +84,23 @@ Aim for deep modules wherever code is written, designed or restructured: a lot o
 
 Principles:
 - **Depth belongs to the interface.** A deep module may be built from small parts with internal seams that its own tests use; those seams are not part of its interface.
-- **The deletion test:** imagine deleting the module. If complexity vanishes, it was a pass-through; if complexity reappears across its callers, it earns its keep.
+- **The deletion test:** imagine deleting the module. If complexity vanishes, it was a pass-through; if it reappears across its callers, it earns its keep.
 - **The interface is the test surface:** callers and tests cross the same seam. Needing to test past the interface means the module has the wrong shape.
-- **One adapter alone does not justify extensibility.** Add a seam only for present variation or a named unstable dependency that needs quarantine; never for a hypothetical second consumer.
+- **One adapter alone does not justify extensibility.** Add a seam only for present variation or a named unstable dependency that needs quarantine.
 - **Shaping an interface,** ask: fewer methods? simpler parameters? more hidden inside?
-- **For testability:** accept dependencies rather than create them (`processOrder(order, gateway)`, not a `new StripeGateway()` inside); return results rather than produce side effects (`calculateDiscount(cart): Discount`, not `applyDiscount(cart): void`).
+- **For testability:** accept dependencies rather than create them; return results rather than produce side effects.
 
-**Deepening a cluster of shallow modules:** classify each dependency first, since its category decides how the deep module is tested at its seam.
+**Deepening a cluster of shallow modules:** classify each dependency first: its category decides how the deep module is tested at its seam.
 - **In-process** (pure computation, in-memory state): merge the modules and test through the new interface; no adapter.
 - **Local-substitutable** (a local stand-in exists, e.g. PGLite for Postgres): test with the stand-in; the seam stays internal.
 - **Remote but owned** (your own services over a network): a port at the seam; the transport is an injected adapter (in-memory in tests, HTTP or a queue in production).
 - **True external** (a third party you don't control): an injected port, a mock adapter in tests.
 
-**Tests after deepening:** internal seams stay internal; once tests at the deepened interface exist, delete the old tests on the shallow parts; assert outcomes through the interface, so the tests survive internal refactors.
+**Tests after deepening:** once tests at the deepened interface exist, delete the old tests on the shallow parts; assert outcomes through the interface.
 
 ### Comments
 
-At most one line, literally true, stating a constraint the code can't show. No links to source (a workaround's TODO links its upstream issue or PR), and no comparison with the old code ("instead of", "now", "no longer"). Names follow their siblings.
+At most one line, literally true, stating a constraint the code can't show. No links to source (a workaround's TODO links its upstream issue or PR), and no comparison with the old code ("instead of", "now", "no longer").
 
 ### Phantom gate
 

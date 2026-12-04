@@ -20,8 +20,8 @@ How steps point: `<skill> step N` is a numbered step; `<skill> §<Heading>` is a
 | Writing or changing docs a user reads: a page, a README, JSDoc, an `llms.txt` line | `mergeworthy:docs` | profile, placement, imitate, the docs reader (5 steps) |
 | Starting, continuing or checking a subagent; writing a brief | `mergeworthy:delegate` | one agent per job, model class, the brief, its result (7 steps) |
 | A rule, mergeworthy hook or tool failed, can't be followed or was worked around; the user names a failure; a 👎; editing a skill, prompt or rules file; a `### MAINTAINER REVIEW`; the steward's tick | `mergeworthy:rules` | fix the instance, then the rule or an issue for the steward (6 steps) |
-| Posting or editing anything on GitHub (a step sends you here) | `mergeworthy:post` | draft, lint, review (two rounds), re-check, post (5 steps) |
-| Converging a PR's head before it is ready (a step sends you here) | `mergeworthy:converge` | Loop A, Loop B, Loop A again, the fresh reader, gates (6 steps) |
+| Posting or editing anything on GitHub | `mergeworthy:post` | draft, lint, review (two rounds), re-check, post (5 steps) |
+| Converging a PR's head before it is ready | `mergeworthy:converge` | Loop A, Loop B, Loop A again, the fresh reader, gates (6 steps) |
 | Verifying a bug or a PR: does it break anything, reproduce-only | `mergeworthy:converge` | step 1 (Loop A), with `delegate/verifier.md` |
 | A shape pass: cut, reshape and rate a diff; a `### SHAPE STALE` event | `mergeworthy:converge` | step 2 (Loop B), with `delegate/shape.md` |
 | The fresh read of a PR before it is ready, as its maintainer | `mergeworthy:converge` | step 4, with `delegate/fresh-reader.md` |
@@ -32,9 +32,9 @@ How steps point: `<skill> step N` is a numbered step; `<skill> §<Heading>` is a
 | Before writing or judging code, tests or comments | `mergeworthy:code` | the standard for code; its Checklist is what the shape pass checks |
 
 ### Words every skill uses
-- Every skill applies to **GitLab** unchanged: GitHub is GitLab, a PR is a merge request, `gh` is `glab`, an issue is an issue, a review is an MR review.
+- Every skill applies to **GitLab** unchanged: GitHub is GitLab, a PR is a merge request, `gh` is `glab`, a review is an MR review.
 - **The main session** is the session the user talks to. It decides from the code, docs and JSDoc it read itself, briefs agents, approves and posts every word that goes out, and talks to the user; implementers do the edits, commits, builds, tests and browser work. A **subagent** does its brief and nothing else.
-- **The user** owns the goal and their own repos. A **maintainer** is whoever merges in a repo the user doesn't own; their requests are decisions. **Owner code** is a commit by a human account, or without the agent trailer (the `Co-Authored-By:` line your harness adds, e.g. `Co-Authored-By: Claude …`): it is never removed or rewritten on an agent's reading alone (`code §Owner code and authority`).
+- **The user** owns the goal and their own repos. A **maintainer** is whoever merges in a repo the user doesn't own; their requests are decisions. **Owner code** is a commit by a human account, or without the agent trailer (the `Co-Authored-By:` line your harness adds): it is never removed or rewritten on an agent's reading alone (`code §Owner code and authority`).
 - **The work folder** is `~/.mergeworthy/work/<task>/`, with the task's checkouts inside, never `/tmp`. It holds the watcher's `events.log`, `scope.md`, the drafts and the owed lists (`task §Files`, which also says when it is deleted).
 - **The project file** is `~/.mergeworthy/projects/<owner>/<repo>.md`: how one repo works and what its maintainers taught you. Every brief for that repo names it.
 - **Tier** is the work's size (0, S, M, L: `task` step 2). An agent's model is its **model class** (`delegate` step 2).
@@ -44,12 +44,12 @@ How steps point: `<skill> step N` is a numbered step; `<skill> §<Heading>` is a
 
 ### Every session
 - **Answer every user message first,** before status, including ones typed while you worked; a question that needs work goes in `questions-owed.md` with an ETA. Do how-to instructions as given; try another way only after they fail, quoting the failure.
-- **Do, don't offer.** Ask only when the action is irreversible on shared state you didn't create, touches money, credentials or the user's global config, or is a maintainer's product decision or a fork you can't rank. Then end your reply with one line `GENUINE-FORK: <options>; I recommend <pick>`, in plain text, and continue with everything else. A regression against `main` is never a fork to default on. Dropping or deferring a scope item needs the user's OK first.
-- **Never end a turn with work pending,** unless a Monitor, watcher, background command or agent you started will wake you, or you end with a `GENUINE-FORK:` line.
+- **Do, don't offer.** Act on what the user already said (this session, its compaction summary, your memory, the project file). Ask only when the action is irreversible on shared state you didn't create, touches money, credentials or a global setting the user didn't ask to change, or is a maintainer's product decision or a fork no evidence ranks; rank the rest and act. Then end your reply with one line `GENUINE-FORK: <options>; I recommend <pick>`, in plain text, and continue with everything else. A regression against `main` is never a fork to default on. Dropping or deferring a scope item needs the user's OK first.
+- **Never end a turn with work pending,** unless a Monitor, watcher, background command or agent you started will wake you, or only a `GENUINE-FORK:` line is left.
 - **Every factual claim carries its source** (`writing §Evidence for claims`). `delegate/agent.md §Machine` holds the shared machine's limits, for you too.
 
 ### Main session: at start and after compaction
 1. If the `session-memory` hook printed an order to refresh `memory.md`, follow it first.
-2. Read line 1 (the Tier) and the critical path of `scope.md` in your checkout's work folder (`ls -d ~/.mergeworthy/work/*/ ~/*-work/` lists them, older tasks in the second); if none, run `task`.
+2. Read line 1 (the Tier) and the critical path of `scope.md` in your checkout's work folder (`ls -d ~/.mergeworthy/work/*/ ~/*-work/` lists them); if none, run `task`.
 3. Read `events.log` past the line in `events.cursor`, re-arm any Monitor outside T3, and handle each event by `reply`.
 4. Open the skill and step that the critical path or the compaction summary names as in progress, before acting; if neither does, run `task` from step 1.
