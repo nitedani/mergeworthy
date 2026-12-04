@@ -13,7 +13,7 @@ import os, re, subprocess
 import testpaths
 from records import base_ref, commit_file, DRIFT_REF, LIMIT, NOTE_KIND
 
-AGENT_TRAILER = re.compile(r'^Co-Authored-By: Claude', re.M | re.I)  # a commit without it is a maintainer's
+AGENT_TRAILER = re.compile(r'^Co-Authored-By: (?:Claude|Codex|Gemini)\b', re.M | re.I)  # a commit without it is a maintainer's
 
 
 def log(d, *args):

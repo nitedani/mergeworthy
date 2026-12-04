@@ -987,11 +987,19 @@ def check_workflow(what, d, commits, updates=()):
                   + '; '.join(f'"{j}"' for j in missed) + ". Run each job's command here on this head (its workflow file names it; install what it needs), "
                   "add `<job name>: <command> -> exit 0` to the log, and `pr-steps quick <log>` again (code §Gates)")
 
-def unproven_trailers(body, commits):
-    """The squash body's lines that aren't a Co-authored-by trailer for a human author of the PR's commits (gh lists their co-authors as authors)."""
-    authors = {f"{a['name']} <{a['email']}>".lower() for c in commits for a in c['authors']
-               if a['email'] != 'noreply@anthropic.com' and not re.match(r'Claude\b', a['name'])}  # the agent's trailer is no contributor credit
-    return [l for l in body.strip().split('\n') if not ((m := re.fullmatch(r'Co-authored-by: (.+ <[^<>]+>)', l.strip(), re.I)) and m[1].lower() in authors)]
+def squash_body_fault(body, commits):
+    """What keeps the squash body from being the Co-authored-by lines the PR's commits carry (gh lists a commit's author, then its
+    co-authors, as its authors): a line naming none of them, an agent's line it leaves out, or no line though a commit carries one; else None."""
+    lines = body.split('\n')
+    while lines and not lines[-1].strip(' \t'): lines.pop()
+    while lines and not lines[0].strip(' \t'): lines.pop(0)  # blank edge lines go (git's blank: spaces and tabs), an indented one stays
+    named = [m[1].lower() if (m := re.fullmatch(r'Co-authored-by: (.+ <[^<>]+>)', l.rstrip(), re.I)) else None for l in lines]  # git reads an indented line as no trailer
+    authors = {f"{a['name']} <{a['email']}>".lower() for c in commits for a in c['authors']}
+    if bad := [l for l, n in zip(lines, named) if n not in authors]:
+        return f"not one: {bad[0]!r}"
+    carried = {f"{a['name']} <{a['email']}>" for c in commits for a in c['authors'][1:]}
+    if left := sorted(t for t in carried if t.lower() not in named and (not lines or drift.AGENT_TRAILER.search(f'Co-Authored-By: {t}'))):
+        return f"it leaves out {left[0]!r}"
 
 def need_approach(d, what, branch=None):
     """pull-request step 5 comes before the build and the draft PR: the branch's approach record, before it opens a PR or MR (draft or not)
@@ -1388,7 +1396,7 @@ def check(t, has_cd):
         sel = next((x for i, x in enumerate(rest) if not x.startswith('-') and (i == 0 or rest[i - 1] not in ('-t', '--subject', '-b', '--body', '-F', '--body-file', '-A', '--author-email', '--match-head-commit', '-R', '--repo'))), '')
         num = m.group(1) if (m := re.fullmatch(r'(?:\S*/pull/)?(\d+)(?:/\S*)?', sel)) else ''
         if not ('--squash' in rest or '-s' in rest) or not subj or not re.search(r' \(#' + (num or r'\d+') + r'\)$', subj[-1]) or len(body) != 1:
-            block('squash-merge as the repo asks, by default `gh pr merge <N> --squash --delete-branch --subject "<exact PR title> (#<N>)" --body ""`; re-read the repo\'s AGENTS.md first')
+            block('squash-merge as the repo asks, by default `gh pr merge <N> --squash --delete-branch --subject "<exact PR title> (#<N>)" --body "<its commits\' Co-authored-by lines>"`; re-read the repo\'s AGENTS.md first')
         repo = opt(rest, ['-R', '--repo'])
         def run(*args):  # gh in the dir and with the env the merge runs in
             return subprocess.run(['gh', *args], cwd=known(run_dir), env={**os.environ, **env}, capture_output=True, text=True, timeout=20)
@@ -1407,9 +1415,9 @@ def check(t, has_cd):
         if admin and (why := own_bypass(pr, run)):
             block(f"`gh pr merge --admin` bypasses {pr['baseRefName']}'s rules: only on the owner's own repo, where GitHub lets them always bypass every rule on it, and on their ask. Here {why}")
         need_ask('merge', f"merging {pr['url']}" + (' past its base\'s rules (--admin)' if admin else ''), slug, pr['url'].rstrip('/').rsplit('/', 1)[1], pr['baseRefName'], strict=admin)
-        if body[0].strip() and (bad := unproven_trailers(body[0], commits)):
-            block(f"the squash body holds only `Co-authored-by: <name> <email>` lines naming human authors of the PR's commits, copied from `gh pr view <N> --json commits` "
-                  f"(mergeworthy:merging step 4); not one: {bad[0]!r}")
+        if fault := squash_body_fault(body[0], commits):
+            block(f"the squash body is the `Co-authored-by: <name> <email>` lines the PR's commits carry, the agent's included, copied from `gh pr view <N> --json commits` "
+                  f"(mergeworthy:merging step 4); {fault}")
         if len(moved['commits']) < moved['total_commits'] or any(len(f) >= 300 for f in newer) or newer and len(pr['files']) < pr['changedFiles']:
             block(f"{pr['baseRefName']} moved past one page of GitHub's lists (100 files a PR, 250 commits a compare, 300 files a commit), so which of this PR's files it touched can't be checked: merge or rebase {pr['baseRefName']} into it, push, and merge once CI is green on that head")
         touched = sorted({f['path'] for f in pr['files']} & {f['filename'] for files in newer for f in files})
