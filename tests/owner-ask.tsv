@@ -356,3 +356,10 @@ push	main	False	I'll push it.
 push	main	False	Push tomorrow.
 push	main	True	Push it.
 push	main	True	Push please.
+merge	o/r#41	True	Go ahead and merge #41.
+merge	o/r#41	None	Let me know how you merge #41.
+merge	o/r#41	None	When did you merge #41?
+merge	o/r#41	None	Which PR should we not merge?
+ask-first	t3-update	True	Update t3.
+merge	o/r#41	None	“Merge #41.”
+merge	o/r#41	None	"Merge #41 now."

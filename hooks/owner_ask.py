@@ -37,7 +37,7 @@ def command_names(line, *hosts):
 NAME = r"(?:\s+(?:of|for)\b)?\s*(?!(?:is|isn|was|are|were|went|has|had|have|looks?|seems?|should|will|would|can|could|must|may|might|did|does|do|done|or|and|prep|notes?|first|then|if|when|after|before|until|once)\b)[@\w][\w@/.-]*"
 PRONOUN = r'(?:it|this|that|them|these|both|everything|all)(?:\s+(?:one|all|both))?\b'
 OPENERS = {'courtesy': r'please|pls|plz|kérlek|kerlek|légyszi|legyszi',
-           'go-ahead': r'ok(?:ay)?|oké|oke|yes|yeah|yep|sure|alright|igen|rendben',
+           'go-ahead': r'ok(?:ay)?|oké|oke|yes|yeah|yep|sure|alright|go ahead|igen|rendben',
            'sequence': r'now|just|then|so|also|for now|aztán|aztan|most|akkor|szóval',
            'request': r"let['’]?s|let us|i want you to|i'd like you to|i need you to|(?:can|could|would|will) you|go ahead and|you can|feel free to"}
 # the words that hold the action back, in a clause directed at it or beside an ask (asks)
@@ -57,7 +57,7 @@ FOLLOW_UP = re.compile(rf"(?:(?:then|and|aztán|aztan|és|majd|just|{OPENERS['co
 CUT = re.compile(r'\b(?:before|after|until|till|once|when|if|unless|while|miután|amíg|ha)\b', re.I)  # a condition's opening word
 FIRST = re.compile(r'\b(?:before|first|discuss\w*|proceed\w*|előtte|először)\b', re.I)
 NO_WAIT = re.compile(r"\b(?:don['’]?t|do not|no need to|ne|nem kell)\s+(?:wait|várj|varj|várni|varni)\b(?:\s+(?:for|until|till|on)\b.*|\s+r[aá]m\b)?", re.I)
-WH = re.compile(r"(?:(?:but|so|and|ok|okay|és|de)\W+)*(?:why|who|how|what|miért|miert|hogyan|ki)\b", re.I)  # a clause that opens a question for information
+WH = re.compile(r"(?:(?:but|so|and|ok|okay|és|de)\W+)*(?:why|who|how|what|which|when\s+(?:did|do|does|will|would|is|was|are|were|has|have|had)|miért|miert|hogyan|ki)\b", re.I)  # a clause that opens a question for information
 LEAD = rf"(?:[-*•]\s*)?(?:(?:{'|'.join(OPENERS.values())})\W+)*"
 REQUEST = rf"(?:[-*•]\s*)?(?:(?:{OPENERS['courtesy']}|{OPENERS['go-ahead']}|{OPENERS['sequence']})\W+)*(?:can|could|would|will) you\b"  # a question that asks
 TAIL = rf"(?:{OPENERS['courtesy']}|thanks|thx|ty|now|too|also|as well|today|right away|asap|as soon as (?:you can|possible)|for me|most|amint (?:tudod|lehet))\b"  # courtesy, time
@@ -101,7 +101,7 @@ def sentences(text, kind, target):
             c = re.sub(rf'(?<![\w./@-]){re.escape(subject)}(?![\w/@-]|\.\w)', tok(True), c, flags=re.I) if subject else c
             return re.sub(r'(?<![\w./@-])v?\d(?:[\w+-]|\.(?=\w))*(?![\w/@-])', lambda m: tok(tag(m[0])), c)
         own = set(re.split(r'[^\w.]+', (subject or '').lower())) - {''}  # an ask-first command's words: "update t3" names t3-update
-        return re.sub(rf'(?<![\w./@#-])([\w.]+)({SUFFIX})?(?![\w/@#-])', lambda m: tok(True) + (m[2] or '') if not re.fullmatch(WORDS[kind], m[1], re.I) and any(o.startswith(m[1].lower()) for o in own) else m[0], c)
+        return re.sub(rf'(?<![\w./@#-])([\w.]*\w)({SUFFIX})?(?![\w/@#-])', lambda m: tok(True) + (m[2] or '') if not re.fullmatch(WORDS[kind], m[1], re.I) and any(o.startswith(m[1].lower()) for o in own) else m[0], c)
     def whole(chunk):  # a token marked() left: this target, one of its names, a word, or ‹o› when shaped like a target
         lead, core, trail = PEEL.match(chunk).groups()
         core = core.strip('`')
@@ -111,7 +111,8 @@ def sentences(text, kind, target):
         if '‹' in core or not core: return chunk
         if kind == 'push' and re.fullmatch(r'v?\d+(?:\.\d+)+', core): return chunk  # a release's version, asked for with a release's word
         return lead + (' ‹o› ' if SHAPED.search(core) else core) + trail
-    t = re.sub(r'`([^`\s]+)`|(?<![\w*])([*_]{1,2})([^\s*_]+)\2(?![\w*])', r'\1\3', re.sub(r'^\s*\(Re-invocation of .*', ' ', text, flags=re.I))  # a target as inline code or emphasis
+    t = re.sub(r'[“"][^”"\n]*\s[^”"\n]*[”"]', ' ‹o› ', re.sub(r'^\s*\(Re-invocation of .*', ' ', text, flags=re.I))  # words quoted, not said
+    t = re.sub(r'`([^`\s]+)`|(?<![\w*])([*_]{1,2})([^\s*_]+)\2(?![\w*])', r'\1\3', t)  # a target as inline code or emphasis
     t = re.sub(r'\S+', lambda m: whole(m[0]), marked(t.replace('—', ' — ').replace('–', ' – ')))
     for line in t.split('\n'):
         chunks, sentence, clause, opener = line.split(), [], [], ''
@@ -144,7 +145,7 @@ def asks(text, kind, target):
     known = kind == 'release' and (target.subject or any(target.names))  # a release names its tag or package: a name besides it is another
     # what a clause says of the action, in a question or not: the first row that matches
     STANCE = (('holds', lambda m, q: FOLLOW_UP.match(m) and FIRST.search(m)),  # "tell me before you proceed"
-              ('reports', lambda m, q: FOLLOW_UP.match(m) and re.search(rf'{PAST}{words}', m, re.I)),  # "tell me when you merge it": a hold unless the message asks
+              ('reports', lambda m, q: FOLLOW_UP.match(m) and re.search(rf'\b(?:when|once|after|if|as soon as)\b.*{PAST}{words}', m, re.I)),  # "tell me when you merge it": a hold unless the message asks
               (None, lambda m, q: FOLLOW_UP.match(m)),  # "then tell me if CI fails"
               ('holds', lambda m, q: HOLD.search(NO_WAIT.sub(' ', m))),  # "don't wait for me" holds nothing
               ('holds', lambda m, q: re.search(rf"\b(?:i|i['’]ll|i will|én|en)\s+{PAST}{words}", m, re.I)),  # the owner acts: "I'll merge it"
