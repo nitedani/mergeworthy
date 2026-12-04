@@ -40,7 +40,7 @@ OPENERS = {'courtesy': r'please|pls|plz|kérlek|kerlek|légyszi|legyszi',
            'sequence': r'now|just|then|so|also|for now|aztán|aztan|most|akkor|szóval',
            'request': r"let['’]?s|let us|i want you to|i'd like you to|i need you to|(?:can|could|would|will) you|go ahead and|you can|feel free to"}
 # the words that hold the action back, in a clause directed at it or beside an ask (asks)
-HOLDS = {'negation': r"don'?t|\w+n['’]t|(?:does|did|should|would|could|is|are|was|were|has|have|had|must|need)nt|cant|wont|aint|do not|never|not|no|ne|nem",
+HOLDS = {'negation': r"don'?t|\w+n['’]t|(?:does|did|should|would|could|is|are|was|were|has|have|had|must|need)nt|cant|wont|aint|do not|never|not|no|ne|nem|nothing|semmit",
          'deferral': r'majd|várj|varj|wait|later|after|until|miután|tomorrow|tonight|eventually|next week|(?:mon|tues|wednes|thurs|fri|satur|sun)day|holnap|később',
          'condition': r'(?<!the )only|once|when|if|ha',
          'reversal': r'cancel\w*|abort\w*|revert\w*|undo|stop'}
@@ -84,7 +84,7 @@ def sentences(text, kind, target):
         if kind == 'push':  # `to <branch>`, `<branch> branch`, Hungarian `<branch>-re` or `push <branch>`
             c = re.sub(r'\bto\s+(?:the\s+)?(?:branch\s+)?(?!(?:the|a|this|that)\b)([\w./-]*[\w-])(?:\s+branch\b)?|\b(?!(?:the|a|this|that)\b)([\w./-]*[\w-])\s+branch\b|(?<![\w./-])([\w./-]*?\w)-r[ae]\b',
                        lambda m: tok((m[1] or m[2] or m[3]) == branch), c, flags=re.I)
-            return re.sub(rf"(\bpush\w*\s+)(?!(?:{PRONOUN}|{TAIL}|{ACTIONS['push'].objects}|the|an?|to|and|then|for|back)(?![\w./-]))([\w./-]*[\w-])",
+            return re.sub(rf"(\bpush\w*\s+)(?!(?:{PRONOUN}|{TAIL}|{ACTIONS['push'].objects}|the|an?|to|and|then|for|back|nothing|semmit)(?![\w./-]))([\w./-]*[\w-])",
                           lambda m: m[1] + tok(False), c, flags=re.I)
         if kind == 'release':
             return re.sub(r'(?<![\w./@-])v?\d+(?:\.\d+)+(?:[-+][\w.-]*\w)?(?![\w/-]|\.\w)', lambda m: tok(subject is None or m[0].lower().lstrip('v') == subject.lower().lstrip('v')), c)
@@ -131,6 +131,7 @@ def asks(text, kind, target):
               ('reports', lambda m, q: FOLLOW_UP.match(m) and re.search(rf'{PAST}{words}', m, re.I)),  # "tell me when you merge it": a hold unless the message asks
               (None, lambda m, q: FOLLOW_UP.match(m)),  # "then tell me if CI fails"
               ('holds', lambda m, q: HOLD.search(NO_WAIT.sub(' ', m))),  # "don't wait for me" holds nothing
+              ('holds', lambda m, q: re.search(rf"\b(?:i|i['’]ll|i will|én|en)\s+{PAST}{words}", m, re.I)),  # the owner acts: "I'll merge it"
               ('asks', lambda m, q: ask.fullmatch(m) and (not q or re.match(REQUEST, m, re.I))),
               ('question', lambda m, q: ask.fullmatch(m)),  # a question that asks nothing: "Merge #41?"
               (None, lambda m, q: FILLER.fullmatch(NO_WAIT.sub(' ', m).strip())),  # "please", "don't wait for CI"

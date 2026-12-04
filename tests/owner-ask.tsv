@@ -67,7 +67,11 @@ merge	o/r#41	None	ready to merge
 merge	o/r#41	False	revert merge
 merge	o/r#41	False	cancel the merge
 merge	o/r#41	None	avoid merge commits
-merge	o/r#41	None	I'll merge it
+merge	o/r#41	False	I'll merge it
+merge	o/r#41	None	I merged origin/main into this branch
+push	main	False	push nothing, I push
+push	main	False	push nothing
+merge	o/r#41	False	I'll merge it for you
 merge	o/r#41	None	so the merge went fine
 merge	o/r#41	None	ok the merge is done
 merge	o/r#41	None	yes merged
