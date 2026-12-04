@@ -991,7 +991,7 @@ def squash_body_fault(body, commits):
     """What keeps the squash body from being the Co-authored-by lines the PR's commits carry (gh lists a commit's author, then its
     co-authors, as its authors): a line naming none of them, an agent's line it leaves out, or no line though a commit carries one; else None."""
     lines = body.strip().split('\n') if body.strip() else []
-    named = [m[1].lower() if (m := re.fullmatch(r'Co-authored-by: (.+ <[^<>]+>)', l.strip(), re.I)) else None for l in lines]
+    named = [m[1].lower() if (m := re.fullmatch(r'Co-authored-by: (.+ <[^<>]+>)', l.rstrip(), re.I)) else None for l in lines]  # git reads an indented line as the line above's continuation
     authors = {f"{a['name']} <{a['email']}>".lower() for c in commits for a in c['authors']}
     if bad := [l for l, n in zip(lines, named) if n not in authors]:
         return f"not one: {bad[0]!r}"

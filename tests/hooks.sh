@@ -3610,8 +3610,8 @@ check "a squash body of the co-author lines the PR's commits carry, the agent's 
 check "BLOCK: a squash body dropping the agent's line a commit carries, naming it; an empty one though a commit carries co-author lines" "2 1 2 1" \
   "$(guard "$MB \"$HL\"") $(grep -c "copied from \`gh pr view <N> --json commits\` (mergeworthy:merging step 4); it leaves out 'Claude Opus 5.5 <noreply@anthropic.com>'" "$T/err") $(guard "$MB ''") $(grep -c "it leaves out 'Ann <ann@example.invalid>'" "$T/err")"
 CX='{"name":"Codex","email":"codex@openai.com"}'; mpr CLEAN 2026-10-28T13:00:00Z "$RT,$CX"
-check "BLOCK: a squash body dropping a Codex co-author line a commit carries, naming it" "2 1" \
-  "$(guard "$MB \"$RL\"") $(grep -c "it leaves out 'Codex <codex@openai.com>'" "$T/err")"
+check "BLOCK: a squash body dropping a Codex co-author line a commit carries, naming it, or indenting it (git reads that as the line above's continuation)" "2 1 2" \
+  "$(guard "$MB \"$RL\"") $(grep -c "it leaves out 'Codex <codex@openai.com>'" "$T/err") $(guard "$MB \"$RL"$'\n'" Co-authored-by: Codex <codex@openai.com>\"")"
 mpr CLEAN 2026-10-28T13:00:00Z "$RT,$HU,$AG"
 check "BLOCK: a squash body with other text, a co-author no commit of the PR has (a guessed email), or two bodies" "2 2 1 2 1" \
   "$(guard "$MB \"$AL"$'\n'"Fixes the thing.\"") $(guard "$MB \"$AL"$'\n'"Co-authored-by: rtritto <rtritto@users.noreply.github.com>\"") $(grep -c "not one: 'Co-authored-by: rtritto <rtritto@users.noreply.github.com>'" "$T/err") $(guard "$MB '' --body ''") $(grep -c 'squash-merge as the repo asks' "$T/err")"
