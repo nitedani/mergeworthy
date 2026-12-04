@@ -20,6 +20,7 @@ ACTIONS = {'merge': Action(r'merge(?!ab)\w*|merging', rf'merge{HU}',  # "mergeab
            'ask-first': Action(r'update\w*|restart\w*|frissít\w*', rf'update{HU}|restart{HU}|frissíts(?:d|ed|[eé]tek|[üu]k)?', r'(?!)', None, 'update')}
 # what a command acts on: a merge's PR num of repo (branch: its base), a push's branch, a release's tag or an ask-first command's line
 # (subject), and its other names (its repo, its package)
+VERBS = {'restart': 'restart', 'update': 'update|frissít'}  # an ask-first command's verb, by the words that ask for it
 Target = namedtuple('Target', 'repo num branch subject names', defaults=(None, None, None, None, ()))
 
 def reply(kind, target):
@@ -66,8 +67,8 @@ PEEL = re.compile(r"^([(\[{\"'“‘*]*)(.*?)([)\]}\"'”’*.,;:!?]*)$", re.S) 
 WORDS = {k: rf'\b(?:{a.words})\b{MENTION}' for k, a in ACTIONS.items()}
 # a clause that asks: openers, the word as an imperative, then this target, a pronoun, a thing the action takes or nothing, then courtesy or time
 ASK = {k: re.compile(rf"{LEAD}(?:‹t›\s*)?(?=(?:{ACTIONS[k].imperative})\b){w}(?:\s+be\b)?"
-                     rf"(?:\s*{PRONOUN}|\s*(?:(?:all|every|each|both)(?:\s+of)?\s+)?(?:{ACTIONS[k].objects})(?:{NAME if k in ('release', 'push') else '(?!)'})?|{NAME if k in ('release', 'push') else '(?!)'})?"
-                     rf"(?:\s*(?:(?:the|a|az)\s+)?‹t›(?:\s*-\w+)?)?(?:\s+(?:(?:of|for|on|in)\s+)?‹t›(?:\s*-\w+)?)*(?:\s+(?:in)?to\s+(?:the\s+)?[\w./-]+)?(?:[\s,]*{TAIL})*", re.I)
+                     rf"(?:\s*{PRONOUN}|(?:\s*(?:(?:all|every|each|both)(?:\s+of)?\s+)?(?:{ACTIONS[k].objects}))?(?P<name>{NAME if k in ('release', 'push') else '(?!)'})?)"
+                     rf"(?:\s*(?:(?:the|a|az)\s+)?‹t›(?:\s*-\w+)?)?(?:\s+(?:(?:of|for|on|in|into)\s+)?‹t›(?:\s*-\w+)?)*(?:[\s,]*{TAIL})*", re.I)
        for k, w in WORDS.items()}
 # a clause that asks nothing but sits beside an ask: openers, courtesy and time words alone
 FILLER = re.compile(rf"(?:(?:{'|'.join(OPENERS.values())}|{TAIL}|but|and|or)\W*)*", re.I)
@@ -80,16 +81,21 @@ def sentences(text, kind, target):
     tok = lambda ours: ' ‹t› ' if ours else ' ‹x› '
     branched = lambda n: tok(branch in (n, re.sub(rf'(?<=.){SUFFIX}$', '', n)))  # a push's branch, with a Hungarian ending or none
     def marked(c):  # c with each target it names in kind's notations as ‹t› (this command's) or ‹x› (another)
-        if kind == 'merge':  # a PR's link names it with a page or comment after it too (/files, #issuecomment-1)
-            c = re.sub(r'((?:github\.com/[\w.-]+/[\w.-]+/pull|gitlab\.com/[\w./-]+?/-/merge_requests)/\d+)[/#]\S*?(?=[)\]}"\'”’.,;:!?]*(?:\s|$))', r'\1', c)
-            return re.sub(r'(?:https?://)?' + PR_REF.pattern, lambda m: tok((m[1] or m[2] or m[3] or '').lower() in ('', (repo or '').lower()) and m[4] == str(num)), c)
+        if kind == 'merge':  # a PR's link names it with a page, query or comment after it too (/files, ?tab=files, #issuecomment-1)
+            c = re.sub(r'((?:github\.com/[\w.-]+/[\w.-]+/pull|gitlab\.com/[\w./-]+?/-/merge_requests)/\d+)(?:[/#]|\?(?=\w))\S*?(?=[)\]}"\'”’.,;:!?]*(?:\s|$))', r'\1', c)
+            c = re.sub(r'\binto\s+(?:the\s+)?(?!(?:the|a|this|that)\b)([\w./-]*[\w-])', lambda m: 'into' + tok(m[1] == branch), c, flags=re.I)  # the base
+            slug = re.sub(r'^gitlab\.com/', '', (repo or '').lower())  # a link names its forge: a GitLab project's repo is gitlab.com/<path>
+            return re.sub(r'(?:https?://)?' + PR_REF.pattern, lambda m: tok((m[1] and m[1].lower() == (repo or '').lower() or m[2] and f'gitlab.com/{m[2]}'.lower() == (repo or '').lower()
+                                                                             or not (m[1] or m[2]) and (m[3] or '').lower() in ('', slug)) and m[4] == str(num)), c)
         if kind == 'push':  # `to <branch>`, `<branch> branch`, Hungarian `<branch>-re` or `push <branch>`
             c = re.sub(r'\bto\s+(?:the\s+)?(?:branch\s+)?(?!(?:the|a|this|that)\b)([\w./-]*[\w-])(?:\s+branch\b)?|\b(?!(?:the|a|this|that)\b)([\w./-]*[\w-])\s+branch\b|(?<![\w./-])([\w./-]*?\w)-r[ae]\b',
                        lambda m: branched(m[1] or m[2] or m[3]), c, flags=re.I)
             return re.sub(rf"(\bpush\w*\s+)(?!(?:{PRONOUN}|{TAIL}|{ACTIONS['push'].objects}|the|an?|to|and|then|for|back|nothing|semmit)(?![\w./-]))([\w./-]*[\w-])",
                           lambda m: m[1] + branched(m[2]), c, flags=re.I)
         if kind == 'release':
-            return re.sub(r'(?<![\w./@-])v?\d+(?:\.\d+)+(?:[-+][\w.-]*\w)?(?![\w/-]|\.\w)', lambda m: tok(subject is None or m[0].lower().lstrip('v') == subject.lower().lstrip('v')), c)
+            tag = lambda w: subject is None or w.lower().lstrip('v') == subject.lower().lstrip('v')
+            c = re.sub(rf'(?<![\w./@-]){re.escape(subject)}(?![\w/@-]|\.\w)', tok(True), c, flags=re.I) if subject else c
+            return re.sub(r'(?<![\w./@-])v?\d(?:[\w+-]|\.(?=\w))*(?![\w/@-])', lambda m: tok(tag(m[0])), c)
         own = set(re.split(r'[^\w.]+', (subject or '').lower())) - {''}  # an ask-first command's words: "update t3" names t3-update
         return re.sub(rf'(?<![\w./@#-])([\w.]+)({SUFFIX})?(?![\w/@#-])', lambda m: tok(True) + (m[2] or '') if not re.fullmatch(WORDS[kind], m[1], re.I) and any(o.startswith(m[1].lower()) for o in own) else m[0], c)
     def whole(chunk):  # a token marked() left: this target, one of its names, a word, or ‹o› when shaped like a target
@@ -101,7 +107,7 @@ def sentences(text, kind, target):
         if '‹' in core or not core: return chunk
         if kind == 'push' and re.fullmatch(r'v?\d+(?:\.\d+)+', core): return chunk  # a release's version, asked for with a release's word
         return lead + (' ‹o› ' if SHAPED.search(core) else core) + trail
-    t = re.sub(r'`([^`\s]+)`', r'\1', re.sub(r'^\s*\(Re-invocation of .*', ' ', text, flags=re.I))  # a target as inline code
+    t = re.sub(r'`([^`\s]+)`|(?<![\w*])([*_]{1,2})([^\s*_]+)\2(?![\w*])', r'\1\3', re.sub(r'^\s*\(Re-invocation of .*', ' ', text, flags=re.I))  # a target as inline code or emphasis
     t = re.sub(r'\S+', lambda m: whole(m[0]), marked(t.replace('—', ' — ').replace('–', ' – ')))
     for line in t.split('\n'):
         chunks, sentence, clause, opener = line.split(), [], [], ''
@@ -122,17 +128,20 @@ def asks(text, kind, target):
     the grammar accounts for every token; in a sentence that asks, a clause it can't account for holds. A hold word holds on its own in a
     clause directed at the action (naming it or this target, asking to be told first, or opening with the hold word) in a sentence opening
     no question for information; anywhere else in a sentence about the action it only takes an ask away."""
-    ss = [(q, [(o, ' '.join(c)) for o, c in s]) for q, s in sentences(text, kind, target)]
+    own = [w for v, w in VERBS.items() if v in (target.subject or '')]  # an ask-first command named with another verb is another command
+    other = lambda m: kind == 'ask-first' and (v := re.search(WORDS[kind], m, re.I)) and not any(re.match(w, v[0], re.I) for w in own)
+    ss = [(q, [(o, m.replace('‹t›', '‹x›') if other(m) else m) for o, m in ((o, ' '.join(c)) for o, c in s)]) for q, s in sentences(text, kind, target)]
     on = lambda m: '‹t›' in m or '‹x›' not in m  # names the target, or none
     whole_text = ' '.join(m for _, s in ss for _, m in s)
     words, ask = WORDS[kind], ASK[kind]
+    known = kind == 'release' and (target.subject or any(target.names))  # a release names its tag or package: a name besides it is another
     # what a clause says of the action, in a question or not: the first row that matches
     STANCE = (('holds', lambda m, q: FOLLOW_UP.match(m) and FIRST.search(m)),  # "tell me before you proceed"
               ('reports', lambda m, q: FOLLOW_UP.match(m) and re.search(rf'{PAST}{words}', m, re.I)),  # "tell me when you merge it": a hold unless the message asks
               (None, lambda m, q: FOLLOW_UP.match(m)),  # "then tell me if CI fails"
               ('holds', lambda m, q: HOLD.search(NO_WAIT.sub(' ', m))),  # "don't wait for me" holds nothing
               ('holds', lambda m, q: re.search(rf"\b(?:i|i['’]ll|i will|én|en)\s+{PAST}{words}", m, re.I)),  # the owner acts: "I'll merge it"
-              ('asks', lambda m, q: ask.fullmatch(m) and (not q or re.match(REQUEST, m, re.I))),
+              ('asks', lambda m, q: (a := ask.fullmatch(m)) and not (a['name'] and known) and (not q or re.match(REQUEST, m, re.I))),
               ('question', lambda m, q: ask.fullmatch(m)),  # a question that asks nothing: "Merge #41?"
               (None, lambda m, q: FILLER.fullmatch(NO_WAIT.sub(' ', m).strip())),  # "please", "don't wait for CI"
               (None, lambda m, q: '‹x›' in m and '‹t›' not in m),  # about another target: "#40 too"

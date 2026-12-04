@@ -5539,7 +5539,7 @@ for i, l in enumerate(open(sys.argv[1] + "/tests/owner-ask.tsv"), 1):
     try: a, t, want, x = l.rstrip("\n").split("\t")
     except ValueError: print(f"line {i}: not 4 tab-separated fields"); continue
     x = x.replace("\\n", "\n"); r, _, num = t.partition("#"); tag, _, pkg = t.partition(" "); n += 1
-    got, _ = owner_ask.asks(x, a, owner_ask.Target(r, num or None, names=(r,)) if a == "merge" else owner_ask.Target(branch=t) if a == "push"
+    got, _ = owner_ask.asks(x, a, owner_ask.Target(r, num or None, "main", names=(r,)) if a == "merge" else owner_ask.Target(branch=t) if a == "push"
                          else owner_ask.Target(subject=None if tag == "-" else tag, names=(pkg,)) if a == "release" else owner_ask.Target(subject=t, names=owner_ask.command_names(t, "opensource")))
     if str(got) != want: print(f"line {i}: {x!r} gives {got}")
 n or print("no phrasings")' "$R"; }
@@ -5638,6 +5638,9 @@ check "GitLab: BLOCK: glab mr merge, its alias accept, and glab release create u
 check "a release asked for by its prerelease tag passes, on gh and glab" "0 0" "$(said 'Release v1.2.0-rc.1'; lg 'gh release create v1.2.0-rc.1 -R o/r') $(lg 'glab release create v1.2.0-rc.1 -R o/r')"
 check "a release asked for by its tag passes with a valued option first, on gh and glab" "0 0" "$(said 'Release v1.2.3.'; lg 'gh release create --target 1.2 v1.2.3 -R o/r') $(lg 'glab release create --ref 1.2 v1.2.3 -R o/r')"
 check "a release asked for by its tag passes after a title or notes option, on gh and glab" "0 0 0" "$(lg 'gh release create -t 1.2 v1.2.3 -R o/r') $(lg 'gh release create --notes 1.2 v1.2.3 -R o/r') $(lg 'glab release create -N 1.2 v1.2.3 -R o/r')"
+check "a release asked for by its tag passes after grouped short options ending in a valued one (-pn), on gh" "0" "$(said 'Release v1.2.0.'; lg 'gh release create -pn Bugfixes v1.2.0 -R o/r')"
+check "a merge asked for by an MR's link passes on GitLab; BLOCK: one asked for by a GitHub PR's link of the same path and number, and a GitHub merge asked for by that MR's link" "0 2 2" \
+  "$(said 'Merge https://gitlab.com/o/r/-/merge_requests/41.'; lg 'glab mr merge 41 -R o/r') $(said 'Merge https://github.com/o/r/pull/41.'; lg 'glab mr merge 41 -R o/r') $(said 'Merge https://gitlab.com/o/r/-/merge_requests/41.'; lg "$M")"
 gql nitedani-agent nitedani-agent; mkdir -p "$HOME/.mergeworthy/projects/nitedani-agent"; echo '# notes' > "$HOME/.mergeworthy/projects/nitedani-agent/notes.md"; echo '{"default_branch":"main"}' > "$FX/repos_nitedani-agent_notes"
 said 'looks good'
 check "BLOCK: a push to the default branch unasked, naming it; to another branch, or asked, it passes" "2 1 0 0" \
@@ -5665,6 +5668,8 @@ check "BLOCK: an ask-first command unasked, at any command position and inside s
 $(lg 't3-update 2>&1 | tail -5') $(lg 'systemctl --user restart t3code') $(lg 'ssh -p 22 h t3-update') $(lg 'echo t3-update')"
 check "an ask-first command the typed message asks for passes, over ssh too; BLOCK: one asked for by another name" "0 0 2" \
   "$(said 'update t3'; lg "ssh collab@opensource 'export PATH=x; t3-update'") $(lg 't3-update') $(said 'update the README'; lg 't3-update')"
+check "an ask-first command asked for with its own verb passes; BLOCK: one asked for with another verb (Restart t3 for t3-update)" "0 2" \
+  "$(said 'Restart t3code.service.'; lg 'systemctl --user restart t3code') $(said 'Restart t3'; lg 't3-update')"
 check "a lookup of an ask-first command passes, as an argument too; BLOCK: command run it, with or without -p" "0 0 0 2 2" \
   "$(lg 'command -v t3-update') $(lg 'command -V t3-update') $(lg 'grep x $(command -v t3-update)') $(lg 'command t3-update') $(lg 'command -p t3-update')"
 rt() { # command [cwd]: refused unasked, then passing once the user replies as the refusal says

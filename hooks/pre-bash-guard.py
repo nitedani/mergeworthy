@@ -179,7 +179,7 @@ def need_ask(kind, what, target, strict=False):
     text = project_file(repo)
     if text is None and kind != 'ask-first' and not strict: return
     sec = re.search(r'^## Merging\b[^\n]*\n(.*?)(?=^## |\Z)', text or '', re.M | re.S)
-    asked, held = asks(last_typed(d.get('transcript_path')), kind, target._replace(repo=repo, names=(repo, *target.names)))
+    asked, held = asks(last_typed(d.get('transcript_path')), kind, target._replace(names=(repo, *target.names)))  # its repo keeps its forge
     order = line(re.escape(target.branch) if target.branch else '(?!)')
     if asked or asked is None and order and sec and re.search(order, sec[1], re.M):
         return
@@ -1159,8 +1159,10 @@ def check(t, has_cd):
     elif p == 'gh' and a and re.fullmatch(r'-R.+|--repo=.+', a[0]): a = a[1:] + a[:1]
     if ASK_FIRST: ask_first(t)
     if p in ('gh', 'glab') and a[:2] == ['release', 'create'] and '--help' not in a and '-h' not in a:
-        need_ask('release', f'`{p} release create`', Target(gh_repo(a[2:], env, run_dir) if p == 'gh' else gitlab_repo(a[2:], run_dir),
-                 subject=next((x for i, x in enumerate(a[2:]) if not x.startswith('-') and a[1 + i] not in RELEASE_VALUED), None)))
+        valued = lambda x: x in RELEASE_VALUED or re.fullmatch(r'-[A-Za-z]{2,}', x) and f'-{x[-1]}' in RELEASE_VALUED  # -pn: -p -n, -n's value next
+        repo = gh_repo(a[2:], env, run_dir) if p == 'gh' else gitlab_repo(a[2:], run_dir)
+        need_ask('release', f'`{p} release create`', Target(repo, subject=next((x for i, x in enumerate(a[2:]) if not x.startswith('-') and not valued(a[1 + i])), None),
+                 names=(repo.rsplit('/', 1)[-1],) if repo else ()))
     if p == 'glab' and a[:1] == ['mr'] and a[1:2] in (['merge'], ['accept']) and '--help' not in a and '-h' not in a:
         mr = mr_target(a[2:], run_dir)
         need_ask('merge', f"merging {mr[0]}!{mr[1] or mr[2]}", Target(mr[0], mr[1]))
