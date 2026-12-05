@@ -184,6 +184,23 @@ def bind_watcher(wd):
         with open(cursor, 'w') as f: f.write(f"{os.path.getsize(os.path.join(wd, 'events.log'))}\n")
     with open(os.path.join(wd, 't3-thread'), 'w') as f: f.write(f"{tid}\n{t3}\n")
 
+def follow_live(wd):
+    """When wd is live() and bind_watcher bound it to a thread, the steward's folder, whose watcher wakes only for a new issue, wakes
+    that thread too: every pass starts its live dir, often in a new thread. Its cursor stays, so an issue not yet sent goes to the new
+    thread, and a wake still held for another thread is dropped. Its session file stays: who the steward is doesn't change here."""
+    s, bound = folder(), ''
+    if os.path.realpath(wd) == os.path.realpath(live()):
+        with contextlib.suppress(OSError): bound = open(os.path.join(wd, 't3-thread')).read()
+    if not bound.strip() or not os.path.exists(os.path.join(s, 'events.log')):
+        return
+    if first(os.path.join(s, 't3-thread')) != bound.split()[0]:
+        with contextlib.suppress(FileNotFoundError): os.remove(os.path.join(s, 't3-wake.held'))
+    cursor = os.path.join(s, 't3-wake.cursor')
+    if not os.path.exists(cursor):
+        with open(cursor, 'w') as f: f.write(f"{os.path.getsize(os.path.join(s, 'events.log'))}\n")
+    with open(os.path.join(s, 't3-thread.tmp'), 'w') as f: f.write(bound)
+    os.replace(os.path.join(s, 't3-thread.tmp'), os.path.join(s, 't3-thread'))
+
 def _pending(c, tid):
     return bool(c.execute(f"select 1 from orchestration_v2_projection_subagents where ? in (thread_id, child_thread_id) and status in {_in(ACTIVE_TASKS)}",
                           (tid, *ACTIVE_TASKS)).fetchone()
