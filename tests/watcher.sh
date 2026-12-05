@@ -1327,6 +1327,16 @@ check "gh-watch-start in the steward's folder: under T3 it binds the thread and 
   "$b $(echo "$out" | grep -c 'arm no Monitor') $(echo "$out2" | grep -c "'### NEW ISSUE nitedani/mergeworthy#'\*)") $(echo "$out2" | grep -c "'###'\*|")"
 out=$(t3start sess-plain)
 check "gh-watch-start outside T3 Code drops the thread and prints the Monitor" "none 1" "$([ -e "$T/t3watch/t3-thread" ] || [ -e "$T/t3watch/t3-wake.cursor" ] && echo kept || echo none) $(echo "$out" | grep -c 'tail -n 0 -F')"
+# each steward pass starts its live dir in a new thread: the steward's folder, which wakes only for a new issue, follows that thread,
+# keeping its cursor (an issue not yet sent goes to the new thread) and its session, and dropping a wake held for the old thread
+mkdir -p "$HOME/.mergeworthy"; echo "$T/t3watch tid" > "$HOME/.mergeworthy/steward"
+printf 'thr-old\n%s/bin/t3\n' "$T" > "$T/t3watch/t3-thread"; echo 5 > "$T/t3watch/t3-wake.cursor"; echo 'run-old 9' > "$T/t3watch/t3-wake.held"; echo sess-old > "$T/t3watch/session"
+PATH="$T/cronbin:$PATH" CLAUDE_CODE_SESSION_ID=sess-t3 bash "$GI/bin/gh-watch-start" "$T/t3watch/live" o/r 16 < /dev/null > /dev/null 2>&1
+a="$(head -n1 "$T/t3watch/live/t3-thread") $(head -n1 "$T/t3watch/t3-thread") $(cat "$T/t3watch/t3-wake.cursor") $([ -e "$T/t3watch/t3-wake.held" ] && echo held || echo none) $(cat "$T/t3watch/session")"
+PATH="$T/cronbin:$PATH" CLAUDE_CODE_SESSION_ID=sess-plain bash "$GI/bin/gh-watch-start" "$T/t3watch/live" o/r 16 < /dev/null > /dev/null 2>&1; rm "$HOME/.mergeworthy/steward"
+check "gh-watch-start in the steward's live dir binds the steward's folder to the same thread, keeping its cursor and session; outside T3 it leaves it" \
+  "thr-9 thr-9 5 none sess-old|thr-9" "$a|$(head -n1 "$T/t3watch/t3-thread")"
+GP=$(cat "$T/t3watch/live/gh-watch.pid" 2>/dev/null); ps -o args= -p "$GP" 2>/dev/null | grep -qx 'sleep 30' && kill "$GP"
 GP=$(cat "$T/t3watch/gh-watch.pid" 2>/dev/null); ps -o args= -p "$GP" 2>/dev/null | grep -qx 'sleep 30' && kill "$GP"
 # a daemon whose dir has no t3-thread (started before T3 delivery, or while t3 wasn't found) binds its session's thread on a pass
 # its PATH holds no real t3: with the stub moved away, the daemon finds none
