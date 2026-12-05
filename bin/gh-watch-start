@@ -62,11 +62,7 @@ if [ -n "${CLAUDE_CODE_SESSION_ID:-}" ]; then
   echo "$CLAUDE_CODE_SESSION_ID" > "$dir/session"
   # under T3 Code the watcher sends each event to the main session's thread (gh-watch.py's wake_thread), from the log's end on:
   # a send to a delegated task's thread would start the finished task again
-  python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import steward; steward.bind_watcher(sys.argv[2])' "$root/hooks" "$dir" || true
-  # every steward pass starts its live dir: the steward's folder, whose watcher wakes only for a new issue, wakes that pass too
-  python3 -c 'import os, sys; sys.path.insert(0, sys.argv[1]); import steward; s = steward.folder()
-if os.path.realpath(sys.argv[2]) == os.path.realpath(steward.live()) and os.path.exists(os.path.join(s, "events.log")):
-    open(os.path.join(s, "session"), "w").write(sys.argv[3] + "\n"); steward.bind_watcher(s)' "$root/hooks" "$dir" "$CLAUDE_CODE_SESSION_ID" || true
+  python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import steward; steward.bind_watcher(sys.argv[2]); steward.follow_live(sys.argv[2])' "$root/hooks" "$dir" || true
 fi
 reg=~/.claude/gh-watch-dirs.txt
 grep -qxF "$dir" "$reg" 2>/dev/null || echo "$dir" >> "$reg"
