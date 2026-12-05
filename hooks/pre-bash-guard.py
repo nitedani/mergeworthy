@@ -177,10 +177,10 @@ HU = r'(?:[oeö]?l(?:d+|j|jed|jad|j[áé]tok|j[eé]tek|j[üu]k))?'
 IMPERATIVE = {'merge': rf'merge{HU}', 'push': rf'push{HU}|release{HU}|publish{HU}', 'release': rf'release{HU}|publish{HU}',
               'ask-first': rf'update{HU}|restart{HU}|frissíts(?:d|ed|[eé]tek|[üu]k)?'}
 NEGATED = re.compile(r"\b(?:don'?t|\w+n['’]t|(?:does|did|should|would|could|is|are|was|were|has|have|had|must|need)nt|cant|wont|aint|do not|never|not|no|ne|nem|majd|várj|varj|wait|later|after|once|when|until|if|ha|miután)\b", re.I)
-# a hold clause opening with a question word ("why isn't it merged") asks about the action; "don't wait for me" holds nothing back
-OPEN = r"\W*(?:(?:please|pls|ok(?:ay)?|but|so|and|no|actually|(?:can|could|would|will) you|kérlek|kerlek|de)\W+)*"
-QUESTION = OPEN + r'(?:like\W+)?(?:why|who|how|what|which|where|miért|miert|hogyan|hogy|ki|mi|mit)\b'
-NO_WAIT = r"\b(?:don['’]?t wait(?: for me)?|ne v[áa]rj(?: r[áa]m)?(?: ezekkel)?)\b"
+# a clause opening with a question word ("why isn't it merged") asks about the action, a suggestion ("how about", "what if") excepted;
+# "don't wait for me" holds nothing back
+QUESTION = r"\W*(?:(?:but|so|and|like|actually|de)\W+)*(?:why|who|how|what|which|where|miért|miert|hogyan|hogy|ki|mi|mit)\b(?!\W+(?:about|if)\b)"
+NO_WAIT = r"\b(?:(?:don['’]?t|do not) wait(?: for me)?|ne v[áa]rj(?: r[áa]m)?(?: ezekkel)?)\b"
 # an ask opens a clause, after a list bullet, a please, a "let's" or a "can you" at most; "merge conflicts", "release notes" and "update plan"
 # name a thing, not the action
 LEAD = r"(?:[-*•]\s*)?(?:(?:please|pls|ok(?:ay)?|now|just|then|aztán|let['’]?s|let us|i want you to|i'd like you to|(?:can|could|would) you|go ahead and|you can|kérlek|kerlek|most)\W+)*"
@@ -193,8 +193,8 @@ PR_REF = re.compile(r'(?:github\.com/([\w.-]+/[\w.-]+)/pull/|gitlab\.com/([\w./-
 def asks(text, kind, repo=None, num=None, branch=None):
     """Whether text (a message the user typed) asks for kind on its target, read by the clauses (split at commas, semicolons and an "and"
     before a word) of each sentence holding kind's words, once URLs, `(Re-invocation of` lines and the word mergeworthy are taken out: False
-    when a clause negates them or puts them off, naming the target or none, and holds their words or the target or opens with the hold word,
-    not with a question word; any such clause makes an ask False too; True when a clause opens with them in an imperative form, the
+    when a clause negates them or puts them off, naming the target or none, unless it opens with a question word ("why isn't it merged");
+    True when a clause opens with them in an imperative form, the
     sentence is no question, and the clause names the target: PR num of repo when it (else the text) names PRs, the branch pushed when it
     names a branch (`to <branch>`, `<branch> branch`); else None."""
     refs = lambda t: [((m[1] or m[2] or m[3] or '').lower(), m[4]) for m in PR_REF.finditer(t)]
@@ -204,19 +204,15 @@ def asks(text, kind, repo=None, num=None, branch=None):
         if kind == 'merge': return refs(c)
         return {x for x in re.findall(r'\bto\s+(?:the\s+)?(?:branch\s+)?([\w./-]*[\w-])|([\w./-]*[\w-])\s+branch\b|([\w./-]*?\w)-(?:re|ra)\b', c.replace('`', ''), re.I) for x in x if x and x.lower() not in ('the', 'a', 'this', 'that')} if kind == 'push' else set()
     def hits(t): return any(r in ('', (repo or '').lower()) and n == str(num) for r, n in t) if kind == 'merge' else (branch or '') in t  # git's branch names are case-sensitive
-    held_any = found = False
+    found = None
     for s in re.split(r'(?<=[.!?])\s+|\n', text):
         if not re.search(words, bare(s), re.I): continue
         clauses = re.split(r'[,;]|\b(?:and|és)\b(?!\s*(?:[#!]\d|https?:|[\w.-]+/[\w./-]*[#!]\d))', s)
-        held = [c for c in clauses if NEGATED.search(bare(c))]
-        for c in held:
-            b = re.sub(NO_WAIT, ' ', bare(c), flags=re.I)
-            if not NEGATED.search(b) or named(c) and not hits(named(c)): continue
-            if not re.match(QUESTION, b, re.I) and (re.search(words, b, re.I) or named(c) or re.match(OPEN + NEGATED.pattern, b, re.I)): return False
-            held_any = True
+        held = [c for c in clauses if NEGATED.search(re.sub(NO_WAIT, ' ', bare(c), flags=re.I)) and not re.match(QUESTION, bare(c), re.I)]
+        if any(not named(c) or hits(named(c)) for c in held): return False
         found = found or not s.rstrip().endswith('?') and any(
-            c not in held and re.match(LEAD + rf'(?=(?:{IMPERATIVE[kind]})\b)' + words, bare(c).strip(), re.I) and (not (t := named(c) or (refs(text) if kind == 'merge' else [])) or hits(t)) for c in clauses)
-    return not held_any if found else None
+            c not in held and re.match(LEAD + rf'(?=(?:{IMPERATIVE[kind]})\b)' + words, bare(c).strip(), re.I) and (not (t := named(c) or (refs(text) if kind == 'merge' else [])) or hits(t)) for c in clauses) or None
+    return found
 
 def last_typed():
     """The message the user last typed in this session (t3_tasks.typed); '' with none."""
