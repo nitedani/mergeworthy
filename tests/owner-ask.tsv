@@ -1,5 +1,5 @@
 # What owner_ask.asks says of a message the user typed, one phrasing a line: action, target, verdict (True asks, False holds back, None neither),
-# text (\n a line break). The target is a merge's <repo>#<number> (<repo> alone for an MR named by its branch), a push's branch, - for a release
+# text (\n a line break). The target is a merge's <repo>#<number> as pre-bash-guard passes it (a GitLab project's path without gitlab.com/; <repo> alone for an MR named by its branch), a push's branch, - for a release
 # or an ask-first command (asks reads no target for them).
 merge	o/r#41	None	looks good
 merge	o/r#41	None	thanks
@@ -323,9 +323,8 @@ merge	o/r#41	True	Merge #41 into staging.
 ask-first	-	True	Update t3 to beta.
 merge	o/r#41	True	Merge https://github.com/o/r/pull/41?tab=files
 merge	o/r#41	True	Merge _#41_, please.
-merge	gitlab.com/o/r#41	None	Merge https://github.com/o/r/pull/41.
+merge	o/r#41	True	Merge https://github.com/o/r/pull/41.
 merge	o/r#41	True	Merge https://gitlab.com/o/r/-/merge_requests/41.
-merge	gitlab.com/o/r#41	None	Merge https://gitlab.com/o/r/-/merge_requests/41.
 release	-	True	Release nightly.
 release	-	True	Release v2.
 release	-	True	Release v1.2.0-rc.1+build.1.
