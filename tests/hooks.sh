@@ -5534,8 +5534,8 @@ rows = 0
 for i, l in enumerate(open(sys.argv[1] + "/tests/owner-ask.tsv"), 1):
     if not l.strip() or l.startswith("#"): continue
     a, t, want, x = l.rstrip("\n").split("\t", 3); rows += 1
-    r, _, num = t.partition("#")
-    got = owner_ask.asks(x.replace("\\n", "\n"), a, *((r, num or None) if a == "merge" else (None, None, t) if a == "push" else ()))
+    r, _, num = t.partition("#") if a == "merge" else (None, "", None)
+    got = owner_ask.asks(x.replace("\\n", "\n"), a, repo=r, num=num or None, branch=t if a == "push" else None)
     if str(got) != want: print(f"tests/owner-ask.tsv:{i}: {got}, want {want}: {x}")
 rows or print("tests/owner-ask.tsv has no rows")' "$R"; }
 check "each phrasing of tests/owner-ask.tsv gets its verdict from owner_ask.asks; a failing one is named by its line, a runner error or an empty table fails" "" "$(oa 2>&1 || echo "the runner exited $?")"
