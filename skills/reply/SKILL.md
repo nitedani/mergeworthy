@@ -48,7 +48,7 @@ The watcher (`task` step 5) writes each comment you owe to `events.log` and `rep
 ### Which comments
 
 Answer these, and nothing else:
-- **On a thread you opened:** every human's comment (maintainer, contributor, the user) and every inline finding of a review bot (a bot's summary comments ask nothing). A bot's finding is a reviewer's finding: run its case first (`review` step 3), then reply with the fix's commit or the output that declines it.
+- **On a thread you opened:** every human's comment and every review-bot inline finding (summary comments ask nothing). Judge bot findings by `code §Earn every line` first (decline out-of-scope or misuse asks with no alleged silent corruption without running; run the rest per `review` step 3, still declining or adding a 1-line usage error on silent corruption), then reply with the commit or decline.
 - **On a thread you only posted in:** a maintainer's comment (write access to the repo) or the user's.
 - **On a repo watched whole** (`owner/repo all` in `repos.txt`): every issue, PR and comment without the agent's badge.
 - **On any other thread:** the user's comment containing `/ai` or `/agent`.

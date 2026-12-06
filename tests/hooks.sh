@@ -3380,7 +3380,7 @@ ready() { prhead "$G2" "$FX/pr_view_5" https://github.com/o/r/pull/5; python3 -c
 check "BLOCK: gh pr ready with no step recorded" 2 "$(ready)"
 printf 'slice 1: no bug that counts\n' > "$T/v0.md"
 check "BLOCK: a Loop A output without NO BUGS" 1 "$(prs2 verify "$T/v0.md")"
-printf 'slice 1: no bug that counts\nNO BUGS\n' > "$T/v.md"; cp "$T/v.md" "$T/v-nostd.md"; std "$T/v.md"; check "BLOCK: a Loop A file without '## Standards read', naming the missing sentence" "1 1" "$(prs2 verify "$T/v-nostd.md") $(cd "$G2" && bash "$R/bin/pr-steps" verify "$T/v-nostd.md" 2>&1 | grep -c '^Every fix passes it.$')"; check "Loop A ending NO BUGS records" 0 "$(prs2 verify "$T/v.md")"
+printf 'slice 1: no bug that counts\nNO BUGS\n' > "$T/v.md"; cp "$T/v.md" "$T/v-nostd.md"; std "$T/v.md"; check "BLOCK: a Loop A file without '## Standards read', naming the missing sentence" "1 1" "$(prs2 verify "$T/v-nostd.md") $(cd "$G2" && bash "$R/bin/pr-steps" verify "$T/v-nostd.md" 2>&1 | grep -c '^Every fix passes it — no code for contrived cases or caller API misuse')"; check "Loop A ending NO BUGS records" 0 "$(prs2 verify "$T/v.md")"
 printf '| vike() | 5 ⇒ 8 | abc | why |\n✅ vike()\nnothing worth changing\n## Root cause\n- none\nPre-1.0 shims: none\nCLEAN\n' > "$T/rf.md"; std "$T/rf.md"; check "Loop B's shape report records" 0 "$(prs2 shape "$T/rf.md")"
 printf 'NO LOOP B COMMITS\n' > "$T/rv.md"; check "Loop A again, with no Loop B commits, records" 0 "$(prs2 reverify "$T/rv.md")"
 printf 'Maintainer: hi-ogawa\nCLEAN\n' > "$T/fr0.md"; std "$T/fr0.md"; check "BLOCK: a fresh read without MERGE AS IS: yes" 1 "$(prs2 fresh "$T/fr0.md")"

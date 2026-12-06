@@ -765,7 +765,7 @@ def block_drift(hot, pushed=None):
     allows = lambda may: f" (its recorded plan allows {may})" if may > LIMIT else ''
     (first, (n, may)), *rest = hot.items()
     block(f"{first} {'got' if pushed else 'would get'} a {n}th change{allows(may)}{''.join(f', {f} a {c}th{allows(m)}' for f, (c, m) in rest)} on {pushed or 'this branch'}: "
-          "patch after patch in one place is drift. Run the finality pass (mergeworthy:finality steps 2-3) on it and record its plan with "
+          "patch after patch in one place is drift (strip review-round accretion per code §Earn every line: decline contrived cases, or 1-line usage error on silent-corruption misuse). Run the finality pass (mergeworthy:finality steps 2-3) on it and record its plan with "
           f"`pr-steps finality <the plan>` {f'with {pushed} checked out' if pushed else 'on this head'} before Phase C's commits")
 
 def repo_of(url):
