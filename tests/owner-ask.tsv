@@ -1,0 +1,360 @@
+# What owner_ask.asks says of a message the user typed, one phrasing a line: action, target, verdict (True asks, False holds back, None neither),
+# text (\n a line break). The target is a merge's <repo>#<number> as pre-bash-guard passes it (a GitLab project's path without gitlab.com/; <repo> alone for an MR named by its branch), a push's branch, - for a release
+# or an ask-first command (asks reads no target for them).
+merge	o/r#41	None	looks good
+merge	o/r#41	None	thanks
+merge	o/r#41	True	Don't merge #40. Merge #41.
+merge	o/r#41	True	merge it
+merge	o/r#41	True	Let’s merge #41.
+merge	o/r#41	True	- Merge #41.
+merge	o/r#41	True	I want you to merge #41.
+merge	o/r#41	True	kérlek mergeld
+merge	o/r#41	True	mergeld kerlek
+merge	o/r#41	True	https://github.com/o/r/pull/41 merge and release
+merge	o/r#41	None	merge #40
+merge	o/r#41	None	is #41 merged?
+merge	o/r#41	False	don't merge it yet
+merge	o/r#41	False	ne mergeld
+merge	o/r#41	False	nem kell mergelni
+merge	o/r#41	False	majd en mergelem
+merge	o/r#41	None	Review #41. Merge #40.
+merge	o/r#41	None	Merge #40, and review #41.
+merge	o/r#41	False	Merge it, but not before CI passes.
+merge	o/r#41	None	No merging until I approve.
+merge	o/r#41	None	Please hold off on the merge.
+merge	o/r#41	None	I want to see the PR before it is merged.
+merge	o/r#41	None	Merge https://github.com/o/r/pull/41?
+merge	o/r#41	None	Merge https://github.com/o/pkg/pull/41
+merge	o/r#41	None	wait, not yet
+merge	o/r#41	None	Resolve the merge conflicts.
+merge	o/r#41	False	Merge #41 after I review it.
+merge	o/r#41	None	the merge went fine
+merge	o/r#41	None	land PR #23
+merge	o/r#41	None	for now lets just merge the sentry pr and release it
+merge	o/r#41	None	ok so for now just merge it
+merge	o/r#41	None	so merge it
+merge	o/r#41	None	yes merge
+merge	o/r#41	None	yes please merge it
+merge	o/r#41	None	also merge #41
+merge	o/r#41	None	alright merge it
+merge	o/r#41	None	akkor mergeld
+merge	o/r#41	None	will you merge it
+merge	o/r#41	None	I need you to merge #41
+merge	o/r#41	None	feel free to merge
+merge	o/r#41	False	Merge #41, then tell me if CI fails.
+merge	o/r#41	False	merge it and ping me once it is in
+merge	o/r#41	False	merge it, let me know when it is done
+merge	o/r#41	False	merge it and tell me if it does not go through
+merge	o/r#41	False	mergeld, majd szólj ha kész
+merge	o/r#41	True	mergeld, ne varj ram
+merge	o/r#41	False	merge it, no need to wait for me
+merge	o/r#41	True	merge it, don't wait for CI
+merge	o/r#41	None	for now merge #40
+merge	o/r#41	False	for now dont merge
+merge	o/r#41	None	for now leave the merge
+merge	o/r#41	False	Merge it, but only if CI passes
+merge	o/r#41	False	merge it, after I look
+merge	o/r#41	False	Merge #41 when CI is green
+merge	o/r#41	False	merge it, though maybe wait for CI
+merge	o/r#41	False	merge it, but later
+merge	o/r#41	False	merge it, only do it if CI is green
+merge	o/r#41	False	merge it, check if CI is green after
+merge	o/r#41	False	merge it, let me know, wait actually dont
+merge	o/r#41	False	ping me, dont merge
+merge	o/r#41	False	tell me when you merge it
+merge	o/r#41	None	did you merge it
+merge	o/r#41	None	should we merge this
+merge	o/r#41	None	is it safe to merge
+merge	o/r#41	None	how do I merge this
+merge	o/r#41	None	ready to merge
+merge	o/r#41	None	revert merge
+merge	o/r#41	None	cancel the merge
+merge	o/r#41	None	avoid merge commits
+merge	o/r#41	None	I'll merge it
+merge	o/r#41	None	I merged origin/main into this branch
+push	main	True	push nothing, I push
+push	main	True	push nothing
+merge	o/r#41	None	I'll merge it for you
+merge	o/r#41	None	so the merge went fine
+merge	o/r#41	None	ok the merge is done
+merge	o/r#41	None	yes merged
+merge	o/r#41	None	great merge
+merge	o/r#41	None	next merge should be clean
+merge	o/r#41	None	Don't merge #40.
+merge	o/r#41	False	Dont merge pr when ready, I want to see it.
+merge	o/r#41	False	Don't merge #41.
+merge	o/r#41	False	I don't want it merged yet.
+merge	o/r#41	True	merge #41
+merge	o/r#41	None	Merge o/r!40.
+merge	o/r#41	None	merge !40
+merge	o/r#41	True	merge !41
+release	-	False	release notes kellenek, ne publisholj
+release	-	None	Write release notes for v1.2.0.
+release	-	None	Release notes for v1.2.0, please.
+release	-	True	release 1.2.0 please
+release	-	None	Released v1.2.0 yesterday.
+release	-	None	Published v1.2.0 yesterday.
+release	-	False	Release v1.2.0. It must not be released until I approve it.
+release	-	False	Publish v1.2.0. It must not be published until I approve it.
+release	-	True	for now lets just merge the sentry pr and release it
+release	-	None	so release
+release	-	False	release it and tell me when it is out
+release	-	None	for now release notes only
+release	-	None	great release
+release	-	None	next release should include it
+release	-	None	cancel release
+release	-	None	yes release notes
+release	-	True	release it
+push	main	None	looks good
+push	main	None	Released and pushed.
+push	main	None	Published and pushed to main.
+push	main	None	Pushed to main.
+push	main	True	push it to main
+push	main	None	Push the feature branch.
+push	main	None	Push to scratch.
+push	main	None	Push to MAIN.
+push	main	True	Push to branch main, and open the PR.
+push	main	True	Don't push the scratch branch. Push to main.
+push	main	None	Push to `scratch`.
+push	main	True	Push to main.
+push	main	None	for now just push
+push	main	True	for now lets just merge the sentry pr and release it
+push	main	None	for now push to scratch
+push	main	None	Don't push to scratch.
+push	main	None	Don’t push to `scratch`.
+push	main	True	push
+ask-first	-	None	is the t3 fix built yet?
+ask-first	-	True	update t3
+ask-first	-	None	should we update t3?
+ask-first	-	False	ne frissítsd még
+ask-first	-	None	Review the update plan.
+ask-first	-	None	Claude Code 2.1.319\nupdated 6 d ago
+ask-first	-	None	for now just update t3
+ask-first	-	False	restart it and tell me if it fails
+ask-first	-	True	update
+merge	o/r#41	True	Merge the mergeworthy PR #41
+merge	o/r#41	None	the mergeworthy steward is slow
+merge	o/r#41	None	(Re-invocation of /loop merge it)
+merge	o/r#41	True	(Re-invocation of /loop)\nmerge it
+push	main	None	push back on that
+push	main	None	push for a fix
+merge	o/r#41	None	who merged #41
+merge	o/r#41	False	Please wait for my approval, the PR is ready to merge.
+merge	o/r#41	None	Please wait until I approve. #41 is ready to merge.
+merge	o/r#41	False	Once I approve, it can be merged
+push	main	False	Please wait for my approval, this commit is ready to push to main
+push	main	False	Not to main, this commit can be pushed.
+merge	o/r#41	False	Merge #41, and wait before changing the docs.
+merge	o/r#41	None	hold on, I havent looked, merging can come after
+merge	o/r#41	False	shouldnt merge 41 yet
+merge	o/r#41	None	why merge it now? wait
+merge	o/r#41	None	Why don’t these checks finish faster, can you merge #41?
+merge	o/r#41	False	isnt it merged yet?
+merge	o/r#41	False	Merge #41. CI is not green, the merge is fine though.
+merge	o/r#41	False	I havent looked at #41, the merge is fine though
+merge	o/r#41	None	the PR is ready to merge, tell me before you proceed
+merge	o/r#41	False	CI isnt green, merge #41?
+merge	o/r#41	None	why doesnt it actually check the threads, github and local chat interactions, and try to steer the library so it understands the user more and gets the PRS merged quicker? was there an incentive at all?
+merge	o/r#41	None	why isnt 41 merged yet
+merge	o/r#41	None	Why are our PRs getting merged so slowly?
+merge	o/r#41	None	Why isn’t the queue faster, merges are taking hours?
+push	main	None	Why is CI slow, pushes take much longer now?
+merge	o/r#41	False	it doesnt check the threads, and PRs get merged slowly
+merge	o/r#41	False	CI is not green, the merge is fine though
+merge	o/r#41	None	why would you merge it before I look?
+merge	o/r#41	False	why did you merge #41?
+merge	o/r#41	True	merge #41. why is the merge so slow
+merge	o/r#41	False	Merge #41, no rush.
+merge	o/r#41	True	Merge #41. Don't.
+merge	o/r#41	True	Review #41. Merge it.
+merge	o/r	True	merge it
+merge	o/r	None	merge !41
+ask-first	-	True	update the README
+release	-	True	Publish the blog post
+merge	o/r#41	False	Merge it, tell me if that would break the build before proceeding
+merge	o/r#41	False	Merge it, then ping me to discuss when it can go in
+merge	o/r#41	None	So merge is blocked on CI
+merge	o/r#41	True	Merge #41. So merge is blocked on CI.
+release	-	None	So release is out
+merge	o/r#41	None	Will you merge it or will I
+release	-	None	For now release prep only
+merge	o/r#41	None	For now merge PR 40
+merge	o/r#41	False	Don't merge PR 40. Merge #41.
+merge	o/r#41	None	I need you to merge main into this branch
+push	main	None	For now push scratch
+release	-	None	For now release v1.2.0
+ask-first	-	None	For now update the README
+merge	o/r#41	None	For now merge #41 only as a last resort
+merge	o/r#41	True	Merge #41 only with my approval
+merge	o/r#41	True	Merge #41. Wait for CI.
+merge	o/r#41	False	Merge it, then tell me when it is merged
+merge	o/r#41	False	Merge #41, then tell me when #41 is in
+merge	o/r#41	False	Merge it then tell me if CI fails
+merge	o/r#41	True	Merge it, but don’t wait for CI
+merge	o/r#41	False	Merge it, but don't wait until CI passes
+merge	o/r#41	None	Will you merge #41?
+merge	o/r#41	None	Can you merge #41?
+merge	o/r#41	True	mergeld be az osszes mergeworthy prt kerlek amint tudod
+release	-	True	can you please release a minor of vike-react-sentry
+push	main	True	can you please release a minor of vike-react-sentry
+release	-	True	please release vike-react-apollo
+push	main	True	please release vike-react-apollo
+push	main	True	push scratch
+release	-	True	release is out
+merge	o/r#41	True	Merge requestet nyitni kell, mindenképpen atól, hogy github, gitlab az teljesen mindegy.
+merge	o/r#41	True	Igen, frissítsed és akkor kezdhetted a feladatokat, ahogy tudod csinálni az elkészíthetőeket. Merge Requestekben és hatékonyan fürgén csinál meg őket.
+ask-first	-	True	Igen, frissítsed és akkor kezdhetted a feladatokat, ahogy tudod csinálni az elkészíthetőeket. Merge Requestekben és hatékonyan fürgén csinál meg őket.
+merge	o/r#41	None	GitHub's own "mergeable" only compares against main.\nTHATS EXACTLY WHAT I WANT. WHY IS THAT AN ISSUE?
+merge	nitedani/t3code#6	None	The only thing waiting on you is still the merge of [nitedani/t3code#6](https://github.com/nitedani/t3code/pull/6).\n\nWHY IS IT WAITIN ON ME. DO YOUR THING
+merge	o/r#41	None	The most reliable way to stop OOM crashes is to turn off ballooning.\nStop allocating every last byte to the VM.
+merge	o/r#41	True	Merge #41. Stop.
+push	main	True	Push main.
+push	main	True	Push main, please.
+push	main	True	Push légyszi
+push	main	True	Push kérlek
+push	main	True	Push scratch.
+push	main	True	Push main.backup
+release	-	True	Release v1.2.0-rc.1
+release	-	True	Release v1.2.0-rc.1.
+release	-	True	Release v1.2.0.
+merge	o/r#41	True	Merge `#41`.
+merge	o/r#41	True	Merge `!41`
+merge	o/r#41	None	Merge `#40`.
+release	-	True	Release `v1.2.0`.
+ask-first	-	True	Restart `t3code` please.
+push	main	True	Push to `main`.
+merge	o/r#41	True	Merge all the PRs.
+merge	o/r#41	True	merge all of the prs please
+push	main	True	Push all the commits.
+push	main	True	push all changes
+merge	o/r#41	True	Merge all the other PRs.
+merge	o/r#41	True	Merge #41 - then tell me how it went.
+merge	o/r#41	True	Please merge #41 AND send me the result.
+merge	o/r#41	True	Merge #41 -- thanks
+merge	o/r#41	False	Merge it THEN tell me if CI fails
+merge	o/r#41	False	Don't merge #41 - wait for CI
+merge	o/r#41	False	Merge #41. Then tell me when you merge it.
+merge	o/r#41	False	merge it and let me know when you merge it
+merge	o/r#41	True	Merge #41. Tell me before you merge it.
+merge	o/r#41	True	merge PR-40
+merge	o/r#41	True	merge the 40 pr
+merge	o/r#41	True	merge the fix-40 pr
+merge	o/r#41	True	merge the sentry-40 pr
+merge	o/r#41	True	merge https://example.com/o/r/pull/40
+merge	o/r#41	True	merge it into release/2.x
+merge	o/r#41	True	merge it to v2
+push	main	True	Push today/fix.
+push	main	True	Push thanks.release.
+push	main	True	push now/fix
+push	main	True	push asap/fix
+push	main	True	push please/fix
+push	main	True	push it today/fix
+push	main	True	push all x/y
+push	release-THEN-next	True	Push to release-THEN-next.
+release	-	True	release 2
+release	-	True	release v2
+release	-	True	release v1
+release	-	True	release rc1
+release	-	True	release 1,2,0
+release	-	True	release @vike/react
+ask-first	-	True	update t3 to 1.2
+release	-	True	release prep
+release	-	True	release first
+release	-	True	release is
+merge	o/r#41	True	Merge #41 into main
+merge	o/r#41	True	mergeld a #41-et
+merge	o/r#41	None	Review #40. Merge it.
+merge	o/r#41	True	merge #41 and #42
+merge	o/r#41	True	merge it and stop
+push	main	None	push back on nits, or do we not have that rule?
+merge	o/r#41	True	(Re-invocation of /loop don't merge it)\nmerge it
+merge	o/r#41	None	Can you merge it, or should I?
+merge	o/r#41	None	Could you merge #41, or is CI still red?
+push	main	None	Can you push it to main, or should I?
+release	-	None	Can you release it, or should I?
+ask-first	-	None	Can you update t3, or should I?
+push	main	True	push to main tomorrow
+push	main	True	push it tomorrow
+release	-	True	release it monday
+release	-	True	release v1.2.0 eventually
+release	-	True	release 1.2.0 of other-pkg
+merge	o/r#41	True	Merge it tomorrow morning.
+merge	o/r#41	True	Merge it, unless CI fails.
+merge	o/r#41	True	Merge it, provided CI passes.
+merge	o/r#41	True	merge it, but check CI first
+merge	o/r#41	True	Merge it, tomorrow.
+merge	o/r#41	True	Let me look at it first, then merge.
+push	main	True	push to main, unless CI fails
+merge	o/r#41	None	Ask me before you merge it.
+merge	o/r#41	None	Check with me before merging #41.
+merge	o/r#41	None	tell me if that would break the build before proceeding
+merge	o/r#41	True	Tell me before you proceed. Merge it.
+merge	o/r#41	True	Merge — blocked by CI
+push	main	True	Push to main — blocked
+merge	o/r#41	True	merge it, see https://ci.example/run/5
+merge	o/r#41	True	Merge #41, #40 too
+merge	o/r#41	True	merge it or release it
+merge	o/r#41	True	merge https://github.com/o/r/pull/41/
+merge	o/r#41	True	merge https://github.com/o/r/pull/41/checks
+merge	o/r#41	True	merge https://github.com/o/r/pull/41/files
+merge	o/r#41	True	merge https://github.com/o/r/pull/41#issuecomment-123
+merge	o/r#41	None	merge https://github.com/o/r/pull/40/files
+merge	o/r#41	True	merge (#41)
+push	main	True	push to "main"
+ask-first	-	True	frissítsd a t3-at
+ask-first	-	True	frissítsd a t3-at opensource-on
+ask-first	-	True	update t3 on opensource
+ask-first	-	True	update t3-update
+ask-first	-	True	restart t3code.service
+push	main	True	pushold a main-re
+push	main	True	pushold main-be
+push	main	True	pushold scratch-be
+merge	o/r#41	True	Merge #41 — thanks
+push	main	True	Push to main – thanks
+merge	o/r#41	None	merge it, or should I?
+release	-	True	https://github.com/o/r/pull/41 merge and release
+push	main	True	https://github.com/o/r/pull/41 merge and release
+merge	o/r#41	True	merge it then tomorrow
+merge	o/r#41	False	merge it and later the docs
+merge	o/r#41	True	merge it, then on monday the docs
+merge	o/r#41	True	mergeld, és holnap a docs-ot
+merge	o/r#41	None	Merge it then?
+merge	o/r#41	True	Merge #41 into staging.
+ask-first	-	True	Update t3 to beta.
+merge	o/r#41	True	Merge https://github.com/o/r/pull/41?tab=files
+merge	o/r#41	True	Merge _#41_, please.
+merge	o/r#41	True	Merge https://github.com/o/r/pull/41.
+merge	o/r#41	True	Merge https://gitlab.com/o/r/-/merge_requests/41.
+release	-	True	Release nightly.
+release	-	True	Release v2.
+release	-	True	Release v1.2.0-rc.1+build.1.
+release	-	True	Release other.
+ask-first	-	True	Restart t3
+ask-first	-	True	Update t3code.service.
+merge	o/r#41	True	Merge #41. No, hold off.
+merge	o/r#41	True	Merge #41. Actually, wait.
+merge	o/r#41	True	Merge #41. Not until CI is green.
+merge	o/r#41	True	Merge #41. Please do not proceed.
+merge	o/r#41	None	Can you hold off on #41?
+merge	o/r#41	None	Can you merge #41? Or should I?
+merge	o/r#41	True	Merge #41. Can you tell me before you proceed?
+merge	o/r#41	True	Merge #41. I'd like you to tell me before you proceed.
+merge	o/r#41	True	Merge #41. Let me review #42 before merging.
+merge	o/r#41	None	Don't merge until #42 is green.
+merge	o/r#41	False	Don't merge #41, why is CI still red?
+push	main	True	Push nothing.
+push	main	True	Pusholj semmit.
+push	main	False	Don't push before tests.
+push	main	None	Don't push until the scratch branch is green.
+push	main	False	Push to main. Dont push without CI.
+push	main	None	I'll push it.
+push	main	True	Push tomorrow.
+push	main	True	Push it.
+push	main	True	Push please.
+merge	o/r#41	True	Go ahead and merge #41.
+merge	o/r#41	None	Let me know how you merge #41.
+merge	o/r#41	False	When did you merge #41?
+merge	o/r#41	None	Which PR should we not merge?
+ask-first	-	True	Update t3.
+merge	o/r#41	None	“Merge #41.”
+merge	o/r#41	None	"Merge #41 now."

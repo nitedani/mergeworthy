@@ -5531,6 +5531,16 @@ for i in 1 2 3 4 5; do echo "e$i" >> "$SE2/a.py"; rc "$SE2" -am "e$i"; done; ech
 check "the change after a message-amended merge holding finality passes; BLOCK: the 6th change since a message-amended empty commit's review" "0 2" "$rg $(bg 'git commit -m e6' "$SE2")"
 # ---------- pre-bash-guard: a merge, a push to the default branch or a release, in a repo with a project file, and a command ~/.mergeworthy/ask-first lists, run on the owner's ask ----------
 # the ask: the message the user last typed (not a T3 prompt or a tool result), a sentence with the words that is no question and has no negation; or the project file's `## Merging` order
+oa() { python3 -c 'import sys; sys.path.insert(0, sys.argv[1] + "/hooks"); import owner_ask
+rows = 0
+for i, l in enumerate(open(sys.argv[1] + "/tests/owner-ask.tsv"), 1):
+    if not l.strip() or l.startswith("#"): continue
+    a, t, want, x = l.rstrip("\n").split("\t", 3); rows += 1
+    r, _, num = t.partition("#") if a == "merge" else (None, "", None)
+    got = owner_ask.asks(x.replace("\\n", "\n"), a, repo=r, num=num or None, branch=t if a == "push" else None)
+    if str(got) != want: print(f"tests/owner-ask.tsv:{i}: {got}, want {want}: {x}")
+rows or print("tests/owner-ask.tsv has no rows")' "$R"; }
+check "each phrasing of tests/owner-ask.tsv gets its verdict from owner_ask.asks; a failing one is named by its line, a runner error or an empty table fails" "" "$(oa 2>&1 || echo "the runner exited $?")"
 said() { # the messages the user typed, in order: the session's transcript, a tool result after them
   python3 -c 'import json,sys
 for m in sys.argv[1:]: print(json.dumps({"type":"user","message":{"role":"user","content":m}})); print(json.dumps({"type":"assistant","message":{"content":[{"type":"text","text":"ok"}]}}))
