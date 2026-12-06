@@ -189,12 +189,16 @@ fi
 is_pass() { grep -q '✅' "$1" && grep -Eq '([0-9]+|\bnew) *(⇒|=>) *([0-9]+|removed|new|n/a)' "$1" && ! grep -Eiq '\| *([0-9]+ *)?= *\||unchanged since' "$1"; }
 # A pass's report rates one item per rating row (each table cell before the rating, or the text before it) and has the '## Root cause' of code §Root cause
 one_per_row_root_cause() { python3 - "$1" <<'EOF' || exit 1
-import re, sys
+import keyword, re, sys
 path = sys.argv[1]; s = open(path).read()
 ask = '(mergeworthy delegate/shape.md)'
 count = re.compile(r'\(\s*\d+\s+(fns?|functions?|helpers?|methods?|files?)\b[^)]*\)', re.I)
-# a commit sha is a reference, never an item; a path, a file.ext or a :line locates the one item beside it
-kind = lambda span: 'sha' if re.fullmatch(r'`[0-9a-f]{7,40}`', span) else 'place' if re.search(r'/|\w\.\w+|:\d', span) else 'name'
+# a commit sha is a reference and a reserved word is syntax (`try`/`catch` is one construct), never an item;
+# a path, a file.ext or a :line locates the one item beside it
+reserved = set(keyword.kwlist) | set('''await break case catch class const continue debugger default delete do else enum export extends
+  false finally for function if import in instanceof let new null return static super switch this throw true try typeof var void while
+  with yield async'''.split())
+kind = lambda span: 'ref' if re.fullmatch(r'`[0-9a-f]{7,40}`', span) or span.strip('`') in reserved else 'place' if re.search(r'/|\w\.\w+|:\d', span) else 'name'
 # a quoted title, a test title after 'it:' or a link whose text is a sentence (three words outside its code spans) names one item: its spans are words of it
 title = lambda m: m[0].replace('`', '') if len(re.findall(r"\b(?!and\b)[A-Za-z][\w'’-]*", re.sub(r'`[^`\n]+`', '', m[0]))) >= 3 else m[0]
 def grouped(item):
@@ -204,7 +208,7 @@ def grouped(item):
     spans = list(re.finditer(r'`[^`\n]+`', item))
     words = [w for w in re.split(r'\s*(?:,|\band\b)\s*', item) if w]
     ident = lambda w: re.fullmatch(r'\w+(\(\))?', w) and (w.endswith('()') or '_' in w or re.search('[A-Z]', w[1:]))
-    return count.search(item) or len(words) > 1 and all(map(ident, words)) or any(re.fullmatch(r'\s*(,|&|\+|/|and)\s*', item[a.end():b.start()], re.I) and kind(a[0]) == kind(b[0]) != 'sha'
+    return count.search(item) or len(words) > 1 and all(map(ident, words)) or any(re.fullmatch(r'\s*(,|&|\+|/|and)\s*', item[a.end():b.start()], re.I) and kind(a[0]) == kind(b[0]) != 'ref'
                                      for a, b in zip(spans, spans[1:]))
 for line in s.splitlines():
     # a prose line (no table row or bullet) rating out of ten ('Overall shape 6/10 ⇒ 7.5/10') gives the pass's overall score, not an item's
