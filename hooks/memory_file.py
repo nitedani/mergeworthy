@@ -65,13 +65,6 @@ def texts(o):
 
 HANDOFF = 'Context handoff ('  # how T3 Code opens the session it hands a thread to
 RELAY = '[T3 Code: the agent in T3 thread "{}" sent this message'  # how T3 Code opens a prompt the thread's agent sends another session
-WRAPPED = re.compile(r'<t3_code_instructions>.*?</t3_code_instructions>\s*<user_request>\n?(.*?)</user_request>', re.S)
-
-def request(t):
-    """A prompt's request: the text inside <user_request> where T3 Code prepends its instructions (Antigravity), else the text."""
-    m = WRAPPED.match(t)
-    return m[1] if m else t
-
 def orchestrator(line, tid, cwd=None):
     """A log line that marks a later session of the orchestrator: a prompt naming its thread (T3 Code's context handoff).
     A child session's log names the thread only in T3's relay header and tool output. In the other provider's folder (cwd,
@@ -82,7 +75,7 @@ def orchestrator(line, tid, cwd=None):
     try: o = json.loads(line)
     except ValueError: return False
     if not prompt(o): return False
-    asks = [request(t) for t in texts(o)]
+    asks = texts(o)
     if cwd is None: return any(tid in t and not t.startswith(RELAY.format(tid)) for t in asks)
     at = o.get('cwd') or ''
     return (at == cwd or at.startswith(cwd.rstrip('/') + '/')) and any(t.startswith(HANDOFF) and tid in t for t in asks)

@@ -62,7 +62,7 @@ python3 - "$HOME/.mergeworthy/agy/a1.jsonl" "$(iso '-1 hours')" <<'EOF'
 import json, sys
 path, t = sys.argv[1:]
 with open(path, 'w') as f:
-    for e in [{'type': 'user', 'timestamp': t, 'promptSource': 'typed', 'message': {'role': 'user', 'content': '<t3_code_instructions>\nmode: Default\n</t3_code_instructions>\n\n<user_request>\nwhy are you asking me? just do it\n</user_request>'}},
+    for e in [{'type': 'user', 'timestamp': t, 'promptSource': 'typed', 'message': {'role': 'user', 'content': 'why are you asking me? just do it'}},
               {'type': 'user', 'timestamp': t, 'message': {'role': 'user', 'content': 'Stop hook feedback: why is it wrong'}},
               {'type': 'user', 'timestamp': t, 'message': {'role': 'user', 'content': 'fix it the other way'}},
               {'type': 'user', 'timestamp': t, 'promptSource': 'typed', 'message': {'role': 'user', 'content': '[T3 Code: the agent in T3 thread "x" sent this message, not the user.]\n\nwhy did it stop'}},
@@ -72,7 +72,7 @@ EOF
 printf -- '---\nname: feedback-x\ndescription: never ask before a push\n---\nbody\n' > "$HOME/.claude/projects/p/memory/feedback_push.md"
 printf -- '---\ndescription: an old one\n---\n' > "$HOME/.claude/projects/p/memory/feedback_old.md"; touch -d '-2 days' "$HOME/.claude/projects/p/memory/feedback_old.md"
 out=$(python3 "$R/bin/steward" sessions --since "$(iso '-1 day')")
-check "sessions: an Antigravity log's typed turn is listed without T3's wrapping; a turn not typed, or one a program relayed, isn't" "1 0 0 0" \
+check "sessions: an Antigravity log's typed turn is listed; a turn not typed, or one a program relayed, isn't" "1 0 0 0" \
   "$(echo "$out" | grep -c '/agy/a1.jsonl:1'$'\t''correction'$'\t''why are you asking me? just do it$') $(echo "$out" | grep -c 'a1.jsonl:2') $(echo "$out" | grep -c 'a1.jsonl:3') $(echo "$out" | grep -c 'a1.jsonl:4')"
 check "sessions: a feedback memory file written since --since is listed with its description, an older one isn't" "1 0" \
   "$(echo "$out" | grep -c '^~/.claude/projects/p/memory/feedback_push.md'$'\t''.*'$'\t''never ask before a push$') $(echo "$out" | grep -c feedback_old)"
