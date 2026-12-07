@@ -11,7 +11,7 @@ Its length: <the `length:` line post-lint's pass printed at post step 2>. A find
 Check facts and noise, not word choice. Each finding: the sentence, what's wrong, what it should say.
 <Round 1: Every finding, exhaustively.> <Round 2 or later: the previous review <its path>, its ledger <path> and the diff since: confirm its fixes; report only a blocker or what they broke.>
 
-- Claims: every claim against code (file:line or command + output), the thread and evidence. Every attribution (who said/proposed/agreed what) against thread-context.md permalinks (a plain `@`-mention pinging the owner or a maintainer is not an attribution, so don't flag it here unless it breaks a maintainer request).
+- Claims: every claim against code (file:line or command + output), the thread and evidence. Every attribution (who said/proposed/agreed what) against thread-context.md permalinks (a plain `@`-mention of the owner or a maintainer is no attribution: flag it only for a wrong recipient or a broken maintainer request).
 - Refactor result: after a maintainer's refactor ask, the post shows the table of the newest pass recorded since (<its report>).
 - Noise:
   - every con or risk names who hits it today, or is cut;
