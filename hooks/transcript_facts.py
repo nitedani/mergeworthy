@@ -43,6 +43,7 @@ class Facts:
         # the background commands and Monitors this session started, and the ones that ended
         self.monitor_ids, self.monitors, self.dead, self.wakers = (j.get(k, {}) for k in ('monitor_ids', 'monitors', 'dead', 'wakers'))
         self.commands, self.monitor_cmds = j.get('commands', []), j.get('monitor_cmds', [])
+        self.edited = j.get('edited', [])  # the files its Write, Edit and NotebookEdit calls name
         self.opened_task, self.delegated = j.get('opened_task', False), j.get('delegated', False)
         self.last, self.last_user = j.get('last', ''), j.get('last_user', '')  # the agent's last text; the user's own last message (t3_tasks.typed)
         self.forks_before_last = j.get('forks_before_last', {})  # the GENUINE-FORK lines of every text the agent wrote but the last
@@ -117,6 +118,7 @@ class Facts:
                 if x.get('name', '').endswith('delegate_task'): self.delegate_ids[x.get('id')] = 1  # its result names the model it ran on
                 if x.get('name') == 'Bash' and posts(i.get('command', '')): self.posted, self.posted_at = True, e.get('timestamp') or ''
                 if x.get('name') == 'Bash': self.commands.append(i.get('command', ''))
+                if x.get('name') in ('Write', 'Edit', 'NotebookEdit'): self.edited.append(i.get('file_path') or i.get('notebook_path') or '')
                 if x.get('name') == 'Skill' and str(i.get('skill', '')) in ('task', 'mergeworthy:task'): self.opened_task = True
                 if x.get('name') == 'Monitor' and 'events.log' in i.get('command', ''):
                     self.monitor_ids[x.get('id')] = 1
