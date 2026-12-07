@@ -5164,6 +5164,10 @@ tr_cmd 'cd ~/.mergeworthy/work/tilde && git push origin HEAD:fix'
 check "a session that pushed from a work folder it spelled with ~, which has a scope.md, isn't told to write one" "0 0" "$(slj 'Pushed the fix.') $(grep -c 'no work folder it used has a scope.md' "$T/err")"
 check "the same with the folder spelled \$HOME/... and \${HOME}/..." "0 0 0 0" \
   "$(tr_cmd 'cd "$HOME/.mergeworthy/work/tilde" && git push origin HEAD:fix'; slj 'Pushed the fix.') $(grep -c 'no work folder it used has a scope.md' "$T/err") $(tr_cmd 'cd ${HOME}/.mergeworthy/work/tilde && git push origin HEAD:fix'; slj 'Pushed the fix.') $(grep -c 'no work folder it used has a scope.md' "$T/err")"
+# a work folder the session touched only with the Write tool, writing its scope.md, counts (an Antigravity session, 2026-12-06)
+mkdir -p "$HOME/.mergeworthy/work/written"; printf 'Tier: S, because one fix\n' > "$HOME/.mergeworthy/work/written/scope.md"
+python3 -c 'import json,sys; print(json.dumps({"type":"user","message":{"content":"go"}})); print(json.dumps({"type":"assistant","message":{"content":[{"type":"tool_use","name":"Skill","id":"k1","input":{"skill":"mergeworthy:task"}},{"type":"tool_use","name":"Write","id":"w1","input":{"file_path":sys.argv[1],"content":"Tier: S, because one fix\n"}}]}}))' "$HOME/.mergeworthy/work/written/scope.md" > "$T/tr.jsonl"
+check "a session whose only touch of its work folder is a Write of its scope.md isn't told to write one" "0 0" "$(slj 'Done.') $(grep -c 'no work folder it used has a scope.md' "$T/err")"
 # a plain question answered (no task, work folder, push, post, watcher or agent) is no mergeworthy work: no check-in, no hand-back check
 qa() { python3 -c 'import json,sys
 print(json.dumps({"type":"user","message":{"content":"can you access ssh the opensource machine?"}}))
