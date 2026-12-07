@@ -20,6 +20,8 @@ LIVE = 600  # a step first seen within this many seconds of agy's time for it is
 DIR = os.path.expanduser('~/.mergeworthy/agy')  # each conversation's Claude Code transcript (.jsonl), queued checks (.post), what they said (.said), step times (.seen)
 HEADER = re.compile(r'\A(?:(?:Created|Completed) At: .*\n)*')
 STARTED = re.compile(r'^Tool is running as a background task with task id: (\S+)$', re.M)
+# a USER_INPUT step's typed text, in agy's tag or, when T3 Code sent it, after T3's instructions in its own (its runtime_info follows)
+REQUEST = re.compile(r'(?:<USER_REQUEST>|<t3_code_instructions>.*?</t3_code_instructions>\s*<user_request>)\n?(.*?)\n?</(?:USER_REQUEST|user_request)>', re.S)
 FINISHED = re.compile(r'content=Task id "([^"]+)" finished with \w+:\n(.*?)(?:\n\nLog: \S+)?\n</SYSTEM_MESSAGE>', re.S)
 
 
@@ -133,7 +135,7 @@ def claude_transcript(agy_steps, cwd, session, seen):
             out.append({'type': 'user', 'timestamp': at(), 'message': {'role': 'user', 'content': [
                 {'type': 'tool_result', 'tool_use_id': call_id(session, gone), 'is_error': True, 'content': o['error']}]}})
         if s.get('type') == 'USER_INPUT':
-            m = re.search(r'<USER_REQUEST>\n?(.*?)\n?</USER_REQUEST>', s.get('content') or '', re.S)
+            m = REQUEST.search(s.get('content') or '')
             out.append({'type': 'user', 'timestamp': at(), 'cwd': cwd, 'promptSource': 'typed',
                         'message': {'role': 'user', 'content': m[1] if m else s.get('content') or ''}})
         elif s.get('type') == 'CHECKPOINT':
