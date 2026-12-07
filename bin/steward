@@ -97,11 +97,10 @@ def owed():
 
 def typed(e, agy=False):
     """The text a person typed in one log line: Claude Code's user message (not a tool result or a hook's), Codex's user message,
-    Antigravity's user message with promptSource typed, without the instructions T3 wraps it in."""
+    Antigravity's user message with promptSource typed."""
     m = e.get('message') if isinstance(e.get('message'), dict) else {}
     if agy:
-        t = m.get('content') if e.get('promptSource') == 'typed' and isinstance(m.get('content'), str) else ''
-        return re.sub(r'(?s)<(t3_code_instructions|runtime_info)>.*?</\1>|</?user_request>', '', t).strip()
+        return m.get('content') if e.get('promptSource') == 'typed' and isinstance(m.get('content'), str) else ''
     if e.get('isMeta'):
         return ''  # text the harness injects (a skill's), not the user's
     if e.get('type') == 'user' and m.get('role', 'user') == 'user':

@@ -1850,16 +1850,12 @@ stale() { python3 -c 'import json, os, sys; sys.path.insert(0, sys.argv[1]); imp
 check "thread_logs: a child whose prompt opens with T3's relay header naming the thread isn't the thread's, a handed-off session is; a cache of the old reading is read again once, the current one is kept" "0 1 0 1" \
   "$(tl | grep -c relay.jsonl) $(tl | grep -c later.jsonl) $(stale old; tl | grep -c relay.jsonl) $(stale current; tl | grep -c relay.jsonl)"
 rm "$MR/.memory-orchestrator-logs.json"
-# under Antigravity T3 Code prepends its instructions and wraps the request in <user_request>: a handoff conversation of the checkout, and a relayed child
-wrap() { printf '<t3_code_instructions>\nT3 Code interaction mode: Default. Thread ids look like thread-1.\n</t3_code_instructions>\n\n<user_request>\n%s\n</user_request><runtime_info>T3 Code</runtime_info>' "$1"; }
+# an Antigravity conversation (hooks/agy.py's transcript, the request without T3's wrapping) of the checkout that T3's handoff opens
 mkdir -p "$HOME/.mergeworthy/agy"
-mlog "$HOME/.mergeworthy/agy/agy-hand.jsonl" 0.5 "$(wrap 'Context handoff (full_thread_summary):
-Provider context handoff. Thread: thread-1.')" "" "{\"promptSource\":\"typed\",\"cwd\":\"$OC\"}"
-mlog "$LD/agy-relay.jsonl" 0.5 "$(wrap '[T3 Code: the agent in T3 thread "thread-1" sent this message, not the user.]
-
-A brief naming thread-1.')"
-check "thread_logs: an Antigravity conversation of the checkout whose wrapped request is T3's handoff is the thread's; a wrapped relayed prompt isn't" "1 0" "$(tl | grep -c agy-hand.jsonl) $(tl | grep -c agy-relay.jsonl)"
-rm "$HOME/.mergeworthy/agy/agy-hand.jsonl" "$LD/agy-relay.jsonl" "$MR/.memory-orchestrator-logs.json"
+mlog "$HOME/.mergeworthy/agy/agy-hand.jsonl" 0.5 'Context handoff (full_thread_summary):
+Provider context handoff. Thread: thread-1.' "" "{\"promptSource\":\"typed\",\"cwd\":\"$OC\"}"
+check "thread_logs: an Antigravity conversation of the checkout whose request is T3's handoff is the thread's" 1 "$(tl | grep -c agy-hand.jsonl)"
+rm "$HOME/.mergeworthy/agy/agy-hand.jsonl" "$MR/.memory-orchestrator-logs.json"
 python3 "$R/bin/memory-prep" prep "$MR" > "$T/prep.out"
 MB=$(sed -n 's/.*brief: //p' "$T/prep.out")
 check "the first prep takes the thread's last 24 hours only, from the init session and the handed-off one" "1 1 0 0 0 1" "$(grep -c 'USER\] said in the session init ran in' "$MR/memory-new.txt") $(grep -c 'USER\] never use cron' "$MR/memory-new.txt") $(grep -c 'an old ruling' "$MR/memory-new.txt") $(grep -c "another thread" "$MR/memory-new.txt") $(grep -c "a child's brief" "$MR/memory-new.txt") $(grep -c 'skills/delegate/memory-refresh.md' "$MB")"
@@ -5164,6 +5160,10 @@ tr_cmd 'cd ~/.mergeworthy/work/tilde && git push origin HEAD:fix'
 check "a session that pushed from a work folder it spelled with ~, which has a scope.md, isn't told to write one" "0 0" "$(slj 'Pushed the fix.') $(grep -c 'no work folder it used has a scope.md' "$T/err")"
 check "the same with the folder spelled \$HOME/... and \${HOME}/..." "0 0 0 0" \
   "$(tr_cmd 'cd "$HOME/.mergeworthy/work/tilde" && git push origin HEAD:fix'; slj 'Pushed the fix.') $(grep -c 'no work folder it used has a scope.md' "$T/err") $(tr_cmd 'cd ${HOME}/.mergeworthy/work/tilde && git push origin HEAD:fix'; slj 'Pushed the fix.') $(grep -c 'no work folder it used has a scope.md' "$T/err")"
+# a work folder the session touched only with the Write tool, writing its scope.md, counts (an Antigravity session, 2026-12-06)
+mkdir -p "$HOME/.mergeworthy/work/written"; printf 'Tier: S, because one fix\n' > "$HOME/.mergeworthy/work/written/scope.md"
+python3 -c 'import json,sys; print(json.dumps({"type":"user","message":{"content":"go"}})); print(json.dumps({"type":"assistant","message":{"content":[{"type":"tool_use","name":"Skill","id":"k1","input":{"skill":"mergeworthy:task"}},{"type":"tool_use","name":"Write","id":"w1","input":{"file_path":sys.argv[1],"content":"Tier: S, because one fix\n"}}]}}))' "$HOME/.mergeworthy/work/written/scope.md" > "$T/tr.jsonl"
+check "a session whose only touch of its work folder is a Write of its scope.md isn't told to write one" "0 0" "$(slj 'Done.') $(grep -c 'no work folder it used has a scope.md' "$T/err")"
 # a plain question answered (no task, work folder, push, post, watcher or agent) is no mergeworthy work: no check-in, no hand-back check
 qa() { python3 -c 'import json,sys
 print(json.dumps({"type":"user","message":{"content":"can you access ssh the opensource machine?"}}))
@@ -5716,6 +5716,13 @@ SKILL="{\"name\":\"read_file\",\"args\":{\"Path\":\"$R/agy/skills/merging/SKILL.
 agt "$U" "{\"type\":\"PLANNER_RESPONSE\",\"tool_calls\":[$PUSH]}"
 check "agy: a push before mergeworthy:merging is open is denied in agy's form, naming the skill, exit 0" "deny 1 0" \
   "$(agy_ev PreToolUse "{\"id\":\"call_0\",$(echo "$PUSH" | cut -c2-)" 2 | python3 -c 'import json, sys; o = sys.stdin.read(); v = json.loads(o.rsplit(" ", 1)[0]); print(v["decision"], v["reason"].count("mergeworthy:merging"), o.rsplit(" ", 1)[1].strip())')"
+# the owner's typed request reaches the ask-first check in agy's own tag and in T3 Code's wrapping (its instructions, the request, runtime_info)
+AF='{"name":"run_command","args":{"CommandLine":"t3-update"}}'; printf 't3-update\n' > "$HOME/.mergeworthy/ask-first"
+af() { agt "$(python3 -c 'import json, sys; print(json.dumps({"type": "USER_INPUT", "source": "USER_EXPLICIT", "content": sys.argv[1]}))' "$1")" "{\"type\":\"PLANNER_RESPONSE\",\"tool_calls\":[$AF]}"
+  agy_ev PreToolUse "{\"id\":\"call_0\",$(echo "$AF" | cut -c2-)" 2 | python3 -c 'import json, sys; print(json.loads(sys.stdin.read().rsplit(" ", 1)[0])["decision"])'; }
+check "agy: an ask-first command the owner's typed request asks for passes, in agy's tag and in T3 Code's wrapping; denied unasked" "allow allow deny" \
+  "$(af $'<USER_REQUEST>\nupdate\n</USER_REQUEST>') $(af $'<t3_code_instructions>\n## T3 Code interaction mode: Default\n</t3_code_instructions>\n\n<user_request>\nupdate\n</user_request><runtime_info>In case you\'re asked: you are running in T3 Code.</runtime_info>') $(af $'<USER_REQUEST>\nthanks\n</USER_REQUEST>')"
+rm "$HOME/.mergeworthy/ask-first"
 # agy opens a skill by reading its SKILL.md whole: "Showing lines 1-N of N"; a line range shows fewer
 SKILL1="{\"name\":\"read_file\",\"args\":{\"Path\":\"$R/agy/skills/merging/SKILL.md\",\"StartLine\":1,\"EndLine\":1}}"
 skread() { agt "$U" "{\"type\":\"PLANNER_RESPONSE\",\"tool_calls\":[$1]}" "{\"type\":\"GENERIC\",\"content\":\"Created At: x\\n$2\"}" "{\"type\":\"PLANNER_RESPONSE\",\"tool_calls\":[$PUSH]}"

@@ -83,8 +83,9 @@ def runs(rx):  # the simple commands of this session's commands that rx finds a 
     return [prog(t) for c in commands if re.search(rx, c) for t in parsed[_key(c)]]
 acted = posted or any(t[:3] in (['gh', 'pr', 'create'], ['gh', 'issue', 'create']) or t[:1] == ['git'] and git_argv(t, Where(cwd_d or '.'))[2] == 'push'
                       for t in runs(r'\b(?:git|gh)\b'))
-# the folders it works in: its cwd, and where its commands cd, write, run git or the step tools; one it only read isn't
-worked = [cwd_d]
+# the folders it works in: its cwd, those of the files it wrote or edited, and where its commands cd, write, run git or the step
+# tools; one it only read isn't
+worked = [cwd_d] + [os.path.dirname(p) for p in facts.edited]
 for t in runs(r'\.mergeworthy/work|-work\b'):
     name = os.path.basename(t[0]) if t else ''
     worked += [x for x in t[1:] if not x.startswith('-')] if name in (
