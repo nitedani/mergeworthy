@@ -12,7 +12,7 @@ A body's template (`pull-request §Body`, `open-issue` step 3) wins on form, and
 - **Read everything the reply builds on** before a word of it: the whole thread from its first comment (on a GitHub thread, its record, `thread-context.md`), the threads and PRs it links, your own earlier replies there, the thread map and the evidence. Never repeat what's settled, contradict an earlier reply silently, or miss an earlier question.
 - **Say it across the desk first:** what you found, what you think, what you'll do, what you need from them. Write that down, then read it out loud as them: what you wouldn't say to a colleague goes, replaced by what you would.
 - **A passage that can't be fixed sentence by sentence** is explained aloud to an imagined friend and replaced by what you said.
-- **Start from the shortest answer:** verdict, reason, next step. Add sentences only when the reader needs them to act, decide or check — never narrate internal code/tests or add justifications of justifications (what changes for a user, and a proposal's walkthrough, is not narration). One-line question → a few sentences; one-line instruction → "Done in <sha>" and what changed. Cut jargon, repeats and unneeded points (§Length), never an argument or §Voice: shorter means fewer points, not denser prose.
+- **Start from the shortest answer:** the verdict, its one reason, the next step. Add a sentence only when the reader needs it to act, decide or check. How it works inside, a justification of the justification and "which it needs anyway" stay out unless asked: no post narrates the code or its tests, which their names and shape carry; what changes for a user, and a proposal's walkthrough of each path, is not narration. A reply to a one-line question is its answer in a few sentences; to a one-line instruction, "Done in <sha>" and what changed for them. Cut jargon, repeats and whole points the reader doesn't need (§Length says what goes first), never an argument or §Voice: a shorter post makes fewer points, not denser sentences.
 
 ### Voice
 
@@ -35,7 +35,7 @@ Every post brings something the reader didn't have: a finding, a measurement, a 
 - **Full sentences joined by bridges** ("because", "so", "but"), each saying one thing: two things are two sentences, never one joined by a semicolon. Prose for reasoning, lists only for parallel items or a plan.
 - **For a newcomer:** name each thing where it first appears; no internal labels, no "it" with two meanings. Concrete over abstract: the file, the call, the number; a design choice as the code the user writes under each option.
 - **Credit** a design or statement to someone only with a link to where they said it, found by re-reading the thread, never from a summary. Links to another repo use `owner/repo#N`; write "depends on #N", never "stacked on", unless `gh stack` links them.
-- **Keep the process out of the prose.** Reviewers, models, gates, rounds, CI-failure play-by-play, local test-suite checklists and internal ETAs don't appear in replies (unless the reader asked about CI or a specific failure); a PR body's evidence of each converge step goes in its collapsed blocks (`converge §Evidence blocks`).
+- **Keep the process out of the prose.** Reviewers, models, gates, rounds, CI-failure play-by-play, local test-suite checklists and internal ETAs don't appear in what you write (unless the reader asked about CI or a specific failure); a PR body's evidence of each converge step goes in its collapsed blocks (`converge §Evidence blocks`).
 
 ### Evidence for claims
 
@@ -121,7 +121,7 @@ A post is as long as what the reader needs to decide, act or check, and no longe
 
 Before the review, the drafter answers these; the post review asks the same (`delegate/post-review.md`).
 - **Claims:** does every claim carry its source, and every attribution its permalink?
-- **Noise:** cut internal play-by-play (CI/test-suite logs, internal ETAs, code narration) without flattening §Voice (warmth, thanks, human context, `@`-mentions); every con names who hits it today, and every absolute word quotes its proof.
+- **Noise:** is every sentence one the reader would miss (unasked CI play-by-play and internal ETAs aren't), with §Voice kept? Does every con name who hits it today, and every absolute word quote its proof?
 - **Questions:** is every question of theirs answered, quoted, and every question of ours theirs to answer, with our pick?
 - **Opening:** does the opening alone state the problem and, for a PR, the change?
 - **Reader:** would a newcomer meet a term not yet explained, a pronoun with two meanings, a sentence to read twice, or a bold label standing in for a sentence?

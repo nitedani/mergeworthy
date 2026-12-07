@@ -29,7 +29,7 @@ Base <SHA>, head <SHA>, in <worktree> (read with git show/diff at those SHAs; do
 The project file: <project file path>. Settled decisions: <decisions/*.md or the PR body>.
 
 What counts:
-- through realistic usage (code §Phantom gate), the head behaves wrongly where a user sees it: a regression against base, an incomplete fix for its commit's scenario, new code breaking platform behavior (a later reader sees earlier writes; `bodyUsed` lies), or a bug/UX issue in an edited function (base included; elsewhere goes under `## Outside this change`). Reproducing API misuse is no feature to support: drop under `## Dropped`, or ask only for a 1-line usage error on silent corruption. Silent wrong data where base threw is a bug, never "not a regression"; so is user-visible extra cost vs base (`main`-vs-head run, code §No regressions); allocation counts alone are nits.
+- through realistic usage (code §Phantom gate), the head behaves wrongly where a user sees it: a regression against base, an incomplete fix for its commit's scenario, new code that behaves unlike the platform behavior it reproduces (a later reader sees an earlier reader's writes; `bodyUsed` lies), or a bug/UX issue in an edited function (base included; elsewhere goes under `## Outside this change`). API misuse goes by `code §Earn every line`. Silent wrong data where base threw is a bug, never "not a regression"; so is user-visible extra cost vs base (`main`-vs-head run, code §No regressions); allocation counts alone are nits.
 - A candidate counts only with a spec or script that fails on the head and either passes on the base (`main`, or the bottom PR for the top), demonstrates an incomplete fix, or shows a bug in a function the diff edits.
 
 How:

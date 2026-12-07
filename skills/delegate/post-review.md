@@ -15,7 +15,7 @@ Check facts and noise, not word choice. Each finding: the sentence, what's wrong
 - Refactor result: after a maintainer's refactor ask, the post shows the table of the newest pass recorded since (<its report>).
 - Noise:
   - every con or risk names who hits it today, or is cut;
-  - cut unasked internal play-by-play (CI counts, local test-suite checklists, internal ETAs, code narration, justification of justification); NEVER flatten `writing §Voice` (warmth, thanks, human context, `@`-mentions) into dry log prose;
+  - the shortest version that still answers is the verdict, its one reason, the next step; every sentence outside it the reader wouldn't miss is a finding (mechanism nobody asked for, a justification of a justification, a reason true by definition, unasked play-by-play: CI counts, local test-suite checklists, internal ETAs); NEVER flatten `writing §Voice` (warmth, thanks, human context, `@`-mentions);
   - every parent question is answered; a gap it points at is fixed before replying; a factual quibble in a contrived-finding decline fixes the wording when the decline holds (only evidence of supported use or silent corruption reopens it);
   - every absolute word ("every", "unchanged", "always", "only") quotes proof, or is cut;
   - maintainer requests are followed; links are correct.
