@@ -30,6 +30,7 @@ A reviewer's, verifier's or shape pass's finding is a candidate, not a mandate. 
 - **What does `main` do for the analogous case?** Add guards, asserts and caches only where `main` has an analogous one. `main` having the bug too is no reason to drop it.
 - **What does it cost** in lines, new state and tests? More than a few lines for a rare case is overkill.
 - **Would the maintainer write it?** Lean code, no special-casing. Performance work stops at the plainest conventional code winning the order of magnitude; more shaving waits for the user's ask.
+- **No review-round accretion:** on caller API misuse (nesting a wrapper in itself, mixing incompatible forms, writing to properties the API doesn't document; writing to the value the caller received and §No regressions' second-copy patch are supported, ordinary findings): 1-line fail-fast usage error if it silently corrupts (overriding the analogous-guard check), else decline — never layers, registries or proxies. Never widen scope in review/bot rounds or re-add a declined mechanism.
 
 It judges findings and patches; a design's shape goes through `design`, the parts it adds through §Shape that gets merged. Record the judgment as the finding's ledger outcome (`declined: <why>`, `delegate §Review rounds`). When unsure, don't add; ask with a recommendation. A converged PR is the smallest clean diff that does the job and reads as obviously right to its maintainers.
 
@@ -104,8 +105,8 @@ At most one line, literally true, stating a constraint the code can't show. No l
 
 ### Phantom gate
 
-Every fix passes it. A fix is phantom, and must not ship, if any of these holds:
-- **No realistic usage reaches it** (documented usage, each host it ships to, a second copy of the package in the same process, a caller that writes to what it got). Name the scenario, and trace it on both ends: client and server, caller and callee, sender and receiver. A bug that one layer "has" is not a bug if another layer already owns that behavior.
+Every fix passes it — no code for contrived cases or caller API misuse (decline, or a 1-line usage error on silent corruption; never layers, registries or proxies). A fix is phantom, and must not ship, if any of these holds:
+- **No realistic usage reaches it** (documented usage, each host it ships to, a second copy of the package in the same process, a caller that writes to what it got), except §Earn every line's usage error. Name the scenario, and trace it on both ends: client and server, caller and callee, sender and receiver. A bug that one layer "has" is not a bug if another layer already owns that behavior.
 - **It changes a deliberate behavior,** such as a usage error the code raises on purpose, a documented limit, or an owner's design.
 - **It is a mechanism for an unreachable state:** assert the invariant or add nothing.
 
@@ -152,7 +153,7 @@ Every sentence about behavior in docs, a README, JSDoc, a changeset or a code co
 2. **Quality:** every file, function and piece of logic rated with its reason (`delegate/shape.md`, steps 2–3).
 3. **Problem variability:** every flow rated 0–10 on solution optimality, with a better alternative sketched for low scores.
 4. **File placement** per the repo's established structure.
-5. **Mechanism census:** every corrective mechanism with its origin by blame (fix-round = presumptively accretion), its named user-visible scenario or NO NAMED SCENARIO, the promise it implies, docs or types evidence, an honest weaker alternative, and a verdict GENUINE / OVERBUILT / SUSPECTED-PHANTOM with the lines it would save. Removal per §Removal gate.
+5. **Mechanism census:** every corrective mechanism with its origin by blame (fix-round = presumptively accretion), its named user-visible scenario (a review report alone is none) or NO NAMED SCENARIO, the promise it implies, docs or types evidence, an honest weaker alternative, and a verdict GENUINE / OVERBUILT / SUSPECTED-PHANTOM with the lines it would save. Removal per §Removal gate.
 6. **Essential vs accidental complexity:** keep hard-problem complexity, cut solution-generality bloat.
 7. **Invisible optimizations:** cut scale-only machinery and unconventional tuning; surface (don't cut) optimizations with a real viability cost.
 8. **No introspection or noise surface.**
