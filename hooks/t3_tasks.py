@@ -19,12 +19,16 @@ def notices(text):
 # What the harness, T3, a hook or the watcher writes into a session as a user message: a tag (`<task-notification>`), not an autolink (`<https://…>`)
 TAG = re.compile(r'<[A-Za-z][\w-]*[\s>/]')
 NOTICES = ('Stop hook feedback', 'Watcher events in ', 'Delegated task ', 'Skill /', 'Base directory for this skill',
-           'This session is being continued', '[Your previous response had no visible output', '[T3 Code: ')
+           'This session is being continued', '[Your previous response had no visible output', '[T3 Code: ',
+           'Update on pull request #', 'Note: the T3 server restarted, and this background work was cancelled', 'Continue where you left off.',
+           'Context handoff (')
 
 
 def typed(content):
-    """The text a person typed in a user entry's content, or '' for a tool result or a machine's notice."""
+    """The text a person typed in a user entry's content, or '' for a tool result or a machine's notice; T3 puts its restart note or
+    context handoff ahead of the person's text as `<context>\n\nUser message:\n<text>`."""
     t = content if isinstance(content, str) else ' '.join(x.get('text', '') for x in content or [] if isinstance(x, dict) and x.get('type') == 'text')
+    t = t.rpartition('\n\nUser message:\n')[2]
     return '' if not t.strip() or t.lstrip().startswith(NOTICES) or TAG.match(t.lstrip()) else t
 
 

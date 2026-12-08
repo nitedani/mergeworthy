@@ -5682,6 +5682,17 @@ check "an ask-first command the user's last message asks for passes, over ssh to
   "$(said 'update t3'; lg "ssh collab@opensource 'export PATH=x; t3-update'") $(lg 't3-update') $(said 'should we update t3?'; lg 't3-update') $(said 'ne frissítsd még'; lg 't3-update') $(said 'Review the update plan.'; lg 't3-update') $(said $'Claude Code 2.1.319\nupdated 6 d ago'; lg 't3-update')"
 check "a lookup of an ask-first command passes, as an argument too; BLOCK: command run it, with or without -p" "0 0 0 2 2" \
   "$(lg 'command -v t3-update') $(lg 'command -V t3-update') $(lg 'grep x $(command -v t3-update)') $(lg 'command t3-update') $(lg 'command -p t3-update')"
+# T3 Code's own messages in a thread, as it sends them: its PR-watch notice, its restart note, its resume prompt
+PRW=$'Update on pull request #89 (https://github.com/o/r/pull/89), which T3 Code is watching for you:\n- All 1 check passed on 15ae111.\n\nLook into each item and act on it as your task requires. This PR stays linked and watched, so do not link, watch, or list it again. End your turn when you are done, and T3 Code wakes you on the next change. When you hand the work back to the user, call unwatch_pull_request first so the thread returns to their inbox.'
+RSN=$'Note: the T3 server restarted, and this background work was cancelled before it finished. It will not report back on its own, so resume or restart what you still need and wait for its result:\n- shell: Wait for the final gates log (id bfrk330et)'
+CNT='Continue where you left off. Your last turn was cut short, so a command or other action it started may have finished or may still be running. Before you repeat one that changes state, confirm it did not take effect and is not still running; if you cannot tell, say so instead of repeating it.'
+check "T3 Code's PR-watch notice, restart note and resume prompt are no text the user typed" "'' '' ''" \
+  "$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1] + "/hooks"); import t3_tasks; print(*(repr(t3_tasks.typed(m)) for m in sys.argv[2:]))' "$R" "$PRW" "$RSN" "$CNT")"
+check "an ask the user typed before T3 Code's notices still asks; BLOCK: a PR-watch notice alone asks for no ask-first command" "0 0 2" \
+  "$(said 'update t3' "$PRW" "$RSN" "$CNT"; lg 't3-update') $(said 'merge #41' "$PRW"; lg "$M") $(said 'is the t3 fix built yet?' "$PRW"; lg 't3-update')"
+HND=$'Context handoff (delta_since_target_last_seen):\nProvider context handoff. Thread: thread-1. Covered app runs: 3-3.\nUser: update t3 and restart it'
+check "the user's text after T3 Code's restart note or context handoff (\`<context>\n\nUser message:\n<text>\`) asks; BLOCK: the handoff alone asks for nothing" "0 0 2" \
+  "$(said "$RSN"$'\n\nUser message:\nupdate t3'; lg 't3-update') $(said "$HND"$'\n\nUser message:\nupdate t3'; lg 't3-update') $(said 'is the t3 fix built yet?' "$HND"; lg 't3-update')"
 rt() { # command [cwd]: refused unasked, then passing once the user replies as the refusal says
   said 'looks good'; local a; a=$(lg "$@"); said "$(grep -o 'reply `[^`]*`' "$T/err" | cut -d'`' -f2)"; echo "$a $(lg "$@")"; }
 mkdir -p "$HOME/.mergeworthy/projects/nitedani-agent"; echo '# notes' > "$HOME/.mergeworthy/projects/nitedani-agent/notes.md"
