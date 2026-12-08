@@ -5722,6 +5722,8 @@ af() { agt "$(python3 -c 'import json, sys; print(json.dumps({"type": "USER_INPU
   agy_ev PreToolUse "{\"id\":\"call_0\",$(echo "$AF" | cut -c2-)" 2 | python3 -c 'import json, sys; print(json.loads(sys.stdin.read().rsplit(" ", 1)[0])["decision"])'; }
 check "agy: an ask-first command the owner's typed request asks for passes, in agy's tag and in T3 Code's wrapping; denied unasked" "allow allow deny" \
   "$(af $'<USER_REQUEST>\nupdate\n</USER_REQUEST>') $(af $'<t3_code_instructions>\n## T3 Code interaction mode: Default\n</t3_code_instructions>\n\n<user_request>\nupdate\n</user_request><runtime_info>In case you\'re asked: you are running in T3 Code.</runtime_info>') $(af $'<USER_REQUEST>\nthanks\n</USER_REQUEST>')"
+check "agy: an ask-first command the owner's typed request asks for passes when T3 Code's wrapping leaves the request unclosed" allow \
+  "$(af $'<t3_code_instructions>\n## T3 Code interaction mode: Default\n</t3_code_instructions>\n\n<user_request>\nupdate\n')"
 rm "$HOME/.mergeworthy/ask-first"
 # agy opens a skill by reading its SKILL.md whole: "Showing lines 1-N of N"; a line range shows fewer
 SKILL1="{\"name\":\"read_file\",\"args\":{\"Path\":\"$R/agy/skills/merging/SKILL.md\",\"StartLine\":1,\"EndLine\":1}}"
