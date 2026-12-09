@@ -1319,7 +1319,7 @@ def check(t, has_cd):
             if review_launch.draft_of(out):
                 if why := review_launch.unlinted(out): block(why)
                 launches.append(out)  # recorded once every segment of the command passed
-    written = [f for x, c in zip(targets, files) for f in known(c, x)]
+    written = [f for x in targets for f in known(where.reach(x), x)]
     for x in dict.fromkeys(map(shellcmd.folder, written)):  # the instructions check runs git, once per folder
         if why := no_instructions_read(x, d):
             block(why)
