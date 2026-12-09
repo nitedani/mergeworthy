@@ -203,6 +203,10 @@ elif delegated and 'antigravity' in drivers and (k.builds or not req.providers):
     why += [] if req.providers else ["with no target this launch would run on this session's Antigravity"]
     sys.stderr.write(f"BLOCKED: {'; '.join(why)}: set target.providerInstanceId to {targets('codex' if req.role == 'review' and not k.builds else 'claudeAgent')}.\n")
     refused()
+elif delegated and 'antigravity' in drivers and re.search(r'claude', req.model, re.I):
+    sys.stderr.write(f"BLOCKED: run Claude models on first-party Claude (set target.providerInstanceId to {targets('claudeAgent')}), "
+                     "not Antigravity's third-party Claude quota (mergeworthy:delegate §Model class).\n")
+    refused()
 elif req.role == 'review' and req.t3 and (reset := codex_reset()) and 'codex' in req.providers:
     at = time.localtime(reset)
     sys.stderr.write(f"BLOCKED: claude-swap reads every saved Codex account as used up until {time.strftime('%H:%M' if at[:3] == time.localtime()[:3] else '%a %H:%M', at)}, so this launch would fail. "
@@ -212,6 +216,10 @@ elif req.role == 'review' and req.t3 and (reset := codex_reset()) and 'codex' in
 elif req.role == 'review' and req.t3 and not reset and 'claudeAgent' in drivers and not re.search(r'\bFallback:[ \t]*[^\s<]', launch.Brief(req.task).brief):
     sys.stderr.write(f"BLOCKED: an independent check starts on another company's model (mergeworthy:delegate §Reviewers): set target.providerInstanceId to {targets('codex')}. "
                      f"Only when that call failed, launch on Claude ({targets('claudeAgent')}) with `Fallback: <what failed>` in the task or the brief file it names.\n")
+    refused()
+elif delegated and req.role == 'review' and os.environ.get('MERGEWORTHY_HOST') == 'antigravity' and 'antigravity' in drivers and not re.search(r'\bFallback:[^\n]*\bclaude', launch.Brief(req.task).brief, re.I):
+    sys.stderr.write(f"BLOCKED: an independent check starts on Codex (target.providerInstanceId {targets('codex')}), else falls back to first-party Claude "
+                     f"({targets('claudeAgent')}) with `Fallback: <what failed>`; use Antigravity for a review only after both Codex and first-party Claude failed (named in `Fallback:`) (mergeworthy:delegate §Reviewers).\n")
     refused()
 # an agent runs only on a T3 instance whose newest session loaded mergeworthy; a t3_thread_launch (the user's), a linked environment and
 # a retry of this exact request registered under 10 minutes ago (T3 answers it with that task) pass

@@ -3,13 +3,13 @@
     "SessionStart": [{"type": "command", "command": "python3 ../hooks/agy.py SessionStart", "timeout": 600}],
     "PreToolUse": [
       {
-        "matcher": "^(run_command|write_file|edit_file|swarm|mcp_.*(delegate_task|t3_thread_launch|create_threads))$",
+        "matcher": "^(run_command|write_file|edit_file|swarm|call_mcp_tool|mcp_.*(delegate_task|t3_thread_launch|create_threads|tool_call))$",
         "hooks": [{"type": "command", "command": "python3 ../hooks/agy.py PreToolUse", "timeout": 600}]
       }
     ],
     "PostToolUse": [
       {
-        "matcher": "^(run_command|mcp_.*delegate_task)$",
+        "matcher": "^(run_command|call_mcp_tool|mcp_.*(delegate_task|tool_call))$",
         "hooks": [{"type": "command", "command": "python3 ../hooks/agy.py PostToolUse", "timeout": 600}]
       }
     ],

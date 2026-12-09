@@ -65,6 +65,7 @@ class Request:
         self.replay = self.client_id and f'{self.client_id} {hashlib.sha256(json.dumps(ti, sort_keys=True).encode()).hexdigest()[:16]}'  # this exact request
         self.role, self.background = ti.get('role'), ti.get('run_in_background') is not False
         target = ti.get('target') or {}
+        self.model = str(target.get('model') or '')
         self.providers = {target.get('providerInstanceId'), target.get('driverKind')} - {None, ''}
         self.instance = str(target.get('providerInstanceId') or '')  # the T3 provider instance delegate_task's target names
         self.environment = target.get('environmentId')  # the linked T3 environment it runs in, if not this one

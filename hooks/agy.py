@@ -40,6 +40,30 @@ def claude_input(name, args):
     return {k: v for k, v in a.items() if k != 'toolSummary'}
 
 
+def _obj(v):
+    if isinstance(v, dict): return v
+    if isinstance(v, str):
+        try: d = json.loads(v)
+        except ValueError: return {}
+        return d if isinstance(d, dict) else {}
+    return {}
+
+
+def unwrap(name, args):
+    """agy's tool call as Claude Code's (tool name, tool input), unwrapping lazy call_mcp_tool (to mcp__<ServerName>__<ToolName>)
+    and T3's deferred tool_call(name, arguments)."""
+    a = _obj(args)
+    if name == 'call_mcp_tool' and isinstance(a.get('ServerName'), str) and isinstance(a.get('ToolName'), str):
+        srv, tool, inner = a['ServerName'], a['ToolName'], _obj(a.get('Arguments'))
+        if tool == 'tool_call' and isinstance(inner.get('name'), str):
+            return f'mcp__{srv}__{inner["name"]}', _obj(inner.get('arguments'))
+        return f'mcp__{srv}__{tool}', inner
+    cname = claude_name(name)
+    if cname.startswith('mcp__') and cname.endswith('_tool_call') and isinstance(a.get('name'), str):
+        return f"{cname[:-len('tool_call')]}{a['name']}", _obj(a.get('arguments'))
+    return cname, claude_input(name, a)
+
+
 def conversation(agy_id):
     """agy's conversation id as the name of its files and its session id."""
     return re.sub(r'[^\w-]', '', agy_id or '') or 'none'
@@ -154,7 +178,8 @@ def claude_transcript(agy_steps, cwd, session, seen):
             text = [{'type': 'text', 'text': s['content']}] if s.get('content') else []
             for i, c in enumerate(s.get('tool_calls') or []):
                 calls[n + 1 + i] = c
-                text.append({'type': 'tool_use', 'id': call_id(session, n + 1 + i), 'name': claude_name(c.get('name', '')), 'input': claude_input(c.get('name'), c.get('args'))})
+                cname, cinput = unwrap(c.get('name', ''), c.get('args'))
+                text.append({'type': 'tool_use', 'id': call_id(session, n + 1 + i), 'name': cname, 'input': cinput})
             out.append({'type': 'assistant', 'timestamp': at(), 'cwd': cwd, 'message': {'role': 'assistant', 'model': s.get('model'), 'content': text}})
         elif n in calls:
             c = calls.pop(n)
@@ -205,7 +230,8 @@ class Event:
         return {'session_id': self.session, 'transcript_path': self.transcript, 'cwd': self.d.get('cwd'), 'hook_event_name': event}
 
     def call(self, name, args, step):
-        return {'tool_name': claude_name(name), 'tool_input': claude_input(name, args), 'tool_use_id': call_id(self.session, step)}
+        cname, cinput = unwrap(name, args)
+        return {'tool_name': cname, 'tool_input': cinput, 'tool_use_id': call_id(self.session, step)}
 
 
 def matched(event, tool):
@@ -306,7 +332,8 @@ def main(name, d):
         session_catalog.record(ev.session, ROOT, 'resume')
     c = d.get('toolCall') or {}
     if name == 'PostToolUse':
-        if matched('PostToolUse', claude_name(c.get('name', ''))) or matched('PostToolUseFailure', claude_name(c.get('name', ''))):
+        cname, _ = unwrap(c.get('name', ''), c.get('args'))
+        if matched('PostToolUse', cname) or matched('PostToolUseFailure', cname):
             with open(ev.pending, 'a') as f:
                 f.write(json.dumps({'step': d.get('stepIdx'), 'name': c.get('name'), 'args': c.get('args'), 'cwd': d.get('cwd')}) + '\n')
         return answer(name, [])

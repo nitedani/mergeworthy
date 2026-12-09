@@ -6109,8 +6109,8 @@ mt() { python3 -c 'import json, re, sys
 sys.path.insert(0, sys.argv[1] + "/hooks"); import agy
 mine = json.load(open(sys.argv[2]))["mergeworthy"]
 for ev in ("PreToolUse", "PostToolUse"):
-    for name in [*agy.TOOLS, "swarm", "mcp_t3-code_delegate_task", "mcp_t3-code_t3_thread_launch", "mcp_t3-code_create_threads"]:
-        wants = name in agy.OWN_AGENTS and ev == "PreToolUse" or bool(agy.matched(ev, agy.claude_name(name))) or ev == "PostToolUse" and bool(agy.matched("PostToolUseFailure", agy.claude_name(name)))
+    for name in [*agy.TOOLS, "swarm", "call_mcp_tool", "mcp_t3-code_delegate_task", "mcp_t3-code_t3_thread_launch", "mcp_t3-code_create_threads", "mcp_t3-code_tool_call"]:
+        wants = name in ("call_mcp_tool", "mcp_t3-code_tool_call") or name in agy.OWN_AGENTS and ev == "PreToolUse" or bool(agy.matched(ev, agy.claude_name(name))) or ev == "PostToolUse" and bool(agy.matched("PostToolUseFailure", agy.claude_name(name)))
         if wants != any(re.search(g["matcher"], name) for g in mine[ev]): print(ev, name, wants)
 if [h["command"] for h in mine.get("PostInvocation", [])] != ["python3 ../hooks/agy.py PostInvocation"]: print("PostInvocation", mine.get("PostInvocation"))' "$R" "$1" 2>&1; echo "exit $?"; }
 check "agy: the plugin's matchers send agy every tool hooks.json's matchers take, under its agy name" "exit 0" "$(mt "$R/agy/hooks.json")"
@@ -6121,6 +6121,21 @@ json.dump(h, open(sys.argv[2], "w"))' "$R/agy/hooks.json" "$T/agy-hooks-norun.js
 check "agy: the matcher check fails a truncated hooks file and one with no PreToolUse matcher for run_command" "no no" \
   "$([ "$(mt "$T/agy-hooks-cut.json")" = 'exit 0' ] && echo yes || echo no) $([ "$(mt "$T/agy-hooks-norun.json")" = 'exit 0' ] && echo yes || echo no)"
 check "agy: the plugin's always-on rule declares the shared always-on.md import" yes "$(grep -q '^@\[always-on\](~/.mergeworthy/current/always-on.md)$' "$R/agy/rules/mergeworthy.md" && head -3 "$R/agy/rules/mergeworthy.md" | grep -qx 'trigger: always_on' && echo yes || echo no)"
+# agy lazy call_mcp_tool and deferred tool_call unwrapping (#345) + antigravity third-party Claude / self-review guards
+mapfile -t SKS < <(sk delegate)
+LAZY_D="$T/agy-lazy/drafts"; mkdir -p "$LAZY_D"; printf 'Hello reviewer.\n' > "$LAZY_D/reply.md"; sha256sum "$LAZY_D/reply.md" | cut -d' ' -f1 > "$LAZY_D/reply.md.lint.sha"
+LAZY_CALL="{\"name\":\"call_mcp_tool\",\"args\":{\"ServerName\":\"t3-code\",\"ToolName\":\"delegate_task\",\"Arguments\":{\"task\":\"Review $LAZY_D/reply.md; write CLEAN; output to $LAZY_D/reply.review.out\",\"title\":\"lazy review\",\"role\":\"review\",\"clientRequestId\":\"lazy-rev-r1\",\"target\":{\"providerInstanceId\":\"codex\"}}}}"
+agt "$U" "${SKS[@]}" "{\"type\":\"PLANNER_RESPONSE\",\"tool_calls\":[$LAZY_CALL]}"
+LV=$(T3CODE_THREAD_ID=th agy_ev PreToolUse "{\"id\":\"lz1\",$(echo "$LAZY_CALL" | cut -c2-)" 4)
+check "agy: lazy call_mcp_tool(t3-code, delegate_task) runs pre-agent-dedupe, writes .launch, and rewrites transcript tool_use as mcp__t3-code__delegate_task" "allow 1 1" \
+  "$(echo "$LV" | python3 -c 'import json,sys; print(json.loads(sys.stdin.read().rsplit(" ",1)[0])["decision"])') $(test -f "$LAZY_D/reply.review.out.launch" && echo 1 || echo 0) $(grep -c '"name":"mcp__t3-code__delegate_task"' "$HOME/.mergeworthy/agy/c1.jsonl")"
+LAZY_TC='{"name":"call_mcp_tool","args":{"ServerName":"t3-code","ToolName":"tool_call","Arguments":{"name":"delegate_task","arguments":{"task":"Review it","title":"tc","role":"review","target":{"providerInstanceId":"antigravity","model":"claude-opus-5-5"}}}}}'
+LAZY_SELF='{"name":"call_mcp_tool","args":{"ServerName":"t3-code","ToolName":"delegate_task","Arguments":{"task":"Review it","title":"self","role":"review","target":{"providerInstanceId":"antigravity","model":"gemini-4-neon"}}}}'
+LAZY_SELF_OK='{"name":"call_mcp_tool","args":{"ServerName":"t3-code","ToolName":"delegate_task","Arguments":{"task":"Review it\nFallback: codex out of credits and claudeAgent hit limit","title":"self-ok","role":"review","target":{"providerInstanceId":"antigravity","model":"gemini-4-neon"}}}}'
+LAZY_STR='{"name":"call_mcp_tool","args":{"ServerName":"t3-code","ToolName":"delegate_task","Arguments":"{\"task\":\"Review it\",\"title\":\"str\",\"role\":\"review\",\"target\":{\"providerInstanceId\":\"antigravity\",\"model\":\"anthropic/claude-opus-5-5\"}}"}}'
+agt "$U" "${SKS[@]}" "{\"type\":\"PLANNER_RESPONSE\",\"tool_calls\":[$LAZY_TC]}"
+check "agy: lazy tool_call/delegate_task targeting antigravity+claude* (dict or JSON string) or same-host antigravity review without Claude fallback is denied; with Claude fallback allowed" "deny:1 deny:1 deny:1 allow:0" \
+  "$(T3CODE_THREAD_ID=th agy_ev PreToolUse "{\"id\":\"lz2\",$(echo "$LAZY_TC" | cut -c2-)" 4 | dec 'first-party Claude') $(T3CODE_THREAD_ID=th agy_ev PreToolUse "{\"id\":\"lz5\",$(echo "$LAZY_STR" | cut -c2-)" 4 | dec 'first-party Claude') $(T3CODE_THREAD_ID=th agy_ev PreToolUse "{\"id\":\"lz3\",$(echo "$LAZY_SELF" | cut -c2-)" 4 | dec 'both Codex and first-party Claude failed') $(T3CODE_THREAD_ID=th agy_ev PreToolUse "{\"id\":\"lz4\",$(echo "$LAZY_SELF_OK" | cut -c2-)" 4 | dec 'both Codex')"
 # ---------- Top-10 PR quality mechanical checks (#212, #322, #326, deleted assertions, 10-second pass, rating floor, PR size) ----------
 WFQ="$HOME/.mergeworthy/work/qtask"; GQ="$WFQ/qrepo"; mkdir -p "$GQ/src"; git -C "$GQ" init -q -b main
 printf 'export function load(x: unknown) {\n  assertUsage(typeof x === "string", "bad")\n  return x\n}\n' > "$GQ/src/load.ts"
