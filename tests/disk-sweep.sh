@@ -275,6 +275,35 @@ check "h-cargo deletes a target cargo built into once it existed, which holds .r
 check "a symlinked .rustc_info.json marks no cargo folder, and the sweep doesn't follow it" "kept same" "$(there "$HC/symm/target") $([ "$(stat -c %X "$HC/symm/target/.rustc_info.json")" = "$LA" ] && echo same || echo read)"
 check "h-cargo doesn't look inside a folder named like a build folder" kept "$(there "$HC/build/under/target")"
 
+# h-cargo-stale: inside an active cargo target (kept by h-cargo), stale per-hash build/ and incremental/ dirs (>2d mtime, even if read today) go;
+# fresh ones (<2d mtime), final release binaries, non-hash dirs and busy projects stay
+HCS="$T/homecs"; mkdir -p "$HCS/.mergeworthy"
+for p in active/target busy/target; do
+  mkdir -p "$HCS/$p/debug/build/mycrate/0123456789abcdef/out" "$HCS/$p/debug/build/mycrate/fedcba9876543210/out" \
+    "$HCS/$p/debug/build/legacy-0123456789abcdef/out" "$HCS/$p/debug/build/mycrate/notahash" \
+    "$HCS/$p/debug/incremental/app-old" "$HCS/$p/debug/incremental/app-new" \
+    "$HCS/$p/x86_64-pc-windows-gnu/release/build/win/aaaaaaaaaaaaaaaa/out" "$HCS/$p/release"
+  echo '{}' > "$HCS/$p/.rustc_info.json"
+  echo x > "$HCS/$p/debug/build/mycrate/0123456789abcdef/out/o"
+  echo x > "$HCS/$p/debug/build/mycrate/fedcba9876543210/out/o"
+  echo x > "$HCS/$p/debug/build/legacy-0123456789abcdef/out/o"
+  echo x > "$HCS/$p/debug/build/mycrate/notahash/o"
+  echo x > "$HCS/$p/debug/incremental/app-old/o"
+  echo x > "$HCS/$p/debug/incremental/app-new/o"
+  echo x > "$HCS/$p/x86_64-pc-windows-gnu/release/build/win/aaaaaaaaaaaaaaaa/out/o"
+  echo x > "$HCS/$p/release/mybin"
+done
+find "$HCS" -exec touch -h -d '4 days ago' {} +
+# touch recent files (<2d) to keep active/target alive for h-cargo and keep fresh hashes
+touch -m "$HCS/active/target/.rustc_info.json" "$HCS/active/target/debug/build/mycrate/fedcba9876543210/out/o" "$HCS/active/target/debug/incremental/app-new/o"
+# bump atime only on stale hash dirs (simulating a scanner walking non-git colocohen/ dirs): mtime is still 4d old, so h-cargo-stale still deletes them
+touch -a "$HCS/active/target/debug/build/mycrate/0123456789abcdef/out/o" "$HCS/active/target/debug/incremental/app-old/o"
+bash -c "cd '$HCS/busy' && exec sleep 600" & CS=$!; sleep 0.2
+HOME="$HCS" python3 "$R/bin/disk-sweep" --delete 2>/dev/null; kill "$CS"; wait "$CS" 2>/dev/null
+check "h-cargo-stale deletes >2d build/<crate>/<16hex>, legacy build/<crate>-<16hex>, cross-target build and incremental/ even with fresh atime; keeps fresh hashes, non-hash dirs, release binary and busy project" \
+  "kept removed removed removed removed kept kept kept kept kept" \
+  "$(there "$HCS/active/target") $(there "$HCS/active/target/debug/build/mycrate/0123456789abcdef") $(there "$HCS/active/target/debug/build/legacy-0123456789abcdef") $(there "$HCS/active/target/debug/incremental/app-old") $(there "$HCS/active/target/x86_64-pc-windows-gnu/release/build/win/aaaaaaaaaaaaaaaa") $(there "$HCS/active/target/debug/build/mycrate/fedcba9876543210") $(there "$HCS/active/target/debug/incremental/app-new") $(there "$HCS/active/target/debug/build/mycrate/notahash") $(there "$HCS/active/target/release/mybin") $(there "$HCS/busy/target/debug/build/mycrate/0123456789abcdef")"
+
 # w-done over a whole sweep: the dry run, then a deleting one, with T3's database as a fixture (deleted, no row, settled, auto-settled,
 # archived, live; a row it can't read for err-*)
 H9="$T/home9"; mkdir -p "$H9/.t3/userdata"; python3 - "$H9/.t3/userdata/statev2.sqlite" <<'DB'
