@@ -10,7 +10,7 @@ A slice is a part of the PR's code one verifier can hold (core feature, backend 
 
 ## Counting
 
-**When a pass finds bugs:** fix the root cause with the smallest diff, with a failing repro first, passing code §Phantom gate; re-run the verifier's repro on the fixed build. An area that already had two corrective edits gets rethought as one rule covering every case found, then that rule is implemented. Fixes to base code go in the bottom PR of a stack, then merge up; a merge-up re-opens the top PR's slices that call the changed base code.
+**When a pass finds bugs:** fix the root cause with the smallest diff, with a failing repro first, passing code §Phantom gate; re-run the verifier's repro on the fixed build. Fixes to base code go in the bottom PR of a stack, then merge up; a merge-up re-opens the top PR's slices that call the changed base code.
 
 **A finished slice** (`converge` step 1) re-opens when a fix, refactor or revert touches its paths; unchanged, it isn't run again; a queued pass is never dropped.
 
@@ -26,10 +26,10 @@ First read ~/.mergeworthy/current/skills/code/SKILL.md §Phantom gate, §Docs ar
 
 Base <SHA>, head <SHA>, in <worktree> (read with git show/diff at those SHAs; don't modify it). Your slice: <paths>.
 <What changed since the last pass, with the previous reports' paths, if any.>
-The project file: <project file path>. Settled decisions: <decisions/*.md or the PR body>.
+The project file: <project file path>. Settled decisions: <decisions/*.md and the PR body>. Rewrite, port or major bump: <what, with its changelog, or none>.
 
 What counts:
-- through realistic usage (code §Phantom gate), the head behaves wrongly where a user sees it: a regression against base, an incomplete fix for its commit's scenario, new code that behaves unlike the platform behavior it reproduces (a later reader sees an earlier reader's writes; `bodyUsed` lies), or a bug/UX issue in an edited function (base included; elsewhere goes under `## Outside this change`). API misuse goes by `code §Earn every line`. Silent wrong data where base threw is a bug, never "not a regression"; so is user-visible extra cost vs base (`main`-vs-head run, code §No regressions); allocation counts alone are nits.
+- through realistic usage (code §Phantom gate), the head behaves wrongly where a user sees it: a regression against base, an incomplete fix for its commit's scenario, new code that behaves unlike the platform behavior it reproduces, or a bug/UX issue in an edited function (base included; elsewhere goes under `## Outside this change`). API misuse goes by `code §Earn every line`. Silent wrong data where base threw is a bug, never "not a regression"; so is user-visible extra cost vs base (`main`-vs-head run, code §No regressions).
 - A candidate counts only with a spec or script that fails on the head and either passes on the base (`main`, or the bottom PR for the top), demonstrates an incomplete fix, or shows a bug in a function the diff edits.
 
 How:
@@ -37,7 +37,8 @@ How:
 - try the edges: <the slice's risky edges> (added to this list), each `## Recurring misses` line of the project file, and, for a diff that touches a body, a buffer, a stream, cancellation, a transport or a hot path (when unsure, it does), each of the nine bold items under code §No regressions' first bullet (Cancellation to Second copy), answered in that bullet's line form under a heading `## Bodies and streams`;
 - every sentence the diff adds to docs, a README, JSDoc, a changeset or a code comment is a claim: reproduce it against the head on every runtime the package ships to (code §No regressions, Sources), one line each under `## Claims`: `<claim> — <runtime> — <probe> — <result>`; a runtime not run is UNKNOWN, and a claim saying "every", "all" or "never" stands only when every runtime's line ran and passed. A claim, or a new export, that no test or recorded probe shows false when it is broken goes under `## Untested claims` in that line form; the file can't end NO BUGS while one stands; whether the probe becomes a test follows code §Tests;
 - when the change handles one case of a mechanism (one method, status, adapter or runtime), probe the same failure in its sibling cases: one the PR should have covered is an incomplete fix; any other goes under `## Outside this change`, never dropped. When the diff answers one read method by calling another (`text()` and `json()` now return what `arrayBuffer()` read), read both methods' code in each runtime and host adapter the package ships to, and probe what one does that the other doesn't (a host-filled `rawBody`, encoding, `bodyUsed`, errors);
-- a probe re-run from an earlier pass compares with an expected value from outside the implementation (code §Tests), never the last head's output;
+- a probe re-run from an earlier pass takes its expected value by code §Tests, never from the last head's output;
+- when the brief names a rewrite, port or major bump: run what users see through your slice (pages per role, routes, responses, emails, seeds) on both and diff them; a difference no settled decision names is a regression; probe each breaking change its changelog lists;
 - make your own worktrees under <work folder> (worktree add --detach, install, build) and remove them after;
 - lanes you may run: <lanes>. Don't run <lanes owned by others>.
 

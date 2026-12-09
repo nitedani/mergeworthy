@@ -4589,6 +4589,12 @@ rm "$PB"
 check "no shared file, the other a draft or on another base: passes; the list is of our own open PRs" "0 0 0 1" \
   "$(ul false main c1c1c1c1 c.ts 1; bg "$UR" "$CK") $(ul true main c1c1c1c1 b.ts 1; bg "$UR" "$CK") $(ul false dev c1c1c1c1 b.ts 1; GH_STUB_ARGS="$T/ul.args" bg "$UR" "$CK") $(grep -c 'pr list -R vikejs/vike --author @me --state open' "$T/ul.args")"
 check "BLOCK: a file list GitHub cut counts as shared; gh failing to list blocks, asking to retry" "2 2 1" "$(ul false main c1c1c1c1 z.ts 5; bg "$UR" "$CK") $(GH_STUB_403=1 bg "$UR" "$CK") $(grep -c 'retry once gh answers' "$T/err")"
+# the local diff is from the base of the remote naming the PR's repo, not from a stale fork/main sorting first (#340)
+git -C "$CK" checkout -q -b moved; echo c > "$CK/c.ts"; git -C "$CK" add c.ts; git -C "$CK" -c user.name=t -c user.email=t@t commit -q -m 'main moves'; git -C "$CK" update-ref refs/remotes/upstream/main HEAD
+git -C "$CK" remote add fork https://github.com/nitedani-agent/vike.git; git -C "$CK" update-ref refs/remotes/fork/main fix-telefunc
+git -C "$CK" -c user.name=t -c user.email=t@t commit -q --allow-empty -m m -m 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>'; quick "$CK"; rec5 "$(git -C "$CK" rev-parse HEAD)"; (cd "$CK" && bash "$R/bin/pr-steps" approach "$T/approach.md" >/dev/null); git -C "$CK" checkout -q fix-telefunc
+check "a ready PR changing a file only a stale fork/main lacks, sorting before upstream (the PR's repo), shares nothing with this one (#340)" 0 "$(ul false main c1c1c1c1 c.ts 1; bg "$UG moved:fix-telefunc" "$CK")"
+git -C "$CK" remote remove fork; git -C "$CK" update-ref -d refs/remotes/upstream/main
 ul false main c1c1c1c1 b.ts 1; sed -i 's/"isDraft": false/"isDraft": true/' "$FX/graphql"
 check "a push to a draft PR passes beside an overlapping ready one" 0 "$(bg "$UP" "$CK")"
 rm "$FX/pr_list_vikejs_vike" "$FX/pr_view_3675"
