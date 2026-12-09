@@ -36,7 +36,8 @@ def missing_steps(d, head=None):
 def check_union(d, repo, num, base=None, branch=None, head=None):
     """Two ready PRs (MRs) of ours that change one file can each pass alone and break their base merged (#188): each other open, non-draft
     one of the account on this one's base (PR num's, or the branch's) sharing a file needs a `pr-steps union`
-    record on head (a push's pushed commit, else HEAD) naming its head. repo: owner/repo on GitHub, <host>/<path> on GitLab. A file list cut short
+    record on head (a push's pushed commit, else HEAD) naming its head. repo: owner/repo on GitHub, <host>/<path> on GitLab. This one's files
+    add what head changes from the base of the remote whose fetch URL names repo, when one does (#340). A file list cut short
     shares every file; gh or glab not answering blocks."""
     lab = '.' in repo.split('/')[0]
     def ask(*args):
@@ -69,8 +70,10 @@ def check_union(d, repo, num, base=None, branch=None, head=None):
         if not isinstance(c, dict): retry(f"!{p['number']}'s changes")
         return None if c.get('overflow') else {f for x in c.get('changes') or [] for f in (x['old_path'], x['new_path'])}
     git = lambda *a: subprocess.run(['git', '-C', d, *a], capture_output=True, text=True).stdout.strip()
-    ref = next(iter(git('for-each-ref', '--format=%(refname)', f'refs/remotes/*/{base}').split()), '')
-    local = set(git('diff', '--name-only', f'{ref}...{head}').splitlines()) if ref else None  # with what this head adds to it
+    want = (repo if lab else f'github.com/{repo}').lower()
+    fetch = (l.removesuffix(' (fetch)').partition('\t') for l in git('remote', '-v').splitlines() if l.endswith(' (fetch)'))
+    ref = next((git('rev-parse', '--verify', '-q', f'refs/remotes/{n}/{base}') for n, _, u in fetch if '/'.join(repo_of(u) or ()).lower() == want), '')
+    local = set(git('diff', '--name-only', f'{ref}...{head}').splitlines()) if ref else None  # with what this head adds to repo's base
     listed = paths(this)
     mine = None if listed is None else listed | (local or set())
     for p in others:
