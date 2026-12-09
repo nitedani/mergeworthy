@@ -615,13 +615,13 @@ class Where:
         out = []
         for v in map(os.path.expanduser, vals):
             *dirs, name = v.split('/')
-            if not os.path.isabs(v) and self.spots is None or not any(PIECE in d for d in dirs) or any(not d.strip(PIECE + NEW) for d in dirs if PIECE in d):
+            if not os.path.isabs(v) and self.spots is None or not any(PIECE in d for d in dirs) or any(not d.strip(PIECE + NEW + '.') for d in dirs if PIECE in d):
                 out.append(v)  # files tells why it can't place it, or places it
                 continue
             heads = [''] if os.path.isabs(v) else [x + '/' for x in self.spots]
             for d in dirs:
                 heads = [h + x + '/' for h in heads for x in ([d] if PIECE not in d else [d.replace(PIECE, '_'), *(
-                    os.path.basename(g[:-1]) for g in glob.glob(glob.escape(h) + glob.escape(d).replace(PIECE, '*') + '/'))])]
+                    os.path.basename(g[:-1]) for g in glob.glob(glob.escape(h) + glob.escape(d).replace(PIECE, '*') + '/', include_hidden=True))])]
             out += [h + name for h in heads]
         return self.files(w, tuple(dict.fromkeys(out)))
 
