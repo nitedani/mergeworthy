@@ -606,10 +606,29 @@ class Where:
         try: return read()
         finally: self.vars, self.any, self.dir, self.spots = was
 
-    def files(self, w):
+    def reach(self, w):
+        """files(w) for a check that reads only the folder a written file lands in: a folder name holding a piece beside other text, which
+        can't make it . or .., stands for each existing folder its pattern matches and for a new one, a folder of the same parent."""
+        vals = self.values(w)
+        if isinstance(vals, Unknown):
+            return self.files(w)
+        out = []
+        for v in map(os.path.expanduser, vals):
+            *dirs, name = v.split('/')
+            if not os.path.isabs(v) and self.spots is None or not any(PIECE in d for d in dirs) or any(not d.strip(PIECE + NEW) for d in dirs if PIECE in d):
+                out.append(v)  # files tells why it can't place it, or places it
+                continue
+            heads = [''] if os.path.isabs(v) else [x + '/' for x in self.spots]
+            for d in dirs:
+                heads = [h + x + '/' for h in heads for x in ([d] if PIECE not in d else [d.replace(PIECE, '_'), *(
+                    os.path.basename(g[:-1]) for g in glob.glob(glob.escape(h) + glob.escape(d).replace(PIECE, '*') + '/'))])]
+            out += [h + name for h in heads]
+        return self.files(w, tuple(dict.fromkeys(out)))
+
+    def files(self, w, vals=None):
         """The paths a file the current command names, word w, may be, each resolved from each of spots. An Unknown when one's folder can't be told:
         no spots for a relative one, a piece in its folder, or a value the line doesn't list."""
-        vals = self.values(w)
+        vals = self.values(w) if vals is None else vals
         if isinstance(vals, Unknown):
             return self._way_out(w, vals)
         out = []
