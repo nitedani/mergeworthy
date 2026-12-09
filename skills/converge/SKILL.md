@@ -50,6 +50,7 @@ When a feature PR also fixes the base code it builds on:
 - **Bottom PR (base `main`):** the fixes, one bug per commit, each proven by a repro that fails on `main` (kept as a test only per `code §Tests`). Where the feature fixed a bug in several steps, the bottom PR carries only what they amount to. A fix belongs here if it's a bug on `main` by itself; it stays in the top PR if its failure needs the feature's code.
 - **Top PR (base: the bottom PR's branch):** the feature, containing the bottom through merge commits, never a rebase. Link them: `gh stack link <bottom> <top>`.
 - **After every merge of the bottom into the top:** feature code keeps the top's version, specs get the union of their tests; check every test name of the bottom's specs still exists in the top (merges silently drop tests); check the top's "Files changed" shows only feature lines. When the stack moves a fix, move its mention in the bodies too.
+- **Splitting a PR:** write `<work folder>/split-<N>.md`, one line per capability of the old PR → the split PR carrying it; each split PR's fresh reader checks it so nothing is silently dropped.
 
 ### Evidence blocks
 

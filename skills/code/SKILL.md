@@ -11,7 +11,7 @@ description: "The standard every diff meets: code, tests, comments, module shape
 - **Find what already does it.** Search for code doing the same work (`delegate/agent.md` §Code search) and `rg` the constants, literals and imports the new code will use; reuse the existing function, and when it needs a fix to be reused, that fix is part of this diff. Never claim something is missing without linking the code. In a program of PRs, search the sibling PRs too, open and merged: when one already enforces a rule, extend that layer, never add a second check.
 - **Behavior before removal.** Before removing or rewriting behavior, inventory what exists (triggers, paths, gates) and run `git log -S` on it. Keep all of it unless the task says otherwise. After a move or rename, `rg` the repo and the sibling PRs' diffs for the old name.
 - **Read the contract first.** The feature's docs page, JSDoc and README say what it promises; the change keeps every sentence, or changes one per §Docs are a claim.
-- **Work in four passes** (after github.com/Leonxlnx/unlazy): build the whole interaction, no placeholder or "later" (users change their mind, go back, reload, mistype, use the keyboard, leave halfway); reread it as the domain's expert and replace each shortcut they wouldn't ship; hunt defects in it and the files it edits, listing each in your report for the main session (`task §Dispositions`); polish. Repeat until the hunt finds nothing.
+- **Work in four passes** (after github.com/Leonxlnx/unlazy): build the whole interaction, no placeholder or "later" (users change their mind, go back, reload, mistype, use the keyboard, leave halfway); reread as the domain expert and replace shortcuts; hunt defects in the edited files and list each in your report (`task §Dispositions`); polish; repeat until the hunt finds nothing. When fixing a class of issue across the code, name the anti-pattern first, never one syntax token.
 
 ### Root cause
 
@@ -37,18 +37,18 @@ It judges findings and patches; a design's shape goes through `design`, the part
 ### Shape that gets merged
 
 Before opening a PR, look at the maintainer's recent merged PRs (and ours in that repo): what they keep and what they cut.
-- **One purpose, small:** under ~50 lines of code when possible. Each user-visible fix is its own PR; the same failure in a sibling case of the same mechanism is the same fix (`pull-request §Rating`). Internal cleanups go together in one refactor PR, titled per the repo's convention. Separate items are separate commits.
+- **One purpose, small:** under ~50 lines of code when possible; past 100 changed non-generated files or 2500 changed (added + deleted) non-test, non-docs lines, `gh pr ready` blocks unless this checkout's `scope.md` holds `Size waiver: <user's words>`. Each user-visible fix is its own PR; the same failure in a sibling case of the same mechanism is the same fix (`pull-request §Rating`). Internal cleanups go in one refactor PR. Separate items are separate commits.
 - **Features:** before opening the PR or calling it ready, list in `scope.md` each feature, control (a button, an input, a setting, a card's number), code path, repo, background loop and fallback the change adds, next to the user's words asking for it today, or the reproduced defect or recorded decision needing it. Remove the rest: one of each per ask, and no fallback or re-check on a machine the user owns unless asked (it hides a fault to fix, §Root cause).
 - **Docs:** main usage and one example, plus `llms.txt`; no edge cases, nothing obvious.
-- **Deletions:** every comment, guard or workaround the diff deletes gets one line in the body with the evidence that it's obsolete; otherwise it stays.
+- **Deletions:** every comment, guard, assertion (`assert*`, `invariant`, Python `assert`) or workaround the diff deletes gets one line (`## Deleted assertions` in verify/shape for removed assertions, and in the PR body) with evidence it is obsolete; otherwise keep it.
 - **A test app imports the package by its name,** never by a source path.
 - A new dependency never joins an open PR the maintainer hasn't agreed to.
 
 ### Tests
 
-- **Tests follow the repo's habit.** Where the maintainer removes PR-proving tests ("remove the test right before merging"), remove them unasked, in a final commit once the PR is approved. Where the maintainer keeps regression tests, keep them; a probe or a repro becomes a test only there. Write no tests for message text, comments or dead code. Add at most one permanent e2e assertion per new capability, in an existing test app, and unit specs only for tricky pure algorithms.
+- **Tests follow the repo's habit.** Where the maintainer removes PR-proving tests, remove them in a final commit once approved. Where the maintainer keeps regression tests, keep them; write no tests for message text, comments or dead code. Add at most one permanent e2e assertion per new capability, in an existing test app, and unit specs only for tricky pure algorithms (when the project file's `## Tests` has `Unit specs: restricted`, pre-bash-guard requires `Unit-spec: <path> — <why>` in the commit message or this checkout's `scope.md`; list custom e2e paths under `E2E:`).
 - **Expected values come from outside the implementation:** a literal, the issue, or a worked example; never recompute them with the same algorithm or snapshot the code's own output.
-- **A test runs the real code it claims to cover.** A test that swaps in a stub, a mock, or a path alias to a package's source passes whether the code works or not, as does one that skips its assertions when the feature is missing. That holds for the code under test and for the integration it proves (the framework an adapter plugs into, a package the PR changes): run the real one, the test app on the framework's own server and the PR's package from its packed build, even where the repo's existing tests alias to source. A stand-in is only for what lies outside the claim: network, time, a third party, or a dependency §Deep modules lets a test substitute. A spy or counter sits where the code under test reads, on the prototype chain it reads through, never as a property set directly on the object, which the code may overwrite so the spy silently stops counting. Before committing a new test, revert the line it covers then, separately, break the behavior the test's name claims a second way (another line, another input), see the test go red each time, restore it, and report it with your probes.
+- **A test runs the real code it claims to cover.** Swapping in a stub, mock or source path alias — or skipping assertions when the feature is missing — passes whether the code works or not. Run the real code and the real integration it proves (the framework's own server and the PR's packed package build, even where existing tests alias to source). Stand-ins only for network, time, third parties, or a dependency §Deep modules lets a test substitute. Place spies on the prototype chain the code reads through, never directly on the object where the code can overwrite them. Before committing a new test, revert the covered line, then break the claimed behavior a second way, confirm it goes red each time, restore it and report the probes.
 - **A mutation probe:** when you remove, merge or move a test or a guard, revert the production line it guards and check a remaining test goes red; record the probe.
 
 ### Names
@@ -69,19 +69,19 @@ Anything that works on `main` and fails on the head is a regression, experimenta
   - **Failure:** a read that fails or is aborted leaves the object as before it (`bodyUsed`, `body`, `clone()`), with no failure cached.
   - **Sources:** every place the bytes can come from on every host the code ships to (the runtimes the CI workflows run, else the package's `engines` and adapters): a body the host already read (`rawBody` on Google Cloud Functions), one already streamed, a null body, a runtime where `new Request(req)` takes the original's internal stream and so bypasses a patched getter (workerd: probe under `wrangler dev`).
   - **Second copy:** when the code patches a shared object, load two copies of the library that both patch it: neither throws nor wraps twice (a `Symbol.for(...)` marker on a `configurable: true` property); else `not reached, because nothing is patched`.
-- Probe each on every runtime the code ships to: cancel mid-stream from each end, a body past runtime caps (Node: 1 GiB) into a slow consumer, listener counts after many requests. Deterministic probes (memory bound, listener or request count) become tests per §Tests; timing goes to the benchmark: `main` against the head before the PR opens, all scenarios, plus, for every size or count threshold in the changed code, one run just under it and one just over it, and one run where more than one caller reads the same value, alternating runs, N ≥ 3, throughput, p50/p99, peak memory, request count and reconnects. A cell worse than `main` beyond the spread is fixed or reverted, never called a trade-off without the user's OK.
-- **UI and runtime fixes** are shown working in the real app (`evidence`); unit scripts alone don't count. New UI ships after a fresh reviewer, never the main session, passes its screenshot's hierarchy and noise: the whole page at the user's real viewport, with real data. For a product that changes how pages load, record a screencast from navigation to settled and count every visible pop-in and shift, the host page's own included. Never judge by how fast your own pieces are ready.
+- Probe each on every runtime the code ships to (list them in the project file's `## Gates` as `Runtimes: node, bun, cloudflare`; `pr-steps gates` needs a passing line naming each): cancel mid-stream from each end, a body past runtime caps (Node: 1 GiB) into a slow consumer, listener counts after many requests. Deterministic probes become tests per §Tests; timing goes to the repo's base-vs-head benchmark (never shrink its cell set ad-hoc; when the diff touches `## Gates` `Hot paths: <globs>`, `pr-steps gates` needs a passing line naming `bench` and the base branch): all baseline scenarios plus boundary runs around changed thresholds and concurrent readers, alternating N ≥ 3 (throughput, p50/p99, peak memory, request count, reconnects). A cell worse than `main` beyond spread is fixed or reverted, never called a trade-off without user OK.
+- **UI and runtime fixes** are shown working in the real app (`evidence`); unit scripts alone don't count. New UI ships after a fresh reviewer (never the main session) passes the hierarchy and noise of its full-page screenshot at real viewport with real data. For page-load changes, record a screencast from navigation to settled and count every visible pop-in and shift (host page included), never judging by how fast your own pieces finish.
 
 ### Deep modules
 
 Aim for deep modules wherever code is written, designed or restructured: a lot of behaviour behind a small interface, at a clean seam, testable through that interface. Use these terms in design analysis; outward prose uses the reader's words.
-- **Module**: anything with an interface and an implementation, at any scale (a function, a class, a package, a slice across tiers).
-- **Interface**: everything a caller must know to use the module correctly: the types, and also invariants, ordering, error modes, required configuration and performance characteristics.
-- **Implementation**: the code inside a module.
-- **Depth**: the behaviour a caller or test can exercise per unit of interface it has to learn. Deep: a lot behind a small interface. Shallow: an interface nearly as complex as what it hides (a pass-through). Not a ratio of lines.
-- **Seam**: where behaviour can change without editing in that place; where a module's interface lives. Where to put a seam is a decision of its own.
-- **Adapter**: a concrete thing that satisfies an interface at a seam; a role, not a size.
-- **Leverage** (what callers get) and **locality** (what maintainers get: a change, a bug, a fix in one place).
+- **Module**: anything with an interface and implementation (function, class, package, vertical slice).
+- **Interface**: everything a caller must know: types, invariants, ordering, error modes, configuration and performance characteristics.
+- **Implementation**: the code inside.
+- **Depth**: behavior behind a small interface (deep = lots hidden; shallow = pass-through), not a line ratio.
+- **Seam**: where behavior changes without editing in place; where the interface lives.
+- **Adapter**: a concrete implementation at a seam; a role, not a size.
+- **Leverage** (caller value) and **locality** (one place to change or fix).
 
 Principles:
 - **Depth belongs to the interface.** A deep module may be built from small parts with internal seams that its own tests use; those seams are not part of its interface.
@@ -101,7 +101,7 @@ Principles:
 
 ### Comments
 
-At most one line, literally true, stating a constraint the code can't show. No links to source (a workaround's TODO links its upstream issue or PR), and no comparison with the old code ("instead of", "now", "no longer").
+At most one line in plain, idiomatic English (never compressed rule-book prose), literally true, stating a constraint the code can't show. No links to source (a workaround's TODO links its upstream issue or PR), and no comparison with old code ("instead of", "now", "no longer").
 
 ### Phantom gate
 
@@ -122,8 +122,8 @@ Every fix also keeps usage errors visible (a silent fallback only per §Root cau
 
 ### Owner code and authority
 
-- **Owner code is deliberate,** in the user's repos too. It is never removed or rewritten on an agent's reading alone: trimming, "simplifying" or deleting it as phantom or overbuilt. Such findings are OWNER-DECISION rows with a recommendation. An agent's own earlier code can be changed freely; if an agent removed an owner line, restore it.
-- **The user's own repos:** changing their code as the task needs is yours to decide, inside its classes and modules: replacing, removing, merging or splitting one, or moving a responsibility between them, unasked, is left out and offered as an OWNER-DECISION row. A rewrite the user asked for replaces all of their code: nothing old is protected. A removal past §Removal gate is no reading alone: make it and report its probe.
+- **Owner code is deliberate,** in the user's repos too. Never trim, "simplify" or delete it on an agent's reading alone (make it an OWNER-DECISION row). The main session records confirmed owner idioms and banned patterns in the project file's `## Banned patterns` so later tasks can't erase or re-add them once `git blame` shifts. If an agent removed an owner line, restore it.
+- **User's own repos:** edit inside classes and modules as needed; replacing, removing, merging, splitting or moving responsibilities between them unasked goes as OWNER-DECISION. A requested rewrite replaces all old code. A removal past §Removal gate is made and reported with its probe.
 - **External maintainers:** their requests are settled decisions; record each with its link and date, and do it as asked or ask back with a recommendation, never decide otherwise and inform. Ask them before changing their code's behavior or public surface; refactors preserve behavior. The newest statement on a subject wins: re-read the thread before citing anyone.
 - **A security or bug fix closes only the hole.** A change to what a legitimate user sees or can do (a field made read-only, a value now rejected that the UI sends) is the owner's product decision: a decision block in the PR body (`writing §Forms`), or its own decision issue (`open-issue`) when no PR carries it; never part of the fix.
 
@@ -149,16 +149,16 @@ Every sentence about behavior in docs, a README, JSDoc, a changeset or a code co
 
 ### Checklist
 
-1. **Bloat:** dead code, speculative surface, duplicate intent, defensive branches for unreachable states (→ assertions), custom test scripts left in the repo (→ delete).
+1. **Bloat:** dead code, speculative surface, duplicate intent, silent early returns (`if (!x) return` / `return null`) replacing assertions (→ restore assertion), custom test scripts left in the repo (→ delete).
 2. **Quality:** every file, function and piece of logic rated with its reason (`delegate/shape.md`, steps 2–3).
 3. **Problem variability:** every flow rated 0–10 on solution optimality, with a better alternative sketched for low scores.
 4. **File placement** per the repo's established structure.
-5. **Mechanism census:** every corrective mechanism with its origin by blame (fix-round = presumptively accretion), its named user-visible scenario (a review report alone is none) or NO NAMED SCENARIO, the promise it implies, docs or types evidence, an honest weaker alternative, and a verdict GENUINE / OVERBUILT / SUSPECTED-PHANTOM with the lines it would save. Removal per §Removal gate.
+5. **Mechanism census:** every added corrective, lifecycle, listener, monkey-patch, cache or cleanup mechanism (every one, not only those blame dates to a fix round; fix-round = presumptively accretion) with its named user-visible scenario (a review report alone is none) or NO NAMED SCENARIO, the promise it implies (with docs or types evidence), 1-mechanism-per-responsibility check (flag overlapping cleanups/registries), project-file `## Banned patterns` check, weaker alternative, and verdict GENUINE / OVERBUILT / SUSPECTED-PHANTOM with lines saved. Removal per §Removal gate.
 6. **Essential vs accidental complexity:** keep hard-problem complexity, cut solution-generality bloat.
 7. **Invisible optimizations:** cut scale-only machinery and unconventional tuning; surface (don't cut) optimizations with a real viability cost.
 8. **No introspection or noise surface.**
 9. **Deep modules:** shallow modules and misplaced seams (§Deep modules).
 10. **Fowler smells:** Mysterious Name, Duplicated Code, Feature Envy, Data Clumps, Primitive Obsession, Repeated Switches, Shotgun Surgery, Divergent Change, Speculative Generality, Message Chains, Middle Man, Refused Bequest.
-11. **The 10-second pass:** names confessing mixed responsibility, queries that write, import aliases (rename the source symbol), boolean-flag commands, positional parameter runs, side-effecting ternaries; fixed as classes, one commit per class.
+11. **The 10-second pass** (`## 10-second pass`): names confessing mixed responsibility, mutating `get*`/`waitFor*`/`is*` queries, mixed positional+options params `(a, {b}, c)`, nested multi-arg call chains, empty-string sentinels, import aliases, boolean-flag commands, side-effecting ternaries, and rewritten functions harder to read than base; fixed as classes, one commit per class.
 12. **Test and comment mass,** priced like code: tests proving the identical behavior, permanent tests beyond §Tests, harnesses that should have been transient probes, narration and justification comments, JSDoc walls. Soundness oracles and named-counterexample regressions for documented contracts stay.
 13. **Comments** per §Comments; **names** per §Names; reuse per §Before writing.

@@ -48,7 +48,7 @@ The watcher (`task` step 5) writes each comment you owe to `events.log` and `rep
 ### Which comments
 
 Answer these, and nothing else:
-- **On a thread you opened:** every human's comment and every review-bot inline finding (summary comments ask nothing). A bot's finding is a reviewer's: settle it per `review` step 3, then reply with the fix's commit or what declines it.
+- **On a thread you opened:** every human's comment and every review-bot inline finding (summary comments ask nothing). Settle a bot's finding per `review` step 3, then reply on its inline thread with the fix's commit or what declines it (several at once: one PR comment linking each thread, then resolve them).
 - **On a thread you only posted in:** a maintainer's comment (write access to the repo) or the user's.
 - **On a repo watched whole** (`owner/repo all` in `repos.txt`): every issue, PR and comment without the agent's badge.
 - **On any other thread:** the user's comment containing `/ai` or `/agent`.

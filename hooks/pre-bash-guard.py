@@ -9,7 +9,7 @@ import failclosed, gh_common
 import shellcmd
 from shellcmd import parse, segments, prog, script, opt, api_call, field_name, TEXT_FREE, discussion_post, discussion_thread_of, names_discussion_mutation, env_of, origin, plain_create, PLAIN, new_post_drafts, lint_kind, no_instructions_read, by_agent, written_files, git_argv, git_globals, operands, unquoted, GUARDED, _nested, Unseen, Where
 from records import branch_record, commit_file, DRIFT_REF, LIMIT, no_approach, no_preflight, STORE
-import drift, own_actions, review_launch, steward, post_words, threads_file, transcript_facts, work_folder
+import drift, own_actions, review_launch, steward, post_words, testpaths, threads_file, transcript_facts, work_folder
 from owner_ask import ASKED_FOR, asks, reply
 from t3_tasks import under_t3, typed
 def missing_steps(d, head=None):
@@ -367,6 +367,57 @@ def gh_login():
     except (OSError, subprocess.TimeoutExpired):
         pass
     return None
+
+def check_unit_specs(repo, rest, added):
+    """When repo's project file has `Unit specs: restricted` under `## Tests` (#326), block commits adding new unit-spec files unless justified via `Unit-spec: <path> — <why>` in the commit message or this checkout's work folder scope.md."""
+    if not added: return
+    tests_re = re.compile(testpaths.TESTS)
+    e2e_re = re.compile(r'(^|/)(e2e|browser|integration|playground|examples)/|(^|/)\.test[^/]*$|\.browser\.test\.', re.I)
+    url = subprocess.run(['git', '-C', repo, 'remote', 'get-url', 'origin'], capture_output=True, text=True).stdout.strip()
+    slug = (repo_of(url) or (None, None))[1]
+    ptxt = project_file(slug) if slug else None
+    if not ptxt: return
+    tsec = re.search(r'^## Tests[^\n]*\n(.*?)(?=^## |\Z)', ptxt, re.M | re.S)
+    if not tsec or not re.search(r'^(?:[-*] +)?Unit specs:\s*restricted\b', tsec.group(1), re.M | re.I): return
+    import fnmatch, pathlib
+    em = re.search(r'^(?:[-*] +)?E2E:\s*(.+)$', tsec.group(1), re.M | re.I)
+    e2e_globs = [g.strip() for g in em.group(1).split(',') if g.strip()] if em else []
+    is_e2e = lambda f: bool(e2e_re.search(f)) or any(pathlib.PurePosixPath(f).match(g) or fnmatch.fnmatch(f, g) for g in e2e_globs)
+    specs = sorted(f for f in added if tests_re.search(f) and not is_e2e(f))
+    if not specs: return
+    msg = '\n'.join(opt(rest, ['-m', '--message']))
+    for mf in opt(rest, ['-F', '--file']):
+        try: msg += '\n' + open(os.path.join(repo, os.path.expanduser(where.expand(mf))), errors='replace').read()
+        except OSError: pass
+    wf = work_folder.task_of(repo)
+    if wf and os.path.isfile(sf := os.path.join(wf, 'scope.md')):
+        try: msg += '\n' + open(sf, errors='replace').read()
+        except OSError: pass
+    unjust = [f for f in specs if not re.search(r'Unit-spec:[^\n]*\b' + re.escape(f) + r'(?:\s|$|—|-|:)', msg)]
+    if unjust:
+        block(f"project file for {slug} has `Unit specs: restricted` under `## Tests`, and this commit adds new unit spec(s) {', '.join(unjust)}: "
+              "test through e2e instead, or justify a tricky pure algorithm / user ask with `Unit-spec: <path> — <why>` in the commit message or this checkout's scope.md (code §Tests)")
+
+def check_pr_size(d, head, base_ref=None):
+    """Block taking a PR out of draft past 100 changed non-generated files or 2500 changed (added + deleted) non-test, non-docs lines unless this checkout's scope.md carries a `Size waiver:` citing the user's words."""
+    if not d or not os.path.isdir(d) or not head: return
+    pb = (f'origin/{base_ref}' if base_ref else '') or subprocess.run(['git', '-C', d, 'symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD'], capture_output=True, text=True).stdout.strip() or 'origin/main'
+    base = subprocess.run(['git', '-C', d, 'merge-base', head, pb], capture_output=True, text=True).stdout.strip()
+    if not base and base_ref:
+        base = subprocess.run(['git', '-C', d, 'merge-base', head, 'origin/main'], capture_output=True, text=True).stdout.strip()
+    if not base: return
+    ns = subprocess.run(['git', '-C', d, '-c', 'core.quotePath=false', 'diff', '--numstat', base, head], capture_output=True, text=True).stdout.splitlines()
+    paths = [l.split('\t', 2)[2] for l in ns if l.count('\t') >= 2]
+    gen = testpaths.generated(d, paths) if paths else set()
+    not_code = re.compile(testpaths.NOT_CODE)
+    files = [p for p in paths if p not in gen]
+    prod = sum(int(parts[0]) + int(parts[1]) for l in ns if len(parts := l.split('\t', 2)) >= 3 and parts[0] != '-' and parts[2] not in gen and not not_code.search(parts[2]))
+    if len(files) <= 100 and prod <= 2500: return
+    wf = work_folder.task_of(d)
+    if wf and os.path.isfile(sf := os.path.join(wf, 'scope.md')) and re.search(r'^\s*[-*]?\s*Size waiver:\s*\S', open(sf, errors='replace').read(), re.M | re.I):
+        return
+    block(f"this PR changes {len(files)} files and {prod} changed (added + deleted) non-test, non-docs lines (limits: 100 files, 2500 lines; CodeRabbit skips >150 files): "
+          "split it into reviewable PRs, or record the user's approval as `Size waiver: <user's words>` in this checkout's scope.md (code §Shape that gets merged)")
 
 def check_commit_identity(overrides, git_dir):
     """Commits are authored as the GitHub account that pushes them, never the global git identity (a user checkout's worktrees share its config).
@@ -1224,10 +1275,13 @@ def check(t, has_cd):
             check_commit_identity(overrides, repo)
             out = iter(subprocess.run(['git', '-C', repo, 'commit', '--dry-run', '--porcelain', '-z', '--untracked-files=no', *operands(rest)], capture_output=True,
                                       text=True, stdin=subprocess.DEVNULL, env={**os.environ, 'GIT_INDEX_FILE': index_copy(repo)}).stdout.split('\0'))
-            taken = set()
+            taken, added = set(), set()
             for x in out:  # `XY path`, X the index side the commit takes; a rename's next entry is its old path
-                if x[:1] not in ('', ' ', '?'): taken |= {x[3:], *([next(out, '')] if x[0] == 'R' else [])}
+                if x[:1] not in ('', ' ', '?'):
+                    taken |= {x[3:], *([next(out, '')] if x[0] == 'R' else [])}
+                    if x[0] == 'A': added.add(x[3:])
             merging = subprocess.run(['git', '-C', repo, 'rev-parse', '-q', '--verify', 'MERGE_HEAD'], capture_output=True).returncode == 0
+            if not merging: check_unit_specs(repo, rest, added)
             block_drift(drift.over(repo, pending=[] if merging else sorted(taken), amend='--amend' in rest))  # a merge being made is no change
         if sub == 'add' and repo is not None and os.path.isdir(repo):  # what a `git commit` later in this command reads
             subprocess.run(['git', '-C', repo, 'add', *operands(rest)], capture_output=True, stdin=subprocess.DEVNULL, env={**os.environ, 'GIT_INDEX_FILE': index_copy(repo)})
@@ -1332,7 +1386,9 @@ def check(t, has_cd):
         need_approach(run_dir, '`gh pr create`', opened_branch(a[2:], ['--head', '-H']))
     if ready := goes_ready(p, a, env, run_dir):
         ready_defects(p, *ready, f"`{p} {'api' if a[:1] == ['api'] else ' '.join(a[:2])}`")
-        head, missing = missing_steps(known(run_dir), ready_head(p, ready[0], ready[1], run_dir, a, env))
+        rhead = ready_head(p, ready[0], ready[1], run_dir, a, env)
+        check_pr_size(known(run_dir), rhead, ready[2])
+        head, missing = missing_steps(known(run_dir), rhead)
         if missing:
             block(f"HEAD {head[:10]} has no pr-steps {', '.join(missing)} record: run those steps of mergeworthy:converge's pipeline on the final HEAD, each ending with `pr-steps <step> <its output>` (again after a base merge)")
         if ready[0]:  # no GitLab project: nothing to list

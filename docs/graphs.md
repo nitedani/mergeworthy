@@ -12,7 +12,7 @@ Generated from the skills by `docs/build-graphs.py`; edit the skills, then run i
 | `design` | `delegate`, `finality`, `code`, `pull-request`, `writing`, `open-issue`, `post` |
 | `docs` | `delegate`, `converge`, `code` |
 | `evidence` | `delegate`, `converge`, `post` |
-| `finality` | `delegate`, `code`, `post`, `design`, `converge` |
+| `finality` | `task`, `delegate`, `code`, `post`, `design`, `converge` |
 | `merging` | `code`, `converge`, `post`, `task`, `writing`, `docs` |
 | `open-issue` | `pull-request`, `task`, `delegate`, `evidence`, `writing`, `post` |
 | `post` | `pull-request`, `open-issue`, `writing`, `delegate`, `task` |
@@ -527,15 +527,16 @@ flowchart TB
     s6["7. Owner-Safe closure"]
     s5 --> s6
   end
-  s1 -.-> r1[["delegate"]]
-  s2 -.-> r2[["delegate"]]
-  s3 -.-> r3[["delegate"]]
-  s3 -.-> r4[["code"]]
-  s4 -.-> r5[["delegate"]]
-  s5 -.-> r6[["post"]]
-  s5 -.-> r7[["design"]]
-  s6 -.-> r8[["converge"]]
-  s6 -.-> r9[["delegate"]]
+  s0 -.-> r1[["task"]]
+  s1 -.-> r2[["delegate"]]
+  s2 -.-> r3[["delegate"]]
+  s3 -.-> r4[["delegate"]]
+  s3 -.-> r5[["code"]]
+  s4 -.-> r6[["delegate"]]
+  s5 -.-> r7[["post"]]
+  s5 -.-> r8[["design"]]
+  s6 -.-> r9[["converge"]]
+  s6 -.-> r10[["delegate"]]
   start --> g0
 ```
 

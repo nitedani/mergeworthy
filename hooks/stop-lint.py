@@ -460,6 +460,22 @@ if (not child and may_wait and d.get('session_id') and '/plugins/cache/' in own_
           f"and paste briefs from there. Installed skills: {names}. Renamed: core -> task; github-threads -> post and reply; "
           "design-loop -> design; delegating -> delegate and rules; past-failures -> rules; verify, guardian and refactor -> converge; mechanisms -> docs/mechanisms.md; memory-refresh -> delegate/memory-refresh.md.", file=sys.stderr)
     sys.exit(2)
+# A gap in an API the goal ships isn't excused by main having it too (#212): refuse a report sentence that cites a defect
+# behaving the same on main and leaves it unchanged without naming a scope.md item, a tracked PR/issue, or saying it is outside this goal
+if not child and last:
+    sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+    import main_too
+    plain_last = re.sub(r'```.*?```', '', last, flags=re.S)
+    plain_last = '\n'.join(l for l in plain_last.splitlines() if not l.lstrip().startswith('>'))
+    DEFECT = re.compile(r"\b(bug|gap|broken|fails?|missing|leak|race|defect|issue|loss|drops?|regression)\b", re.I)
+    LEAVE = re.compile(r"\b(not changing|leaving it|keeping it|won't change|stays? as (?:it )?is|left as (?:it )?is)\b", re.I)
+    EXEMPT = re.compile(r"scope\.md|outside (?:this|the) goal|\b(?:tracked in|filed as|PR|issue)\s+(?:https?://|#\d+)", re.I)
+    for clause in re.split(r'(?<=[.!?])\s+|\n+', plain_last):
+        if main_too.MAIN.search(clause) and DEFECT.search(clause) and LEAVE.search(clause) and not EXEMPT.search(clause):
+            print(f"Your reply excuses leaving a defect unchanged because main does it too ({clause.strip()[:160]!r}): "
+                  "a gap in an API this goal ships is a critical-path item in scope.md with a finality pass (task §Dispositions, finality step 1), "
+                  "never 'not a regression'. Fix/track it in scope.md or name the PR/issue, or state explicitly that it is outside this goal.", file=sys.stderr)
+            sys.exit(2)
 # Before a turn ends, one check-in (not twice in a row: on the stop after a block, stop_hook_active skips it)
 # At most once per MERGEWORTHY_STOP_CHECKIN_SECONDS (default 30 min): every extra turn re-reads the whole context from cache
 # Not while T3 holds a delegated task or background command for the session: nothing can be read yet, and its end wakes the session

@@ -9,7 +9,7 @@ The voice is the project's, never the warm first person of a post.
 
 ## Steps
 
-1. **The voice profile:** the project file's `## Docs voice` section, each line a rule with a page path as its example; give it to every agent that writes docs. Missing: derive it before the first draft. Read at least 8 sibling pages of the kinds you will write (reference, guide, concept) in full, plus the contributing guide and the docs lint. Read the maintainer's own edits on docs, above all what they changed on an agent's or a contributor's page: what they cut, shorten or move is the profile. Note how a page opens, sentence length, what goes in a `>` note and what in a section, the components and link form, code block conventions (file path comment, environment line), heading case, what a reference entry contains, how long the longest section is, how pages end, and what the project's docs never do. Update a line when a later edit contradicts it; keep only what would change your next draft.
+1. **The voice profile:** the project file's `## Docs voice` section (one rule + example page per line), given to every docs author. Missing: read ≥ 8 sibling pages (reference, guide, concept), contributing guide, docs lint and the maintainer's own doc edits (especially what they cut or shorten). Capture opening style, sentence length, notes vs sections, components, links, code-block headers, heading case, section lengths, endings and taboos. Update when later edits contradict a line.
    Run: `git log --author=<maintainer> -p -- docs/ | head -2000` · Record: the `## Docs voice` section
 2. **Placement:** where would a user with this task look, and what exists there?
    - Match the kind of page to the content: reference for what a thing is and does, a guide for a task, a concept page for why. Mixing them is the usual fault.
@@ -19,7 +19,7 @@ The voice is the project's, never the warm first person of a post.
    - A rare case belongs on the page of the thing it concerns, or nowhere.
 3. **Draft by imitation, in the shape.** Pick the closest sibling page (same kind, same neighbours in the nav) and the closest section in it; copy its structure, header, sentence order, code block form and note style, and put your content into that frame. Where the frame has no slot for a sentence, the sentence is a candidate for deletion.
    - Lead with the common case and its code, so a reader who stops after the first block has done the task. Details go later, in a `>` note or behind a link, in the order users hit them.
-   - Say what a user can act on; leave out how it works inside, a dependency's helpers, and hedges about cases the user can't reach.
+   - Say what a user can act on in plain, idiomatic English (never terse rule-book prose); leave out internals, dependency helpers and defensive edge-case gotchas in guide pages (reference pages may keep them). Never delete an existing conceptual section or diagram (`### How it works`) without the maintainer's OK (the user's, in their own repos), and verify every link and code symbol against head.
    - Describe how it works now, never its history: no "now", "no longer", "instead of", "unlike before". That belongs in the PR.
    - A sentence that says when something applies states its exact condition and one example with real names, in words the docs already use.
    - Keep sections near their siblings' length; one several times longer is probably two pages, or details that don't belong.

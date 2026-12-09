@@ -31,6 +31,6 @@ Three lenses, one exhaustive pass, finishing every lens:
 Each line of the project file that the diff breaks is a finding: `<id> <label> path:line — breaks "<quoted line>" — what to do instead`.
 No style preferences of your own, nothing a linter or the type checker catches, and no request to "check" or "confirm" something: check it yourself. Don't ask for a guarantee to be strengthened to close a finding. A round that finds nothing is a real result: say what you searched and failed to find. If you confirm nearly every suspicion you started with, you were building a case.
 
-Write <out>: your verdict, then findings as `<id> <label> path:line — what breaks — what to do instead`, blockers first, then `## Dropped`, then what you searched and did not find.
+Write <out>: your verdict, then findings ranked by full-diff impact (never recency) as `<id> <label> path:line — what breaks — what to do instead`, blockers first, then `## Dropped`, then what you searched and did not find.
 Final message: exactly CLEAN, or the findings (more than 15 lines: in <out>, the final message points there).
 ```

@@ -2933,7 +2933,7 @@ check "BLOCK: a fix log recorded as the shape pass, saying what a pass needs" "1
 # a ratings report in the form a session wrote for #3609 (one rating per item, a summary of the changed ones, no ✅ list) is told all it lacks
 printf '## Files\n\n| # | File | Rating | Reason |\n|---|---|---|---|\n| 1 | `docs/headings.ts` | 9 | One entry, last. |\n| 8 | `packages/vike/package.json` | 6 | Refactor 1. |\n\n## Summary\n\n| Item | Old => new | Commit |\n|---|---|---|\n| File 8 `packages/vike/package.json` | 6 => 9 | f3e4b44bd4 |\n\nGates on f3e4b44bd4:\n- `pnpm run test:types` -> exit 0\n' > "$T/ratings.md"
 check "BLOCK: a ratings report with no ✅ list, standards or CLEAN, naming each, and how a pass that changes nothing records" "1 1" "$(prs shape "$T/ratings.md") $(cd "$G" && bash "$R/bin/pr-steps" shape "$T/ratings.md" 2>&1 | grep -c "lacks the ✅ coverage list, '## Standards read', a last line CLEAN (mergeworthy delegate/shape.md). A pass that changes nothing is one too: it rates each item N ⇒ N and records on the unchanged head")"
-printf '| `loader.ts` | new ⇒ 9 | abc | one step per hook |\n✅ loader.ts\n## Root cause\n- none\nPre-1.0 shims: none\nCLEAN\n' > "$T/newpass.md"; std "$T/newpass.md"
+printf '| `loader.ts` | new ⇒ 9 | abc | one step per hook |\n✅ loader.ts\n## Root cause\n- none\nPre-1.0 shims: none\n## 10-second pass\n- none\nCLEAN\n' > "$T/newpass.md"; std "$T/newpass.md"
 GN="$T/prsn"; mkdir -p "$GN"; git -C "$GN" init -q; git -C "$GN" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a
 check "a pass rating only items it added (new ⇒ 9) records" 0 "$(cd "$GN" && bash "$R/bin/pr-steps" shape "$T/newpass.md" >/dev/null 2>&1; echo $?)"
 # a pass rates one item per row and carries code §Root cause's section: each workaround's upstream link or '- none', and no pre-1.0 shims (#288)
@@ -2947,7 +2947,7 @@ sed 's/^✅ a$/- `a` 6 ⇒ 8\n✅ a\n## Root cause\n- none\nPre-1.0 shims: kept 
 sed 's/^✅ a$/- `a` 6 ⇒ 8\n✅ a/' "$T/rc0.md" > "$T/rc1.md"
 check "BLOCK: a pass without '## Root cause', with a bullet carrying no link (quoting it), with 'Pre-1.0 shims:' other than none (quoting it)" "1 1 1 1 1 1" \
   "$(psn "$T/rc1.md") $(grep -c "has no '## Root cause'" "$T/err") $(psn "$T/rc2.md") $(grep -c '^- src/x.ts:3 decodes the path twice' "$T/err") $(psn "$T/rc3.md") $(grep -c "it has 'Pre-1.0 shims: kept the v0 alias'" "$T/err")"
-sed 's/^✅ a$/- `thread_logs` in `hooks\/memory_file.py` 6 ⇒ 8\n✅ a\n## Root cause\n- `src\/x.ts:3` decodes the path twice: https:\/\/github.com\/o\/r\/issues\/1\nPre-1.0 shims: none/' "$T/rc0.md" > "$T/rc4.md"
+sed 's/^✅ a$/- `thread_logs` in `hooks\/memory_file.py` 6 ⇒ 8\n✅ a\n## Root cause\n- `src\/x.ts:3` decodes the path twice: https:\/\/github.com\/o\/r\/issues\/1\nPre-1.0 shims: none\n## 10-second pass\n- none/' "$T/rc0.md" > "$T/rc4.md"
 check "a pass rating an item 'in' a file, with a workaround's upstream link and no shims, records" 0 "$(psn "$T/rc4.md")"
 sed 's/^✅ a$/| `x.ts`, `y.ts` | DELETE-NOW | dead |\n&/' "$T/rc4.md" > "$T/rc5.md"; sed 's/^✅ a$/| `x`, `y` | 8 ⇒ 9 | dead |\n&/' "$T/rc4.md" > "$T/rc6.md"
 check "only a rating row is checked for grouping: a findings row naming two files records, a rated row naming two refuses" "0 1" "$(psn "$T/rc5.md") $(psn "$T/rc6.md")"
@@ -2964,7 +2964,7 @@ check "spans in the parentheses after an item describe it and records, parenthes
 sed 's/^✅ a$/| `wire.ts` nested `try`\/`catch` wrapper | 6 ⇒ removed |\n&/' "$T/rc4.md" > "$T/rc16k.md"; sed 's/^✅ a$/| `follow`\/`url` | 6 ⇒ 8 | two |\n&/' "$T/rc4.md" > "$T/rc16n.md"; sed 's/^✅ a$/| `async`\/`sync` | 6 ⇒ 8 | two |\n&/' "$T/rc4.md" > "$T/rc16m.md"
 check "two reserved words joined by '/' are one construct and record (#330); two names, or a reserved word and a name, joined by '/' refuse" "0 1 1" "$(psn "$T/rc16k.md") $(psn "$T/rc16n.md") $(psn "$T/rc16m.md")"
 sed 's/^✅ a$/| hooks\/guard.py | `proposal` + `check_finality` | 6 ⇒ 7 | two |\n&/' "$T/rc4.md" > "$T/rc17.md"; sed 's/^✅ a$/| helperA, helperB | 8 ⇒ 8 | two |\n&/' "$T/rc4.md" > "$T/rc18.md"
-sed 's/^✅ a$/| hooks\/guard.py | `proposal` | 6 ⇒ 7 | one |\n&/' "$T/rc4.md" > "$T/rc19.md"
+sed 's/^✅ a$/| hooks\/guard.py | `proposal` | 6 ⇒ 8 | one |\n&/' "$T/rc4.md" > "$T/rc19.md"
 check "a table row's item is every cell before its rating: a function cell after a File cell groups, bare names in a spaced cell group; a File cell and one function records" "1 1 0" "$(psn "$T/rc17.md") $(psn "$T/rc18.md") $(psn "$T/rc19.md")"
 sed 's/^✅ a$/- parse(), render() 6 ⇒ 8\n&/' "$T/rc4.md" > "$T/rc20.md"; sed 's/^✅ a$/- parse() 6 ⇒ 8\n- `loader` (3 lines) 6 ⇒ 8\n&/' "$T/rc4.md" > "$T/rc21.md"
 check "names written with () group ('parse(), render()'); one such name, or a name with a note in parentheses, records" "1 0" "$(psn "$T/rc20.md") $(psn "$T/rc21.md")"
@@ -2983,7 +2983,7 @@ echo "2026-10-15T08:04:10Z ${GA:0:10} o/r#9 https://example.invalid/o/r/pull/9#i
 printf 'x\n' > "$GC/f.md"; git -C "$GC" add f.md; git -C "$GC" -c user.name=t -c user.email=t@t commit -q -m b; printf 'carries the pass of %s: one docs line\n' "$GA" > "$T/carry-two.md"
 check "a small follow-up carries the latest of two passes on a head, the one after the ask" 0 "$(cd "$GC" && bash "$R/bin/pr-steps" shape "$T/carry-two.md" >/dev/null 2>&1; echo $?)"
 rm -f "$HOME/.claude/refactor-asks.txt" "$HOME/.claude/pr-steps/$GA"
-printf '| express vike() | 5 ⇒ 8 | abc | named steps |\n✅ express vike()\n## Root cause\n- none\nPre-1.0 shims: none\nCLEAN\n' > "$T/pass.md"; std "$T/pass.md"
+printf '| express vike() | 5 ⇒ 8 | abc | named steps |\n✅ express vike()\n## Root cause\n- none\nPre-1.0 shims: none\n## 10-second pass\n- none\nCLEAN\n' > "$T/pass.md"; std "$T/pass.md"
 printf '| express vike() | 5 ⇒ 8 | abc | named steps |\n✅ express vike()\nFIX src/a.ts:3 dead branch\n' > "$T/open.md"
 printf '| express vike() | 5 ⇒ 8 | abc | named steps |\n| render() | 10 = | Unchanged since ratings17. |\n✅ express vike()\nCLEAN\n' > "$T/copied.md"
 check "BLOCK: a re-rating that copies earlier ratings is not a pass, quoting the copied cell" "1 1" "$(prs shape "$T/copied.md") $(cd "$G" && bash "$R/bin/pr-steps" shape "$T/copied.md" 2>&1 | grep -c "rating is copied")"
@@ -3002,7 +3002,7 @@ echo "$(date -u -d '+1 minute' +%FT%TZ) 0123456789 o/r#6 https://example.invalid
 check "an ask on another PR's branch (its head not in this history) leaves the carry allowed" 0 "$(prs shape "$T/carry4.md")"
 echo "$(date -u -d '+1 minute' +%FT%TZ) ${A:0:10} o/r#5 https://example.invalid/o/r/pull/5#issuecomment-2" >> "$HOME/.claude/refactor-asks.txt"
 check "BLOCK: an ask after the carried pass, on this branch: a carry is refused, naming the ask" "1 1" "$(prs shape "$T/carry3.md") $(cd "$G" && bash "$R/bin/pr-steps" shape "$T/carry3.md" 2>&1 | grep -c 'issuecomment-2 asks for a refactor pass')"
-printf '| express vike() | 8 ⇒ 9 | def | one step per hook |\n✅ express vike()\n## Root cause\n- none\nPre-1.0 shims: none\nCLEAN\n' > "$T/pass2.md"; std "$T/pass2.md"
+printf '| express vike() | 8 ⇒ 9 | def | one step per hook |\n✅ express vike()\n## Root cause\n- none\nPre-1.0 shims: none\n## 10-second pass\n- none\nCLEAN\n' > "$T/pass2.md"; std "$T/pass2.md"
 check "after the ask, a real pass records" 0 "$(prs shape "$T/pass2.md")"
 rm -f "$HOME/.claude/refactor-asks.txt"
 printf 'NO BUGS\n' > "$T/vA.md"; std "$T/vA.md"; G_A=$A; (cd "$G" && git checkout -q "$G_A" && bash "$R/bin/pr-steps" verify "$T/vA.md" >/dev/null 2>&1; git checkout -q -); 
@@ -3377,7 +3377,7 @@ check "BLOCK: gh pr ready with no step recorded" 2 "$(ready)"
 printf 'slice 1: no bug that counts\n' > "$T/v0.md"
 check "BLOCK: a Loop A output without NO BUGS" 1 "$(prs2 verify "$T/v0.md")"
 printf 'slice 1: no bug that counts\nNO BUGS\n' > "$T/v.md"; cp "$T/v.md" "$T/v-nostd.md"; std "$T/v.md"; check "BLOCK: a Loop A file without '## Standards read', naming the missing sentence" "1 1" "$(prs2 verify "$T/v-nostd.md") $(cd "$G2" && bash "$R/bin/pr-steps" verify "$T/v-nostd.md" 2>&1 | grep -c '^Every fix passes it — no code for contrived cases or caller API misuse')"; check "Loop A ending NO BUGS records" 0 "$(prs2 verify "$T/v.md")"
-printf '| vike() | 5 ⇒ 8 | abc | why |\n✅ vike()\nnothing worth changing\n## Root cause\n- none\nPre-1.0 shims: none\nCLEAN\n' > "$T/rf.md"; std "$T/rf.md"; check "Loop B's shape report records" 0 "$(prs2 shape "$T/rf.md")"
+printf '| vike() | 5 ⇒ 8 | abc | why |\n✅ vike()\nnothing worth changing\n## Root cause\n- none\nPre-1.0 shims: none\n## 10-second pass\n- none\nCLEAN\n' > "$T/rf.md"; std "$T/rf.md"; check "Loop B's shape report records" 0 "$(prs2 shape "$T/rf.md")"
 printf 'NO LOOP B COMMITS\n' > "$T/rv.md"; check "Loop A again, with no Loop B commits, records" 0 "$(prs2 reverify "$T/rv.md")"
 printf 'Maintainer: hi-ogawa\nCLEAN\n' > "$T/fr0.md"; std "$T/fr0.md"; check "BLOCK: a fresh read without MERGE AS IS: yes" 1 "$(prs2 fresh "$T/fr0.md")"
 printf 'MERGE AS IS: yes\nCLEAN\n' > "$T/fr1.md"; std "$T/fr1.md"; check "BLOCK: a fresh read that names no maintainer" 1 "$(prs2 fresh "$T/fr1.md")"
@@ -6121,5 +6121,67 @@ json.dump(h, open(sys.argv[2], "w"))' "$R/agy/hooks.json" "$T/agy-hooks-norun.js
 check "agy: the matcher check fails a truncated hooks file and one with no PreToolUse matcher for run_command" "no no" \
   "$([ "$(mt "$T/agy-hooks-cut.json")" = 'exit 0' ] && echo yes || echo no) $([ "$(mt "$T/agy-hooks-norun.json")" = 'exit 0' ] && echo yes || echo no)"
 check "agy: the plugin's always-on rule declares the shared always-on.md import" yes "$(grep -q '^@\[always-on\](~/.mergeworthy/current/always-on.md)$' "$R/agy/rules/mergeworthy.md" && head -3 "$R/agy/rules/mergeworthy.md" | grep -qx 'trigger: always_on' && echo yes || echo no)"
+# ---------- Top-10 PR quality mechanical checks (#212, #322, #326, deleted assertions, 10-second pass, rating floor, PR size) ----------
+WFQ="$HOME/.mergeworthy/work/qtask"; GQ="$WFQ/qrepo"; mkdir -p "$GQ/src"; git -C "$GQ" init -q -b main
+printf 'export function load(x: unknown) {\n  assertUsage(typeof x === "string", "bad")\n  return x\n}\n' > "$GQ/src/load.ts"
+git -C "$GQ" add -A; git -C "$GQ" -c user.name=t -c user.email=t@t commit -q -m init
+git -C "$GQ" update-ref refs/remotes/origin/main HEAD
+git -C "$GQ" remote add origin https://github.com/o/qrepo.git
+git -C "$GQ" config user.name me; git -C "$GQ" config user.email 42+me@users.noreply.github.com
+git -C "$GQ" checkout -q -b fix-q
+printf 'export function load(x: unknown) {\n  if (typeof x !== "string") return null\n  return x\n}\n' > "$GQ/src/load.ts"
+git -C "$GQ" -c user.name=t -c user.email=t@t commit -qam 'drop assert'
+prsq() { (cd "$GQ" && bash "$R/bin/pr-steps" "$@" 2>"$T/prsq.err" >/dev/null; echo $?); }
+printf 'slice 1: ok\nNO BUGS\n' > "$T/qv0.md"; std "$T/qv0.md"
+printf 'slice 1: ok\n## Deleted assertions\n- src/load.ts: callers validate string at boundary\nNO BUGS\n' > "$T/qv1.md"; std "$T/qv1.md"
+printf 'slice 1: ok\n## Deleted assertions\n- src/load.ts: ok\n## Behavior & Default Changes\n| Surface | Base | Head | Authorized by |\n|---|---|---|---|\n| load() | throws | returns null | unrequested |\nNO BUGS\n' > "$T/qv2.md"; std "$T/qv2.md"
+printf 'slice 1: ok\n## Deleted assertions\n- src/load.ts: ok\n## Behavior & Default Changes\n| Surface | Base | Head | Authorized by |\n|---|---|---|---|\n| load() | throws | returns null | user ask 2026-12-09 |\nNO BUGS\n' > "$T/qv3.md"; std "$T/qv3.md"
+check "pr-steps verify: BLOCK deleted base assertion without '## Deleted assertions' and unauthorized Behavior & Default Changes row; pass when both are documented" "1 1 0 1 0" \
+  "$(prsq verify "$T/qv0.md") $(grep -c 'removes base assertion' "$T/prsq.err") $(prsq verify "$T/qv1.md") $(prsq verify "$T/qv2.md") $(prsq verify "$T/qv3.md")"
+printf '| `src/load.ts` | 5 ⇒ 7 | abc | still messy |\n✅ src/load.ts\n## Root cause\n- none\nPre-1.0 shims: none\n## 10-second pass\n- none\n## Deleted assertions\n- src/load.ts: ok\nCLEAN\n' > "$T/qs-low.md"; std "$T/qs-low.md"
+printf '| `src/load.ts` | 5 ⇒ 9 | abc | clean |\n✅ src/load.ts\n## Root cause\n- none\nPre-1.0 shims: none\n## Deleted assertions\n- src/load.ts: ok\nCLEAN\n' > "$T/qs-no10.md"; std "$T/qs-no10.md"
+printf '| `src/load.ts` | 5 ⇒ 7 ⇒ 9 | abc | clean |\n✅ src/load.ts\n## Root cause\n- none\nPre-1.0 shims: none\n## 10-second pass\n- none\n## Deleted assertions\n- src/load.ts: ok\nCLEAN\n' > "$T/qs-ok.md"; std "$T/qs-ok.md"
+check "pr-steps shape: BLOCK item below 8 on CLEAN and missing '## 10-second pass'; pass with multi-step 5 ⇒ 7 ⇒ 9 and 10-second pass" "1 1 1 1 0" \
+  "$(prsq shape "$T/qs-low.md") $(grep -c 'rated below 8' "$T/prsq.err") $(prsq shape "$T/qs-no10.md") $(grep -c "has no '## 10-second pass'" "$T/prsq.err") $(prsq shape "$T/qs-ok.md")"
+# #322: project-file Hot paths: need base-vs-head benchmark in gates.log, and Runtimes: need parity
+mkdir -p "$GQ/src/transport" "$HOME/.mergeworthy/projects/o"
+echo 'export const ws = 1' > "$GQ/src/transport/WsTransport.ts"
+git -C "$GQ" add -A; git -C "$GQ" -c user.name=t -c user.email=t@t commit -qm 'edit ws'
+printf '## Gates\nHot paths: **/transport/**, **/*Transport.*\nRuntimes: node, cloudflare\n## Tests\nUnit specs: restricted\n' > "$HOME/.mergeworthy/projects/o/qrepo.md"
+printf 'pnpm run test:units -> exit 0 (12 tests)\n' > "$T/qg0.log"
+printf 'pnpm run test:node -> exit 0 (12 tests)\npnpm run bench origin/main -> exit 0 (8 tests)\n' > "$T/qg1.log"
+printf 'pnpm run test:node -> exit 0 (12 tests)\npnpm run test:cloudflare -> exit 0 (12 tests)\npnpm run bench origin/main -> exit 0 (8 tests)\n' > "$T/qg2.log"
+check "pr-steps gates: BLOCK hot-path edit without base bench (#322), BLOCK missing project-file runtime (cloudflare); pass with both" "1 1 1 1 0" \
+  "$(prsq gates "$T/qg0.log") $(grep -c 'base-vs-head benchmark' "$T/prsq.err") $(prsq gates "$T/qg1.log") $(grep -c 'cloudflare' "$T/prsq.err") $(prsq gates "$T/qg2.log")"
+# #326: pre-bash-guard blocks adding new unit spec when ## Tests has Unit specs: restricted, allows e2e (examples/.test.ts) and Unit-spec: trailer with full path
+(cd "$GQ" && bash "$R/bin/pr-steps" preflight 'none, because test' >/dev/null && printf 'Basis: request: "x"\nRoot cause: none, x\nShared assumption: x y\nProbe: x -> y\n| Candidate | Rating | Why |\n|---|---|---|\n| a | 8 | ok |\n| b | 2 | no |\nChosen: a\n' > "$T/qa.md" && bash "$R/bin/pr-steps" approach "$T/qa.md" >/dev/null)
+mkdir -p "$GQ/examples/demo"
+echo 'test(1)' > "$GQ/src/extra.spec.ts"
+echo 'test(2)' > "$GQ/examples/demo/.test.ts"
+r_spec_blk=$(bg 'git add src/extra.spec.ts && git commit -m "add unit spec"' "$GQ"); c_spec_blk=$(grep -c 'Unit specs: restricted' "$T/err")
+r_spec_e2e=$(bg 'git add examples/demo/.test.ts && git commit -m "add e2e"' "$GQ")
+r_spec_ok=$(bg 'git add src/extra.spec.ts && git commit -m "add unit spec" -m "Unit-spec: src/extra.spec.ts — pure parser algorithm"' "$GQ")
+rm -rf "$WFQ"
+check "pre-bash-guard: BLOCK new unit spec under Unit specs: restricted (#326), allow examples/.test.ts e2e and full-path Unit-spec: trailer" "2 1 0 0" "$r_spec_blk $c_spec_blk $r_spec_e2e $r_spec_ok"
+# PR size tripwire: >100 changed files on gh pr ready blocked without Size waiver: in THIS checkout's scope.md, allowed with it
+WFSZ="$HOME/.mergeworthy/work/sz-test"; GSZ="$WFSZ/repo"; mkdir -p "$GSZ/src"; git -C "$GSZ" init -q -b main; echo a > "$GSZ/src/a.ts"; git -C "$GSZ" add -A; git -C "$GSZ" -c user.name=t -c user.email=t@t commit -qm a
+git -C "$GSZ" update-ref refs/remotes/origin/main HEAD; git -C "$GSZ" checkout -q -b big
+for i in $(seq 1 105); do echo "export const v$i = $i" > "$GSZ/src/f$i.ts"; done
+git -C "$GSZ" add -A; git -C "$GSZ" -c user.name=t -c user.email=t@t commit -qm big
+prhead "$GSZ" "$FX/pr_view_5" https://github.com/o/r/pull/5
+r_sz_blk=$(python3 -c 'import json,sys; print(json.dumps({"tool_input":{"command":"gh pr ready 5 -R o/r"},"cwd":sys.argv[1]}))' "$GSZ" | python3 "$R/hooks/pre-bash-guard.py" 2>"$T/sz.err" >/dev/null; echo $?)
+c_sz_blk=$(grep -c 'limits: 100 files, 2500 lines' "$T/sz.err")
+printf 'Tier: M, because big\nSize waiver: user asked for one PR\n' > "$WFSZ/scope.md"
+r_sz_waive=$(python3 -c 'import json,sys; print(json.dumps({"tool_input":{"command":"gh pr ready 5 -R o/r"},"cwd":sys.argv[1]}))' "$GSZ" | python3 "$R/hooks/pre-bash-guard.py" 2>"$T/sz2.err" >/dev/null; echo $?)
+c_sz_waive=$(grep -c 'limits: 100 files' "$T/sz2.err")
+rm -rf "$WFSZ" "$HOME/.mergeworthy/projects/o/qrepo.md"
+check "pre-bash-guard: BLOCK gh pr ready past 100 files without Size waiver: in this checkout's scope.md, allow past size check with it" "2 1 0" "$r_sz_blk $c_sz_blk $c_sz_waive"
+# #212: stop-lint refuses excusing an unchanged defect because main behaves the same, allows ordinary reports and tracked/outside-goal lines
+sl_212() { python3 -c 'import json,sys
+print(json.dumps({"type":"user","message":{"content":"status?"}}))
+print(json.dumps({"type":"assistant","message":{"content":[{"type":"text","text":sys.argv[1]}]}}))' "$1" > "$T/tr212.jsonl"
+  printf '{"stop_hook_active":false,"transcript_path":%s,"cwd":%s}\n' "$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$T/tr212.jsonl")" "$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$T")" | MERGEWORTHY_STOP_CHECKIN=off MERGEWORTHY_WATCHER=off python3 "$R/hooks/stop-lint.py" 2>"$T/sl212.err" >/dev/null; echo $?; }
+check "stop-lint: BLOCK 'behaves the same on main so not changing' (#212), allow ordinary reports and tracked/outside-goal lines" "2 1 0 0 0 0" \
+  "$(sl_212 "0.3.1 behaves the same as on main, so this gap is not a regression and I am not changing it.") $(grep -c 'task §Dispositions' "$T/sl212.err") $(sl_212 "Rebased on main; no change to the diff.") $(sl_212 "Benchmark vs baseline: no change in p99.") $(sl_212 "Unrelated: the release script typo is pre-existing; it is outside this goal, so not changing it.") $(sl_212 "This bug behaves the same as on main, tracked in #212, not changing in this PR.")"
 rm -rf "$T"
 echo "failures: $fails"; [ "$fails" = 0 ]

@@ -22,7 +22,7 @@ For every item:
 
 Run <quick gates> after every commit and <lanes for touched areas> before handing back (code §Gates).
 One commit per item or class; message: <style>; author: <login> <noreply email>; trailer: <the agent trailer, the `Co-Authored-By:` line your harness adds to agent commits>.
-Before handing back, run code §Checklist on your own diff and fix what it catches; a diff touching a body, buffer, stream, cancellation, a transport or a hot path (when unsure, it does) is checked against code §No regressions' nine items before each commit, and your final message answers them under `## Bodies and streams`. A test you add follows the maintainer's test habit (code §Tests); a finding is fixed in the code.
+Before handing back, run code §Checklist on your own diff (checking the project file's `## Banned patterns`, and keeping base assertions or listing any removed under `## Deleted assertions` in your final message) and fix what it catches; a diff touching a body, buffer, stream, cancellation, a transport or a hot path (when unsure, it does) is checked against code §No regressions' nine items before each commit, and your final message answers them under `## Bodies and streams`. A test you add follows the maintainer's test habit (`code §Tests`; when `## Tests` has `Unit specs: restricted`, add `Unit-spec: <path> — <why>` to the commit message only for tricky pure algorithms or user asks); a finding is fixed in the code.
 
 Final message: commits (sha, subject, IDs), skipped items with reasons, probes and results, the gates as `<command> -> exit <code>`, ending with what it measured: `(N tests)`, `(N projects)` for a type check, `(N files)` for a lint, `(N words)` for a word count.
 ```
