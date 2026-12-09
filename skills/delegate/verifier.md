@@ -10,7 +10,7 @@ A slice is a part of the PR's code one verifier can hold (core feature, backend 
 
 ## Counting
 
-**When a pass finds bugs:** fix the root cause with the smallest diff, with a failing repro first, passing code §Phantom gate; re-run the verifier's repro on the fixed build. An area that already had two corrective edits gets rethought as one rule covering every case found, then that rule is implemented. Fixes to base code go in the bottom PR of a stack, then merge up; a merge-up re-opens the top PR's slices that call the changed base code.
+**When a pass finds bugs:** fix the root cause with the smallest diff, with a failing repro first, passing code §Phantom gate; re-run the verifier's repro on the fixed build. Fixes to base code go in the bottom PR of a stack, then merge up; a merge-up re-opens the top PR's slices that call the changed base code.
 
 **A finished slice** (`converge` step 1) re-opens when a fix, refactor or revert touches its paths; unchanged, it isn't run again; a queued pass is never dropped.
 
@@ -38,7 +38,8 @@ How:
 - every sentence the diff adds to docs, a README, JSDoc, a changeset or a code comment is a claim: reproduce it against the head on every runtime the package ships to (code §No regressions, Sources), one line each under `## Claims`: `<claim> — <runtime> — <probe> — <result>`; a runtime not run is UNKNOWN, and a claim saying "every", "all" or "never" stands only when every runtime's line ran and passed. A claim, or a new export, that no test or recorded probe shows false when it is broken goes under `## Untested claims` in that line form; the file can't end NO BUGS while one stands; whether the probe becomes a test follows code §Tests;
 - when the change handles one case of a mechanism (one method, status, adapter or runtime), probe the same failure in its sibling cases: one the PR should have covered is an incomplete fix; any other goes under `## Outside this change`, never dropped. When the diff answers one read method by calling another (`text()` and `json()` now return what `arrayBuffer()` read), read both methods' code in each runtime and host adapter the package ships to, and probe what one does that the other doesn't (a host-filled `rawBody`, encoding, `bodyUsed`, errors);
 - a probe re-run from an earlier pass compares with an expected value from outside the implementation (code §Tests), never the last head's output;
-- make your own worktrees under <work folder> (worktree add --detach, install, build) and remove them after;
+- a rewrite, port or major dependency bump: run what users see there (pages per role, routes, responses, emails, seeds) on base and head and diff them; a difference the PR body doesn't name is a regression; probe each breaking change the bump lists;
+- make your own worktrees under <work folder> and remove them after;
 - lanes you may run: <lanes>. Don't run <lanes owned by others>.
 
 Write <work folder>/<name>.md, exhaustively:
