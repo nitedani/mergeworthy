@@ -327,6 +327,16 @@ def gated_file(p, has_cd, create=False):
         if os.path.exists(posted) and open(posted).read().strip() == sha:
             block(f"{p} was already posted: edit that post instead (PATCH / gh … edit)")
 
+def unseen_models(text):
+    """(missing, ran) for Claude/Gemini models named in text against this session's transcript; ([], None) without models or transcript."""
+    named = {(f"claude-{f.lower()}", f"claude-{f.lower()}-{v.replace('.', '-')}") for f, v in re.findall(r'\bClaude ([A-Z][a-z]+) (\d+(?:\.\d+)*)\b', text)}
+    named |= {(None, f"gemini-{v}-{f.lower()}") for v, f in gh_common.GEMINI.findall(text)}
+    if not named or not (path := shellcmd.transcript(d)): return [], None
+    try: ran = transcript_facts.read(path).recent_models()
+    except OSError: return [], None
+    # claude-sonnet: an agent launched on the alias, any version; claude-haiku-4-5-20251001: a dated snapshot of claude-haiku-4-5; gemini-4-neon-high: gemini-4-neon at an effort
+    return sorted(m for f, m in named if not any(r == f or re.fullmatch(re.escape(m) + r'(-\d{8}|-[a-z]+)?', r) for r in ran)), ran
+
 def check_badge_models(p):
     """The Claude models p's badge names (`Claude Opus 5.5`) are ones this session ran on or launched an agent on in the last day, and the Gemini ones (`Gemini 4 Neon`) ones it ran on or a delegate_task's result named, as its transcript says."""
     text = open(p, errors='replace').read()
@@ -335,16 +345,23 @@ def check_badge_models(p):
     text = req['body'] if isinstance(req, dict) and isinstance(req.get('body'), str) else text  # a request file (--input): its body is the post
     first = re.sub(r'\ATitle:[^\n]*\n', '', text).lstrip().split('\n', 1)[0]
     line = re.sub(r'\]\([^)]*\)', ']', first.split('*', 1)[1]) if first.startswith('<img') and '*' in first else ''  # link targets aren't model names
-    named = {(f"claude-{f.lower()}", f"claude-{f.lower()}-{v.replace('.', '-')}") for f, v in re.findall(r'\bClaude ([A-Z][a-z]+) (\d+(?:\.\d+)*)\b', line)}
-    named |= {(None, f"gemini-{v}-{f.lower()}") for v, f in gh_common.GEMINI.findall(line)}
-    if not named: return
-    if not (path := shellcmd.transcript(d)): return  # a native subagent's post: its own transcript
-    try: ran = transcript_facts.read(path).recent_models()
-    except OSError: return
-    # claude-sonnet: an agent launched on the alias, any version; claude-haiku-4-5-20251001: a dated snapshot of claude-haiku-4-5; gemini-4-neon-high: gemini-4-neon at an effort
-    if missing := sorted(m for f, m in named if not any(r == f or re.fullmatch(re.escape(m) + r'(-\d{8}|-[a-z]+)?', r) for r in ran)):
+    missing, ran = unseen_models(line)
+    if missing:
         block(f"{p}'s badge names {', '.join(missing)}, which this session didn't run on or launch an agent on in the last day; it ran {', '.join(sorted(ran)) or 'no Claude or Gemini model'}: "
               "name the models that worked on this post (mergeworthy:writing, the badge), then post-lint it, run its review again (mergeworthy:post step 3) and gate-pass it")
+
+def check_commit_trailer(repo, rest):
+    """Any Claude or Gemini model in a commit's Co-Authored-By trailer must be one this session ran (same check as check_badge_models)."""
+    msg = '\n'.join([*opt(rest, ['-m', '--message']), *opt(rest, ['--trailer'])])
+    for mf in opt(rest, ['-F', '--file']):
+        try: msg += '\n' + open(os.path.join(repo, os.path.expanduser(where.expand(mf))), errors='replace').read()
+        except OSError: pass
+    trailers = '\n'.join(re.findall(r'^\s*Co-Authored-By:[^\n]*', msg, re.M | re.I))
+    if not trailers: return
+    missing, ran = unseen_models(trailers)
+    if missing and ran:
+        block(f"commit Co-Authored-By trailer names {', '.join(missing)}, which this session didn't run on or launch an agent on in the last day; "
+              f"it ran {', '.join(sorted(ran))}: name the model this session actually ran")
 
 def local_login():
     """The account gh is logged in as, from its own config (no network); '' when gh can't say."""
@@ -1273,6 +1290,7 @@ def check(t, has_cd):
                     block(why + (f" This check runs before the line does, so the line's own `pr-steps {step}` counts only when the commit needs it to pass: "
                                  "join them with `&&`, with no `;`, `||` or pipe on the record" if branch_record(repo, step) in records.values() else ''))
             check_commit_identity(overrides, repo)
+            check_commit_trailer(repo, rest)
             out = iter(subprocess.run(['git', '-C', repo, 'commit', '--dry-run', '--porcelain', '-z', '--untracked-files=no', *operands(rest)], capture_output=True,
                                       text=True, stdin=subprocess.DEVNULL, env={**os.environ, 'GIT_INDEX_FILE': index_copy(repo)}).stdout.split('\0'))
             taken, added = set(), set()
