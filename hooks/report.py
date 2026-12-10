@@ -42,7 +42,7 @@ def forks(text): return {re.sub(r'\W+', ' ', f).strip().lower() for f in re.find
 # The reasons a fork is the user's to decide (always-on: Do, don't offer); each GENUINE-FORK line opens with one and a colon
 FORK_REASONS = ('irreversible', 'money', 'credentials', 'global setting', 'maintainer', 'unranked')
 def unreasoned_forks(text):
-    return [f.strip() for f in re.findall(r'^GENUINE-FORK:(.*)$', text, re.M) if not re.match(rf"\s*(?:{'|'.join(FORK_REASONS)}):", f)]
+    return [f.strip() for f in re.findall(r'^GENUINE-FORK:(.*)$', text, re.M) if not re.match(rf"\s*(?:{'|'.join(FORK_REASONS)}):", f, re.I)]
 
 
 def running_list(message):

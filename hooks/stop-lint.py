@@ -102,9 +102,8 @@ def handback_check():
     if working and offer and 'GENUINE-FORK' not in last:
         print(f"Your last message hands the next step back (\"{offer.group(0)}\"). If it is your own recommendation or in scope, "
               "do it now; if it waits on something (CI, an agent, a reply), arm a Monitor or a background command that wakes you when it lands, "
-              "and continue then. Ask only for (a) a merge, a push to a default branch or a release, or irreversible actions on shared state "
-              "you didn't create, (b) money, credentials or a global setting the user didn't ask to change, (c) an external maintainer's product decision or a fork no evidence ranks; then "
-              "include a line starting 'GENUINE-FORK:' with your recommended default.", file=sys.stderr)
+              "and continue then. Ask only for one of always-on's reasons (Do, don't offer); then include a line "
+              "`GENUINE-FORK: <reason>: <options>; I recommend <pick>`.", file=sys.stderr)
         sys.exit(2)
 # A fork names the always-on reason the user must decide it: one about the agent's own reversible work is no fork
 def fork_reason_check():
