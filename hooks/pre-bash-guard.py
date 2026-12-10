@@ -294,13 +294,12 @@ def block(msg):
     print(f"BLOCKED by pre-bash-guard: {msg}", file=sys.stderr); sys.exit(2)
 
 def known(d, word=None):
-    """d, what a check reads of where the command runs, or of where its written file word lands (from Where); one Where can't tell (None, or an Unknown saying why) blocks."""
+    """d, what a check reads of where the command runs, or of where its written file word lands (from Where); one Where can't tell (None, the dir it lost, or an Unknown saying why) blocks."""
     if d is None or isinstance(d, shellcmd.Unknown):
         if err:
             why, fix = err, '' if 'shell parser' in err else ": backticks or `$(` in an unquoted heredoc usually cause it, so quote its delimiter (`<<'EOF'`) or escape them"
-        elif d in (None, ''):
-            why, fix = "after a cd to an expansion it can't resolve, `cd -`, popd, a cd in a branch, loop or function, or a relative cd in a loop", \
-                ": cd to an absolute path first (`cd /abs/dir && <command>`), or pass absolute paths"
+        elif d is None or isinstance(d, shellcmd.Lost):
+            why, fix = where.lost if d is None else d, ": cd to an absolute path first (`cd /abs/dir && <command>`), or pass absolute paths"
         else:
             why, fix = d, ''
         block(f"can't tell which dir {'this command runs in' if word is None else f'`{word}` lands in'} ({why}), so its checks can't run{fix}")
