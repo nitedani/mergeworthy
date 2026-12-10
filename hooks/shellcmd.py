@@ -527,6 +527,10 @@ class Unknown(str):
     def __bool__(self): return False
 
 
+class Lost(Unknown):
+    """An Unknown for where a command runs, once Where lost it: its text names the command that lost it."""
+
+
 PIECE = '\0'  # in a value, a part known only to hold no /: it may stand in a file's name, which can't change the file's folder
 NEW = '\3'  # in a value, the name of a file or folder the line makes: neither . nor .., so it may stand in a folder too
 SPECIALS = ('$', '!', '?', '#', 'RANDOM', 'SECONDS')  # the shell's variables that only ever hold a number
@@ -559,7 +563,8 @@ class Where:
     decides each other cd, at the top level while it knows the dir, and every other expansion, as it did before scopes: a nested cd,
     `cd -` or popd loses its dir for good.
     spots: the dirs a relative write may start from, a written file's only read of where it runs: the dir when it is known, else each
-    target a cd the dir can't follow has listed (_spots), and None where a target or the dir before it can't be told.
+    target a cd the dir can't follow has listed (_spots), and None where a target or the dir before it can't be told. lost: while the dir
+    or spots is None, a Lost naming the command that lost it.
     A function's body is walked where it is defined, so its $1.. and spots hold what the line's calls of it give them: two dry walks first
     (walk), the second for a call in another body, each recording every call's spots and words (called)."""
     def __init__(self, cwd):
@@ -570,7 +575,7 @@ class Where:
         self.args, self.called = {}, {}  # each function's calls, each (its spots, the values of its parameters: _args, the names it sets for the body): from the dry walk before this one, and seen by this walk
         self.main_dir, self.main_vars = cwd, {'PWD': cwd}
         self.func_any = False  # whether a body may set any variable
-        self.dir, self.moved, self.vars, self.scopes, self.any, self.spots = cwd, False, {'PWD': cwd}, [], False, (cwd,)  # any: whether a command may have set any variable; each scope entered: [(id, kind, name), dir before it, whether a cd ran in it, variables before it, variables set in it, main_vars before it, spots before it, any before it]
+        self.dir, self.moved, self.vars, self.scopes, self.any, self.spots, self.lost = cwd, False, {'PWD': cwd}, [], False, (cwd,), None  # any: whether a command may have set any variable; each scope entered: [(id, kind, name), dir before it, whether a cd ran in it, variables before it, variables set in it, main_vars before it, spots before it, any before it, lost before it]
 
     def expand(self, w, strict=False):
         """Word w with what it can read put in (_read), every other part as written."""
@@ -643,7 +648,7 @@ class Where:
             if os.path.isabs(v):
                 out.append(v)
             elif self.spots is None:
-                return Unknown()
+                return self.lost
             else:
                 out += [os.path.join(x, v) for x in self.spots]
         return CAPPED if len(out) > CAP else [x.replace(NEW, '_') for x in out]
@@ -921,6 +926,7 @@ class Where:
             self._took(t.sets, t.sets_any or call and self.func_any)
             if p[:1] in (['cd'], ['pushd'], ['popd']) or call and self.func_moves:
                 self.dir, self.spots, self.vars['PWD'], self.vars['OLDPWD'] = None, None, Maybe(''), Maybe('')
+                self.lost = Lost(f"the loop around it runs `{' '.join(p)}`" + (', a function that runs a cd' if call else ''))
                 self.changed(); self.changed('PWD'); self.changed('OLDPWD')
         calls = False
         for t in body:
@@ -934,21 +940,23 @@ class Where:
         """Leave the scopes not in scopes, innermost first, and enter the new ones."""
         n = 0
         while n < min(len(self.scopes), len(scopes)) and self.scopes[n][0] == scopes[n]: n += 1
-        for (_, kind, name, *_), before, moved, vars, set_in, main_vars, spots, any_ in reversed(self.scopes[n:]):
+        for (_, kind, name, *_), before, moved, vars, set_in, main_vars, spots, any_, lost in reversed(self.scopes[n:]):
             self.dir = before if kind == ISOLATING else None if moved else self.dir
             self.spots = None if moved and kind != ISOLATING and not (self.dry and kind == CONDITIONAL and name) else spots  # a call's spots aren't lost to a body not yet called
+            self.lost = lost if kind == ISOLATING or not moved else Lost('after a loop that runs a cd' if kind == LOOP else
+                f'after the function `{name}`, whose body runs a cd' if name else 'after a cd that may not run: in an if, case, `||` or `!`')
             self.vars = vars if kind == ISOLATING else {**self.vars, **{v: Maybe(self.vars.get(v, '')) for v in set_in}}
             self.main_vars, self.any = (main_vars, any_) if kind == ISOLATING else (self.main_vars, self.any)
         self.funcs |= {x[2] for x in scopes[n:] if x[2] and x[1] == CONDITIONAL}
         self.scopes = self.scopes[:n]
         for x in scopes[n:]:
-            self.scopes.append([x, self.dir, False, dict(self.vars), set(), dict(self.main_vars), self.spots, self.any])
+            self.scopes.append([x, self.dir, False, dict(self.vars), set(), dict(self.main_vars), self.spots, self.any, self.lost])
             if x[1] == LOOP:
                 words = x[2] and self._listed(x[3])  # its words are expanded once, before the first pass
                 self._repeat(x)
                 if x[2]: self.vars[x[2]] = words; self.changed(x[2])  # each pass gives it another of its words
             if x[1] == CONDITIONAL and x[2]: self._bind(x[2]); self._at_calls(x[2])
-            if x[2] == STDIN: self.dir, self.spots = None, None
+            if x[2] == STDIN: self.dir, self.spots, self.lost = None, None, Lost('in a script a shell reads from a heredoc or <<<')
             if x[2] == CHILD: args = [Unknown('a word the command starting this shell may give it')] * CAP if x[3] is None else self._args(x[3])[1:]  # past its $0
             if x[2] in (STDIN, CHILD): self.vars = {k: Maybe(v) for k, v in self.vars.items()} | {'PWD': _dir(self.dir if self.spots == (self.dir,) else None)}  # a shell's PWD is where it starts
             if x[2] == CHILD: self.vars |= {n: Many(f'${n}', args[i] if i < len(args) else ('',)) for i, n in enumerate(PARAMS)}
@@ -989,6 +997,7 @@ class Where:
         spots = None if None in spots else tuple(dict.fromkeys(x for s in spots for x in s)) or self.spots
         if spots != self.spots:
             self.spots, self.vars['PWD'], self.vars['OLDPWD'] = spots, Many('$PWD', spots or UNKNOWN), Maybe('')
+            if spots is None: self.lost = Lost(f"in the function `{f}`, called where it can't tell the dir")
             self.changed('PWD'); self.changed('OLDPWD')
 
     def _args(self, words):
@@ -1037,7 +1046,7 @@ class Where:
             env = [x.split('=', 1)[0] for x in t[:len(t) - len(p)] if re.match(r'^\w+=', x)]
             self.called.setdefault(p[0], []).append((self.spots, self._args(operands(p[1:])), env))
             if self.func_moves:
-                self.dir, self.moved, self.spots = None, True, None
+                self.dir, self.moved, self.spots, self.lost = None, True, None, Lost(f'after `{p[0]}`, a function that runs a cd')
                 self.changed()
             for v in self.func_vars: self.vars[v] = Maybe(self.vars.get(v, '')); self.changed(v)
             if self.func_any: self._took((), True)
@@ -1048,17 +1057,20 @@ class Where:
         a = [x for x in operands(p[1:]) if x not in ('-P', '-L', '-e', '--')]
         to = a[0] if a else '~' if p[0] == 'cd' else '-'
         self.changed()
-        old, here = (self.dir, self.main_dir), self.spots == (self.dir,)
+        old, here, back = (self.dir, self.main_dir), self.spots == (self.dir,), p[0] == 'popd' or to[:1] in '-+'
+        carried = (self.dir is None or self.spots is None) and not back and self.path(to, '/', True) is not None  # a readable target from a lost dir
         relative = not os.path.isabs(os.path.expanduser(self.expand(to, True)))
         nested = t.nested or bool(t.scopes)
-        main = None if nested or p[0] == 'popd' or to[:1] in '-+' or self.main_dir is None else (q := self.path(to, self.main_dir)) and os.path.normpath(q)
+        main = None if nested or back or self.main_dir is None else (q := self.path(to, self.main_dir)) and os.path.normpath(q)
         if not nested and self.main_dir is not None:
             self.dir = main
-        elif p[0] == 'popd' or to[:1] in '-+':
+        elif back:
             self.dir = None
         else:
             self.dir = (q := self.path(to, strict=True)) and os.path.normpath(q)
         self.main_dir, self.spots = main, (self.dir,) if self.dir is not None and (old[0] is None or self.spots == (old[0],)) else self._spots(p[0], to)  # a body's spots aren't its dir
+        if (self.dir is None or self.spots is None) and not carried:
+            self.lost = Lost(f"after `{' '.join(p)}`" + ('' if back else ", whose target it can't read"))
         for n, dirs in (('OLDPWD', old), ('PWD', (self.dir, self.main_dir))):
             self.vars[n], self.main_vars[n] = map(_dir, dirs)
             self.changed(n)
