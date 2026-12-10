@@ -39,6 +39,10 @@ def unchecked(message):
 
 def offer(message): return re.search(OFFER, authored(message), re.I | re.M)
 def forks(text): return {re.sub(r'\W+', ' ', f).strip().lower() for f in re.findall(r'^GENUINE-FORK:(.*)$', text, re.M)}
+# The reasons a fork is the user's to decide (always-on: Do, don't offer); each GENUINE-FORK line opens with one and a colon
+FORK_REASONS = ('irreversible', 'money', 'credentials', 'global setting', 'maintainer', 'unranked')
+def fork_lines(text): return re.findall(r'^GENUINE-FORK:(.*)$', uncoded(text, lambda block: ' '), re.M)  # a quoted one in code asks nothing
+def unreasoned_forks(text): return [f.strip() for f in fork_lines(text) if not re.match(rf"\s*(?:{'|'.join(FORK_REASONS)}):", f, re.I)]
 
 
 def running_list(message):

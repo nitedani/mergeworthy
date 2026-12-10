@@ -99,12 +99,19 @@ working = opened_task or acted or delegated or bool(task_dirs or monitor_cmds or
 may_wait = delegated or bool(task_dirs or monitor_cmds or t3_dirs)
 def handback_check():
     offer = report.offer(last)
-    if working and offer and 'GENUINE-FORK' not in last:
+    if working and offer and not report.fork_lines(last):
         print(f"Your last message hands the next step back (\"{offer.group(0)}\"). If it is your own recommendation or in scope, "
               "do it now; if it waits on something (CI, an agent, a reply), arm a Monitor or a background command that wakes you when it lands, "
-              "and continue then. Ask only for (a) a merge, a push to a default branch or a release, or irreversible actions on shared state "
-              "you didn't create, (b) money, credentials or a global setting the user didn't ask to change, (c) an external maintainer's product decision or a fork no evidence ranks; then "
-              "include a line starting 'GENUINE-FORK:' with your recommended default.", file=sys.stderr)
+              "and continue then. Ask only for one of the reasons in always-on.md's \"Do, don't offer\" "
+              f"({', '.join(report.FORK_REASONS)}); then include a line `GENUINE-FORK: <reason>: <options>; I recommend <pick>` with that reason word.", file=sys.stderr)
+        sys.exit(2)
+# A fork names the always-on reason the user must decide it: one about the agent's own reversible work is no fork
+def fork_reason_check():
+    bare = report.unreasoned_forks(last)
+    if bare:
+        print(f"Your GENUINE-FORK line names no reason the user must decide it (\"{bare[0][:100]}\"). A fork about your own reversible "
+              "work is none: do your pick now. Otherwise open the line with the reason and a colon, one of "
+              f"{', '.join(report.FORK_REASONS)} (`GENUINE-FORK: irreversible: <options>; I recommend <pick>`; always-on: Do, don't offer).", file=sys.stderr)
         sys.exit(2)
 # A "best solution?" asked about work whose ratings this session's work folder holds is answered from them
 BEST = re.compile(r"\b(best|better|ideal|optimal|right|cleanest|pinnacle)\b[^.?!\n]{0,40}\b(solution|approach|design|way|fix|option|code)s?\b[^.!\n]*\?"
@@ -246,7 +253,7 @@ def state_check():
               "(mergeworthy:writing §Evidence for claims); then act on it (a ready PR: the reply loop; red CI: fix it).", file=sys.stderr)
         sys.exit(2)
 if not child:
-    for check in (handback_check, best_check, unchecked_check, fork_check, running_check, done_check, state_check): check()
+    for check in (handback_check, fork_reason_check, best_check, unchecked_check, fork_check, running_check, done_check, state_check): check()
 own_dirs = set(t3_dirs)
 for wd in (l.strip() for l in open(reg)) if os.path.exists(reg) else ():
     # or a watch dir this session works through from elsewhere (its cwd is a repo, the watch dir an artifact root):
@@ -400,7 +407,7 @@ if (opened_task or acted) and not child and not headless:
     open_items = [(f, m) for f, t in sorted(scopes.items()) for m in re.findall(r'^\s*[-*] \[ \] (.+)$', t, re.M)]
     jobs = [j for _, j in agent_jobs.jobs() if j.get('session') == d.get('session_id') and not agent_jobs.finished(j)] if d.get('session_id') else []
     live = [w for w in wakers if w not in dead] + jobs + sorted(t3_dirs)
-    if open_items and not live and 'GENUINE-FORK' not in last:
+    if open_items and not live and not report.fork_lines(last):
         print(f"{open_items[0][0]}/scope.md still has open items ({'; '.join(m[:80] for _, m in open_items[:3])}) and nothing this session "
               "started will wake it: no live Monitor, background command or agent. Do the next one now. If it waits on something (CI, a review, "
               "an agent), arm a Monitor or a background command that ends when it lands, and continue then. Only what the user alone "
