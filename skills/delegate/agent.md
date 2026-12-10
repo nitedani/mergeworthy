@@ -10,7 +10,7 @@ Pasted into every brief, after the role's template.
 - **Label each review finding:**
   - `blocker`: the case the change exists for behaves wrongly (a post: a false claim, an unanswered question);
   - `should`: a bug or regression ordinary use hits, a 1-line usage error where caller API misuse silently corrupts (never layers, registries or proxies; code §Earn every line), an unneeded mechanism, or another brief finding outside the nit list;
-  - `nit`: an equal alternative, a contrived case or harmless caller API misuse, a rare mild failure, a non-regression cost, extra compat, wording, naming outside code §Checklist #11, phrasing, style.
+  - `nit`: an equal alternative, a contrived case or harmless caller API misuse, a rare mild failure, a non-regression cost, extra compat, wording, naming, phrasing, style, each outside code §Checklist #11.
 - **Nits** go under `## Dropped` in your output file; `CLEAN`, `NO BUGS` and `MERGE AS IS: yes` mean no blocker or should.
 - **Your final message:** the result with evidence (`path:line`, or the command and its exit code) and a `not_checked` list, at most 15 lines; the rest goes to the file the brief names.
 
