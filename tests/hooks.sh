@@ -191,6 +191,9 @@ check "BLOCK: a GENUINE-FORK line already sent this session; one with changed op
 tr_file $'Fixed all of them.\n\nGENUINE-FORK: push 81468dd to main now, or wait for review; I recommend now.'; r1=$(stop "$T"); r1e=$(grep -c 'own reversible' "$T/err")
 tr_file $'Fixed all of them.\n\nGENUINE-FORK: irreversible: push 81468dd to main now, or wait for review; I recommend now.'; r2=$(stop "$T")
 check "BLOCK: a GENUINE-FORK line naming no reason the user must decide it; one opening with irreversible: passes" "2 1 0" "$r1 $r1e $r2"
+tr_file $'Should I push?\n\n**GENUINE-FORK:** push now, or wait; I recommend now.' work; r3=$(stop "$T")
+tr_file $'The old form was:\n\n```\nGENUINE-FORK: push now, or wait; I recommend now.\n```' work; r4=$(stop "$T")
+check "BLOCK: an offer whose fork line doesn't start the line (bold) asks nothing; an old-form fork quoted in code is no fork" "2 0" "$r3 $r4"
 # under T3 a fork counts as sent only from a final message stop-lint let end the turn: T3 folds a text the turn went past into one line
 TF=$'#20 is in review.\n\nGENUINE-FORK: irreversible: publish as 0.1.0, or 1.0.0; I recommend 0.1.0.'
 forks 'Checking the release.' "$TF"; t1=$(T3CODE_THREAD_ID=th-f SID=t3-fork-a stop "$T"); forks "$TF" 'More work.' "${TF/is in review/is still in review}"; t2=$(T3CODE_THREAD_ID=th-f SID=t3-fork-a stop "$T")

@@ -99,7 +99,7 @@ working = opened_task or acted or delegated or bool(task_dirs or monitor_cmds or
 may_wait = delegated or bool(task_dirs or monitor_cmds or t3_dirs)
 def handback_check():
     offer = report.offer(last)
-    if working and offer and 'GENUINE-FORK' not in last:
+    if working and offer and not report.fork_lines(last):
         print(f"Your last message hands the next step back (\"{offer.group(0)}\"). If it is your own recommendation or in scope, "
               "do it now; if it waits on something (CI, an agent, a reply), arm a Monitor or a background command that wakes you when it lands, "
               "and continue then. Ask only for one of the reasons in always-on.md's \"Do, don't offer\" "
@@ -407,7 +407,7 @@ if (opened_task or acted) and not child and not headless:
     open_items = [(f, m) for f, t in sorted(scopes.items()) for m in re.findall(r'^\s*[-*] \[ \] (.+)$', t, re.M)]
     jobs = [j for _, j in agent_jobs.jobs() if j.get('session') == d.get('session_id') and not agent_jobs.finished(j)] if d.get('session_id') else []
     live = [w for w in wakers if w not in dead] + jobs + sorted(t3_dirs)
-    if open_items and not live and 'GENUINE-FORK' not in last:
+    if open_items and not live and not report.fork_lines(last):
         print(f"{open_items[0][0]}/scope.md still has open items ({'; '.join(m[:80] for _, m in open_items[:3])}) and nothing this session "
               "started will wake it: no live Monitor, background command or agent. Do the next one now. If it waits on something (CI, a review, "
               "an agent), arm a Monitor or a background command that ends when it lands, and continue then. Only what the user alone "
