@@ -1058,7 +1058,7 @@ class Where:
         to = a[0] if a else '~' if p[0] == 'cd' else '-'
         self.changed()
         old, here, back = (self.dir, self.main_dir), self.spots == (self.dir,), p[0] == 'popd' or to[:1] in '-+'
-        carried = (self.dir is None or self.spots is None) and not back and self.path(to, '/', True) is not None  # a readable target from a lost dir
+        was_lost = self.dir is None or self.spots is None  # a cd from a lost dir keeps the cause that lost it
         relative = not os.path.isabs(os.path.expanduser(self.expand(to, True)))
         nested = t.nested or bool(t.scopes)
         main = None if nested or back or self.main_dir is None else (q := self.path(to, self.main_dir)) and os.path.normpath(q)
@@ -1069,7 +1069,7 @@ class Where:
         else:
             self.dir = (q := self.path(to, strict=True)) and os.path.normpath(q)
         self.main_dir, self.spots = main, (self.dir,) if self.dir is not None and (old[0] is None or self.spots == (old[0],)) else self._spots(p[0], to)  # a body's spots aren't its dir
-        if (self.dir is None or self.spots is None) and not carried:
+        if (self.dir is None or self.spots is None) and not was_lost:
             self.lost = Lost(f"after `{' '.join(p)}`" + ('' if back else ", whose target it can't read"))
         for n, dirs in (('OLDPWD', old), ('PWD', (self.dir, self.main_dir))):
             self.vars[n], self.main_vars[n] = map(_dir, dirs)
