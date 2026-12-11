@@ -10,7 +10,7 @@ A slice is a part of the PR's code one verifier can hold (core feature, backend 
 
 ## Counting
 
-**When a pass finds bugs:** fix the root cause with the smallest diff, with a failing repro first, passing code §Phantom gate; re-run the verifier's repro on the fixed build. Fixes to base code go in the bottom PR of a stack, then merge up; a merge-up re-opens the top PR's slices that call the changed base code.
+**When a pass finds bugs:** fix the root cause with the smallest diff, a failing repro first, passing code §Phantom gate; re-run the verifier's repro on the fixed build. A merge-up re-opens the top PR's slices that call the changed base code (`converge §Stacked PRs`).
 
 **A finished slice** (`converge` step 1) re-opens when a fix, refactor or revert touches its paths; unchanged, it isn't run again; a queued pass is never dropped.
 
@@ -26,7 +26,7 @@ First read ~/.mergeworthy/current/skills/code/SKILL.md §Phantom gate, §Docs ar
 
 Base <SHA>, head <SHA>, in <worktree> (read with git show/diff at those SHAs; don't modify it). Your slice: <paths>.
 <What changed since the last pass, with the previous reports' paths, if any.>
-The project file: <project file path>. Settled decisions: <decisions/*.md and the PR body>. Rewrite, port or major bump: <what, with its changelog, or none>.
+The project file: <project file path>. Settled decisions: <decisions/*.md and the PR body>. Rewrite, port or major bump: <what the whole PR is, its changelog, the `main` SHA to compare, or none>.
 
 What counts:
 - through realistic usage (code §Phantom gate), the head behaves wrongly where a user sees it: a regression against base, an incomplete fix for its commit's scenario, new code that behaves unlike the platform behavior it reproduces, or a bug/UX issue in an edited function (base included; elsewhere goes under `## Outside this change`). API misuse goes by `code §Earn every line`. Silent wrong data where base threw is a bug, never "not a regression"; so is user-visible extra cost vs base (`main`-vs-head run, code §No regressions).
@@ -38,7 +38,7 @@ How:
 - every sentence the diff adds to docs, a README, JSDoc, a changeset or a code comment is a claim: reproduce it against the head on every runtime the package ships to (code §No regressions, Sources; a claim with e2e coverage on one shipped runtime and not another is a bug in this report, so the file can't end NO BUGS), one line each under `## Claims`: `<claim> — <runtime> — <probe> — <result>`; a runtime not run is UNKNOWN, and a claim saying "every", "all" or "never" stands only when every runtime's line ran and passed. A claim, or a new export, that no test or recorded probe shows false when it is broken goes under `## Untested claims` in that line form; the file can't end NO BUGS while one stands; whether the probe becomes a test follows code §Tests;
 - when the change handles one case of a mechanism (method, status, adapter or runtime), probe its sibling cases: one the PR should cover is an incomplete fix; any other goes under `## Outside this change`. When one read method delegates to another (`text()`/`json()` via `arrayBuffer()`), read both across every runtime and adapter and probe differences (`rawBody`, encoding, `bodyUsed`, errors);
 - a probe re-run from an earlier pass takes its expected value by code §Tests, never from the last head's output;
-- when the brief names a rewrite, port or major bump: run what users see through your slice (pages per role, routes, responses, emails, seeds) on both and diff them; a difference no settled decision names is a regression; probe each breaking change its changelog lists;
+- when the brief names a rewrite, port or major bump: run what users see through your slice (pages per role, routes, responses, emails, seeds) on that `main` SHA and the head and diff them; a difference no settled decision names is a regression; probe each breaking change its changelog lists;
 - make your own worktrees under <work folder> (worktree add --detach, install, build) and remove them after;
 - lanes you may run: <lanes>. Don't run <lanes owned by others>.
 
