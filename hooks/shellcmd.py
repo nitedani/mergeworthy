@@ -545,19 +545,21 @@ UNKNOWN, CAPPED = Unknown("a value it can't read"), Unknown(f'more than {CAP} va
 
 
 def _repos_below(folders):
-    """The git repos below each of folders that exists outside any repo, a walk that stops at each one and skips node_modules; an
-    Unknown past WALK folders below one."""
+    """The git repos below each of folders that exists outside any repo, a walk that follows symlinked folders, stops at each repo
+    (a symlink into one gives its top) and skips node_modules; an Unknown past WALK folders below one."""
     out = []
     for top in dict.fromkeys(os.path.realpath(x) for x in folders if os.path.isdir(x)):
         if work_folder.git_top(top):
             continue
-        for n, (d, dirs, files) in enumerate(os.walk(top), 1):
+        for n, (d, dirs, files) in enumerate(os.walk(top, followlinks=True), 1):
             if n > WALK:
                 return Unknown(f'more than {WALK} folders below `{top}` to look for repos in')
             if '.git' in dirs + files:
                 out.append(d)
                 dirs.clear()
-            dirs[:] = [x for x in dirs if x != 'node_modules']
+            linked = {x: work_folder.git_top(os.path.realpath(os.path.join(d, x))) for x in dirs + files if os.path.islink(os.path.join(d, x))}
+            out += filter(None, linked.values())
+            dirs[:] = [x for x in dirs if x != 'node_modules' and not linked.get(x)]
     return out
 
 
@@ -637,9 +639,9 @@ class Where:
         """files(w) for a check that reads only the folder a written file lands in: a folder name holding a piece beside other text, which
         can't make it . or .., stands for each existing folder its pattern matches and for a new one, a folder of the same parent. A word
         with a part it can't list reaches the folder before that part, a Below, and each repo found below one outside any repo (_repos_below):
-        text after a folder leaves it only through a `..`, so a computed part holding one at run time is the write this doesn't check. Still
-        an Unknown when the word starts with that part, a literal `..` follows it, bash may split it (redirect: a redirect target, which bash
-        doesn't write once split), or the walk gives up."""
+        text after a folder leaves it only through a `..` or a symlink, which the walk follows, so a computed part holding a `..` at run time
+        is the write this doesn't check. Still an Unknown when the word starts with that part, a literal `..` follows it, bash may split it
+        (redirect: a redirect target, which bash doesn't write once split), or the walk gives up."""
         vals = self.values(w)
         below = isinstance(vals, Unknown)
         if below:
