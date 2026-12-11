@@ -1392,9 +1392,10 @@ def check(t, has_cd):
                 launches.append(out)  # recorded once every segment of the command passed
     redirects = {id(t[i]) for i in range(1, len(t)) if shellcmd.WRITES.fullmatch(t[i - 1])}
     written = [f for x in targets for f in known(where.reach(x, id(x) in redirects), x)]
+    way_outs = {shellcmd.folder(x): x.way_out for x in written if isinstance(x, shellcmd.Walked)}
     for x in dict.fromkeys(map(shellcmd.folder, written)):  # the instructions check runs git, once per folder
         if why := no_instructions_read(x, d):
-            block(why)
+            block(why + way_outs.get(x, ''))
     if any(os.path.realpath(x).startswith(RECORDS) or isinstance(x, shellcmd.Below) and RECORDS.startswith(os.path.join(os.path.realpath(x), '')) for x in written):
         block_record_write('step records in ~/.claude/pr-steps')
     if p == 'gh' and pr_ready(a):

@@ -531,6 +531,14 @@ class Below(str):
     """A folder Where.reach gives for a written word with a part it can't list: the file may be anywhere below it."""
 
 
+class Walked(str):
+    """A repo Where.reach found below a Below, which the file may not go into; way_out: what passes then, or ''."""
+    def __new__(cls, path, way_out):
+        s = super().__new__(cls, path)
+        s.way_out = way_out
+        return s
+
+
 class Lost(Unknown):
     """An Unknown for where a command runs, once Where lost it: its text names the command that lost it."""
 
@@ -662,14 +670,14 @@ class Where:
         out = self.files(w, tuple(dict.fromkeys(out)))
         if not below or isinstance(out, Unknown):
             return out
-        found = _repos_below(out)
-        return found if isinstance(found, Unknown) else [*map(Below, out), *found]
+        found, way_out = _repos_below(out), self._way_out(w)
+        return Unknown(found + way_out) if isinstance(found, Unknown) else [*map(Below, out), *(Walked(x, way_out) for x in found)]
 
     def _before(self, w, redirect):
         """The folders, each ending in /, standing before the first part of word w it can't list; values(w)'s Unknown when the word may
         start with that part, else an Unknown saying why the text after it may leave them."""
         w = _plain(w)
-        i = next((i for i, p in enumerate(w.parts) if isinstance(self._part(*p), Unknown)), 0)
+        i = self._unlisted(w)
         heads = self.values(Word(w.written[:i], w.parts[:i]))
         if isinstance(heads, Unknown) or '' in heads:
             return self.values(w)
@@ -678,6 +686,18 @@ class Where:
         if w.splits and not redirect:
             return Unknown('bash may split its computed part into other paths: quote it')
         return tuple(dict.fromkeys(h[:h.rfind('/') + 1] or './' for h in heads))
+
+    def _unlisted(self, w):
+        """The index of the first part of Word w it can't list, 0 when there is none."""
+        return next((i for i, p in enumerate(w.parts) if isinstance(self._part(*p), Unknown)), 0)
+
+    def _way_out(self, w):
+        """What passes when the first part of word w it can't list only names the file: one after other text, with no / after it; else ''."""
+        w = _plain(w)
+        i = self._unlisted(w)
+        if not i or w.parts[i][0] not in ('var', 'sub') or any(p[0] == 'lit' and '/' in p[1] for p in w.parts[i + 1:]):
+            return ''
+        return f"; if `{w.written[i]}` only names the file, {f'`${{{w.parts[i][1]}##*/}}`' if w.parts[i][0] == 'var' else 'its `basename`'} passes"
 
     def files(self, w, vals=None):
         """The paths a file the current command names, word w, may be, each resolved from each of spots. An Unknown when one's folder can't be told:
