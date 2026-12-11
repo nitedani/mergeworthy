@@ -9,7 +9,7 @@ description: "The standard every diff meets: code, tests, comments, module shape
 
 - Read three sibling files: note sentence length, comment density, naming and platform wording.
 - **Find what already does it.** Search for code doing the same work (`delegate/agent.md` §Code search) and `rg` the constants, literals and imports the new code will use; reuse the existing function, and when it needs a fix to be reused, that fix is part of this diff. Never claim something is missing without linking the code. In a program of PRs, search the sibling PRs too, open and merged: when one already enforces a rule, extend that layer, never add a second check.
-- **Behavior before removal.** Before removing or rewriting behavior, inventory what exists (triggers, paths, gates) and run `git log -S` on it. Keep all of it unless the task says otherwise. After a move or rename, `rg` the repo and the sibling PRs' diffs for the old name.
+- **Behavior before removal.** Before removing or rewriting behavior, inventory what exists (triggers, paths, gates, what depends on it) and run `git log -S` on it. Keep all of it unless the task says otherwise; update its dependents and keep its owner's words. After a move or rename, `rg` the repo and the sibling PRs' diffs for the old name.
 - **Read the contract first.** The feature's docs page, JSDoc and README say what it promises; the change keeps every sentence, or changes one per §Docs are a claim.
 - **Work in four passes** (after github.com/Leonxlnx/unlazy): build the whole interaction, no placeholder or "later" (users change their mind, go back, reload, mistype, use the keyboard, leave halfway); reread as the domain expert and replace shortcuts; hunt defects in the edited files and list each in your report (`task §Dispositions`); polish; repeat until the hunt finds nothing. When fixing a class of issue across the code, name the anti-pattern first, never one syntax token.
 
@@ -21,7 +21,6 @@ Fix at the root; never document around a defect. A sentence telling users to wor
 - Unreleased, experimental or pre-1.0 code gets no compatibility code or shims. Losing something users can do on `main` is still a regression.
 - Before an upstream PR, find which side relies on behavior the other side doesn't promise (hook order, file layout). Fix that side first, ours included.
 - Before changing a mechanism (a hook, a scheduler, an agent's lifecycle), state how it starts and what running and finished look like, checked against one real observation of it.
-- Before removing, moving or rewriting, list what depends on it and what its owner wrote: change what depends on it, keep the owner's words unless they asked for new ones.
 
 ### Earn every line
 
@@ -122,7 +121,7 @@ Every fix also keeps usage errors visible (a silent fallback only per §Root cau
 
 ### Owner code and authority
 
-- **Owner code is deliberate,** in the user's repos too. Never trim, "simplify" or delete it on an agent's reading alone (make it an OWNER-DECISION row). The main session records confirmed owner idioms and banned patterns in the project file's `## Banned patterns` so later tasks can't erase or re-add them once `git blame` shifts. If an agent removed an owner line, restore it.
+- **Owner code is deliberate,** in the user's repos too. Never trim, "simplify" or delete it on an agent's reading alone (make it an OWNER-DECISION row) unless the project file says all code is ours. The main session records confirmed owner idioms and banned patterns in the project file's `## Banned patterns` so later tasks can't erase or re-add them once `git blame` shifts. If an agent removed an owner line, restore it.
 - **User's own repos:** edit inside classes and modules as needed; replacing, removing, merging, splitting or moving responsibilities between them unasked goes as OWNER-DECISION. A requested rewrite replaces all old code. A removal past §Removal gate is made and reported with its probe.
 - **External maintainers:** their requests are settled decisions; record each with its link and date, and do it as asked or ask back with a recommendation, never decide otherwise and inform. Ask them before changing their code's behavior or public surface; refactors preserve behavior. The newest statement on a subject wins: re-read the thread before citing anyone.
 - **A security or bug fix closes only the hole.** A change to what a legitimate user sees or can do (a field made read-only, a value now rejected that the UI sends) is the owner's product decision: a decision block in the PR body (`writing §Forms`), or its own decision issue (`open-issue`) when no PR carries it; never part of the fix.
@@ -159,6 +158,6 @@ Every sentence about behavior in docs, a README, JSDoc, a changeset or a code co
 8. **No introspection or noise surface.**
 9. **Deep modules:** shallow modules and misplaced seams (§Deep modules).
 10. **Fowler smells:** Mysterious Name, Duplicated Code, Feature Envy, Data Clumps, Primitive Obsession, Repeated Switches, Shotgun Surgery, Divergent Change, Speculative Generality, Message Chains, Middle Man, Refused Bequest.
-11. **The 10-second pass** (`## 10-second pass`): names confessing mixed responsibility, mutating `get*`/`waitFor*`/`is*` queries, mixed positional+options params `(a, {b}, c)`, nested multi-arg call chains, empty-string sentinels, import aliases, boolean-flag commands, side-effecting ternaries, and rewritten functions harder to read than base; fixed as classes, one commit per class.
+11. **The 10-second pass** (`## 10-second pass`): names confessing mixed responsibility, mutating `get*`/`waitFor*`/`is*` queries, mixed positional+options params `(a, {b}, c)`, nested multi-arg call chains, control flow nested 3+ levels, empty-string sentinels, import aliases, boolean-flag commands, side-effecting ternaries, and rewritten functions harder to read than base; fixed as classes, one commit per class.
 12. **Test and comment mass,** priced like code: tests proving the identical behavior, permanent tests beyond §Tests, harnesses that should have been transient probes, narration and justification comments, JSDoc walls. Soundness oracles and named-counterexample regressions for documented contracts stay.
 13. **Comments** per §Comments; **names** per §Names; reuse per §Before writing.
