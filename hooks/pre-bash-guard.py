@@ -1366,7 +1366,7 @@ def check(t, has_cd):
     # a workflow check of the writes this hook sees, not proof of who wrote them
     targets = written_files(t)
     files = [where.files(x) for x in targets]
-    names = [*map(where.expand, targets), *(f for c in files for f in c or [])]
+    names = [*map(where.expand, targets), *(where.expand(x, fill='1') for x in targets), *(f for c in files for f in c or [])]  # a part it can't read may be a round's number
     if p not in ('claude', 'codex') and any(review_launch.REVIEW_OUT.fullmatch(f) for f in names) and not by_agent(d):
         block("a review's output is the reviewer's final message, written by the reviewer: `codex exec -o <out>`, or the agent writes <out> itself. "
               "Never write a verdict yourself (mergeworthy:delegate §Reviewers, post step 3)")
@@ -1390,11 +1390,13 @@ def check(t, has_cd):
             if review_launch.draft_of(out):
                 if why := review_launch.unlinted(out): block(why)
                 launches.append(out)  # recorded once every segment of the command passed
-    written = [f for x in targets for f in known(where.reach(x), x)]
+    redirects = {id(t[i]) for i in range(1, len(t)) if shellcmd.WRITES.fullmatch(t[i - 1])}
+    written = [f for x in targets for f in known(where.reach(x, id(x) in redirects), x)]
+    way_outs = {shellcmd.folder(x): x.way_out for x in written if isinstance(x, shellcmd.Walked)}
     for x in dict.fromkeys(map(shellcmd.folder, written)):  # the instructions check runs git, once per folder
         if why := no_instructions_read(x, d):
-            block(why)
-    if any(os.path.realpath(x).startswith(RECORDS) for x in written):
+            block(why + way_outs.get(x, ''))
+    if any(os.path.realpath(x).startswith(RECORDS) or isinstance(x, shellcmd.Below) and RECORDS.startswith(os.path.join(os.path.realpath(x), '')) for x in written):
         block_record_write('step records in ~/.claude/pr-steps')
     if p == 'gh' and pr_ready(a):
         check_refactor_ask(*post_target('pr', a[2:], env, run_dir), comment=False)
