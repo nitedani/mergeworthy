@@ -43,6 +43,276 @@ def forks(text): return {re.sub(r'\W+', ' ', f).strip().lower() for f in re.find
 FORK_REASONS = ('irreversible', 'money', 'credentials', 'global setting', 'maintainer', 'unranked')
 def fork_lines(text): return re.findall(r'^GENUINE-FORK:(.*)$', uncoded(text, lambda block: ' '), re.M)  # a quoted one in code asks nothing
 def unreasoned_forks(text): return [f.strip() for f in fork_lines(text) if not re.match(rf"\s*(?:{'|'.join(FORK_REASONS)}):", f, re.I)]
+# A GENUINE-FORK (or authored prose in mergeworthy work) pitching a regression or perf "trade-off" is a bug to trace in code
+# and fix, redesign or revert (code §No regressions; always-on: Do, don't offer).
+_DASHES = str.maketrans({'\u2010': '-', '\u2011': '-', '\u2012': '-', '\u2013': '-', '\u2014': '-', '\u2015': '-', '\u2212': '-'})
+def _norm(text):
+    text = text.translate(_DASHES)
+    return re.sub(r'[*_`]+', '', text)
+
+def _unquote(text):
+    return re.sub(r'"[^"\n]*"|[“„][^”\n]*”', ' ', text)
+
+_HI_WORSE = r"(?:p\d{2}|latency|memory|rss|allocations?|allocation\s+counts?|reconnects?|request\s+counts?|gaps?|pauses?|delays?|overhead)"
+_LO_WORSE = r"(?:throughput|mib/s|mb/s|calls/s|msg/s|rps|qps|ops/s)"
+_WORSEN_PRE_HI = re.compile(rf"\b(?:worse|slower|higher|more|increased|elevated|degraded|regressed)\s+(?:[a-z0-9_-]+\s+){{0,2}}{_HI_WORSE}\b", re.I)
+_WORSEN_POST_HI = re.compile(rf"\b{_HI_WORSE}\s+(?:is\s+)?(?:up\s+\d|\+\d+(?:\.\d+)?%|rose\b|jumped\b|grew\b|increased\b|worse\b|slower\b|higher\b|regressed\b|degraded\b)", re.I)
+_WORSEN_PRE_LO = re.compile(rf"\b(?:worse|slower|lower|fewer|reduced|decreased|degraded|regressed)\s+(?:[a-z0-9_-]+\s+){{0,2}}{_LO_WORSE}\b", re.I)
+_WORSEN_POST_LO = re.compile(rf"\b{_LO_WORSE}\s+(?:is\s+)?(?:down\s+\d|-\d+(?:\.\d+)?%|fell\b|dropped\b|decreased\b|worse\b|slower\b|lower\b|regressed\b|degraded\b)", re.I)
+_BREAKS = re.compile(r"\bbreaks?\s+[a-z][a-z0-9_/-]{2,}\b", re.I)
+_PERF_TRADEOFF = re.compile(rf"\b(?:{_HI_WORSE}|{_LO_WORSE}|perf(?:ormance)?|mid-upgrade)\b[^,.;\n]{{0,35}}\btrade-?offs?\b", re.I)
+_REG_WORD = re.compile(r"\bregressions?\b", re.I)
+_FIXED_WORD = re.compile(r"\b(?:fixed|fixing|resolved|eliminated|reverted|gone|zero|no|without)\b", re.I)
+_MITIGATE = re.compile(r"\b(?:to\s+)?(?:prevent|avoid|fix|eliminat|remov|resolv|remediat|mitigat)\w*\s+(?:the\s+|this\s+|that\s+)?[^,.;\n]{0,40}", re.I)
+_WITHIN_SPREAD = re.compile(r"\bwithin\s+(?:run-to-run\s+)?(?:spread|noise)\b", re.I)
+_UNIT = r"(ns|us|µs|μs|ms|s|b/s|kb/s|kib/s|mb/s|mib/s|gb/s|gib/s|b|kb|kib|mb|mib|gb|gib|calls/s|msg/s|rps|qps|ops/s|%|x)?"
+_UNIT_SCALE = {
+    'ns': ('t', 1e-9), 'us': ('t', 1e-6), 'µs': ('t', 1e-6), 'μs': ('t', 1e-6), 'ms': ('t', 1e-3), 's': ('t', 1.0),
+    'b': ('sz', 1.0), 'kb': ('sz', 1024.0), 'kib': ('sz', 1024.0), 'mb': ('sz', 1024.0**2), 'mib': ('sz', 1024.0**2),
+    'gb': ('sz', 1024.0**3), 'gib': ('sz', 1024.0**3),
+    'b/s': ('r', 1.0), 'kb/s': ('r', 1024.0), 'kib/s': ('r', 1024.0), 'mb/s': ('r', 1024.0**2), 'mib/s': ('r', 1024.0**2),
+    'gb/s': ('r', 1024.0**3), 'gib/s': ('r', 1024.0**3),
+}
+_NUM_ARROW_HI = re.compile(rf"\b{_HI_WORSE}\b[^.\n]{{0,35}}?(?:from\s+)?(\d+(?:\.\d+)?)\s*{_UNIT}\s*(?:->|→|\bto\b)\s*(\d+(?:\.\d+)?)\s*{_UNIT}", re.I)
+_NUM_VS_HI = re.compile(rf"(\d+(?:\.\d+)?)\s*{_UNIT}\s+{_HI_WORSE}\s+(?:vs\.?|versus|against|over)\s+(\d+(?:\.\d+)?)\s*{_UNIT}", re.I)
+_NUM_MVS_HI = re.compile(rf"\b{_HI_WORSE}\s+(?:at|is|=|of)?\s*(\d+(?:\.\d+)?)\s*{_UNIT}\s+(?:vs\.?|versus|against|over)\s+(\d+(?:\.\d+)?)\s*{_UNIT}", re.I)
+_NUM_ARROW_LO = re.compile(rf"\b{_LO_WORSE}\b[^.\n]{{0,35}}?(?:from\s+)?(\d+(?:\.\d+)?)\s*{_UNIT}\s*(?:->|→|\bto\b)\s*(\d+(?:\.\d+)?)\s*{_UNIT}", re.I)
+_NUM_VS_LO = re.compile(rf"(\d+(?:\.\d+)?)\s*{_UNIT}\s+{_LO_WORSE}\s+(?:vs\.?|versus|against|over)\s+(\d+(?:\.\d+)?)\s*{_UNIT}", re.I)
+_NUM_MVS_LO = re.compile(rf"\b{_LO_WORSE}\s+(?:at|is|=|of)?\s*(\d+(?:\.\d+)?)\s*{_UNIT}\s+(?:vs\.?|versus|against|over)\s+(\d+(?:\.\d+)?)\s*{_UNIT}", re.I)
+_REG_ACCEPT = re.compile(
+    r"\b(?:accept\w*|keep\w*|ship\w*|retain\w*|preserv\w*|tolerate\w*|allow\w*|live\s+with|leave|leaving|moving\s+forward|proceed\w*|mark\w*\s+[^;\n]{0,40}\bready)\b",
+    re.I,
+)
+_AVOID_VERBS = re.compile(r"\b(?:fix\w*|revert\w*|avoid\w*|cap\w*|throttl\w*|redesign\w*|requir\w*|drop\w*|remov\w*|disabl\w*|prevent\w*)\b", re.I)
+_PROSE_REC_ACCEPT = re.compile(
+    r"\bI\s+recommend\s+(?:accepting|keeping|shipping|retaining|preserving|leaving|living\s+with|tolerating|allowing|moving\s+forward|proceeding|marking\b[^.\n]{0,40}\bready)\b",
+    re.I,
+)
+_REMEDIAL_REC = re.compile(r"\b(?:the\s+fix|this\s+fix|a\s+fix|restor\w*\s+main|revert\w*|avoid\w*|prevent\w*|remediat\w*)\b", re.I)
+_ANAPHORA = re.compile(r"\b(?:it|this|that|the\s+current\s+head|the\s+head|this\s+branch|the\s+regression)\b", re.I)
+_NON_SRC_EXT = {'md', 'markdown', 'txt', 'log', 'json', 'yaml', 'yml', 'toml', 'csv', 'svg', 'png', 'jpg', 'jpeg', 'webp',
+                'html', 'css', 'com', 'org', 'net', 'io', 'dev', 'app', 'gov', 'edu'}
+_PATH_LINE = re.compile(r"(?<![A-Za-z0-9_])(?:[\w.~/-]+/)?[\w.-]+\.([A-Za-z][A-Za-z0-9]{0,5})(?::\d+|#L\d+)\b")
+_BLOB_LINK = re.compile(r"https?://[^\s)]+/(?:blob|tree)/[^/\s)]+/([^\s)#]+)#L(\d+)\b")
+_EXT_SUBJ = re.compile(
+    r"\b(?:external|protocol|HTTP/\d(?:\.\d)?|RFC\s*\d+(?:\s*§[\d.]+)?|spec(?:ification)?|hardware|kernel|OS|browser|runtime|wire|platform|vendor|upstream)\b",
+    re.I,
+)
+_EXT_LIMIT = re.compile(
+    r"\b(?:impossib\w*|limit\w*|constraint|floor|bound|mandat\w*|requir\w*|preclud\w*|forbid\w*|prevent\w*|cannot|can't)\b",
+    re.I,
+)
+_STOPS = {'the', 'a', 'an', 'to', 'of', 'in', 'on', 'for', 'with', 'and', 'or', 'is', 'it', 'its', 'by', 'as', 'at', 'from', 'this', 'that', 'option', 'mode', 'path', 'i', 'recommend'}
+_GENERIC_EVIDENCE_WORDS = _STOPS | {
+    'regression', 'regress', 'latency', 'p50', 'p90', 'p95', 'p99', 'throughput', 'memory', 'rss', 'trade', 'off', 'tradeoff',
+    'keep', 'ship', 'accept', 'allow', 'retain', 'preserv', 'requir', 'current', 'main', 'head', 'change', 'version',
+    'before', 'after', 'header', 'arrive', 'extra', 'new', 'one', 'two', 'show', 'trac', 'mandat', 'preclud', 'limit', 'protocol', 'rtt',
+}
+
+
+def _to_base(val, unit, fallback_unit):
+    u = (unit or fallback_unit or '').lower()
+    if u in _UNIT_SCALE:
+        dim, scale = _UNIT_SCALE[u]
+        return dim, float(val) * scale
+    return u, float(val)
+
+
+def _worse_pair(v1, u1, v2, u2, higher_worse):
+    d1, x1 = _to_base(v1, u1, u2)
+    d2, x2 = _to_base(v2, u2, u1)
+    if d1 != d2: return False
+    return (x1 > x2) if higher_worse else (x1 < x2)
+
+
+def _has_numeric_worsening(text):
+    if _WITHIN_SPREAD.search(text): return False
+    for m in _NUM_ARROW_HI.finditer(text):
+        if asserted(text, m.start()) and _worse_pair(m.group(3), m.group(4), m.group(1), m.group(2), True): return True
+    for rx in (_NUM_VS_HI, _NUM_MVS_HI):
+        for m in rx.finditer(text):
+            if asserted(text, m.start()) and _worse_pair(m.group(1), m.group(2), m.group(3), m.group(4), True): return True
+    for m in _NUM_ARROW_LO.finditer(text):
+        if asserted(text, m.start()) and _worse_pair(m.group(3), m.group(4), m.group(1), m.group(2), False): return True
+    for rx in (_NUM_VS_LO, _NUM_MVS_LO):
+        for m in rx.finditer(text):
+            if asserted(text, m.start()) and _worse_pair(m.group(1), m.group(2), m.group(3), m.group(4), False): return True
+    return False
+
+
+def _asserted_regression(text):
+    """True when normalized authored text asserts a worsening metric, breakage, perf trade-off, or unfixed regression."""
+    t = _MITIGATE.sub(' ', _norm(_unquote(text)))
+    if _has_numeric_worsening(t): return True
+    if _WITHIN_SPREAD.search(t):
+        t = re.sub(r'[^.!?\n]*within\s+(?:run-to-run\s+)?(?:spread|noise)[^.!?\n]*', ' ', t, flags=re.I)
+    for rx in (_WORSEN_PRE_HI, _WORSEN_POST_HI, _WORSEN_PRE_LO, _WORSEN_POST_LO, _BREAKS, _PERF_TRADEOFF):
+        for m in rx.finditer(t):
+            if asserted(t, m.start()): return True
+    for m in _REG_WORD.finditer(t):
+        clause = re.split(r'(?<=[.!?])\s+|\n+', t[:m.end()])[-1]
+        if asserted(t, m.start()) and not _FIXED_WORD.search(clause):
+            return True
+    return False
+
+
+def _stem(w):
+    for suf in ('ing', 'ed', 'es', 's'):
+        if len(w) > 4 and w.endswith(suf):
+            s = w[:-len(suf)]
+            return s[:-1] if len(s) > 3 and s[-1] == s[-2] else s
+    return w
+
+
+def _tokens(text):
+    return {_stem(w) for w in re.findall(r'[a-z0-9]+(?:[/.][a-z0-9]+)*', _norm(text).lower()) if len(w) >= 2 and w not in _STOPS}
+
+
+def _split_fork(fork_body):
+    body = _norm(fork_body)
+    body = re.sub(r'^\s*(?:[a-z][a-z -]{0,24}):\s*', '', body, count=1, flags=re.I)
+    parts = re.split(r'(?:[.;]\s*|\s+)(?=I\s+recommend\b)', body, maxsplit=1, flags=re.I)
+    opts_raw = parts[0].strip().rstrip('.;')
+    rec = parts[1].strip() if len(parts) > 1 else ''
+    if re.search(r'(?:^|\s)(?:\(?[A-Za-z0-9]\)|\boption\s+[A-Za-z0-9]\b|[1-9]\.)\s', opts_raw, re.I):
+        opts = [o.strip(' ,;.') for o in re.split(r',?\s+\bor\b\s+(?=(?:\(?[A-Za-z0-9]\)|\boption\s+[A-Za-z0-9]\b|[1-9]\.)\s)|\s*;\s*', opts_raw, flags=re.I) if o.strip()]
+    elif re.search(r',?\s+\bor\b\s+', opts_raw, re.I):
+        opts = [o.strip(' ,;.') for o in re.split(r',?\s+\bor\b\s+', opts_raw, flags=re.I) if o.strip()]
+    else:
+        opts = [o.strip(' ,;.') for o in re.split(r'(?<!\d)(?<!ms)(?<!us)(?<!µs)(?<!ns)\s+\bvs\.?\b\s+(?!\d)', opts_raw, flags=re.I) if o.strip()]
+    return opts, rec
+
+
+def _opt_label(opt):
+    m = re.match(r'^(?:\(?([A-Za-z0-9])\)|option\s+([A-Za-z0-9])\b|([1-9])\.)\s+', opt, re.I)
+    return (m.group(1) or m.group(2) or m.group(3)).lower() if m else None
+
+
+def _resolve_rec(opts, rec):
+    """Return index of the recommended option, or None if unresolved or contradictory."""
+    if not opts or not rec: return None
+    pick = re.sub(r'^I\s+recommend\s+', '', rec, flags=re.I).strip().rstrip('.!')
+    # Complete ordinal reference only (never bare "first" inside "HTTP/1.1 first")
+    m_ord = re.fullmatch(r'(?:the\s+)?(first|1st|second|2nd|third|3rd|last)(?:\s+option)?', pick, re.I)
+    if m_ord:
+        idx = {'first': 0, '1st': 0, 'second': 1, '2nd': 1, 'third': 2, '3rd': 2, 'last': len(opts) - 1}[m_ord.group(1).lower()]
+        return idx if idx < len(opts) else None
+    # Leading label (A / B / option A) only when the rest is empty or agrees with that option (no conflicting choice)
+    m_lbl = re.match(r'^(?:option\s+)?\(?([A-Za-z0-9])\)?(?:\b|$)(.*)$', pick, re.I)
+    if m_lbl:
+        lbl, rest = m_lbl.group(1).lower(), m_lbl.group(2).strip(' ,;:-.')
+        lbl_idx = next((i for i, o in enumerate(opts) if _opt_label(o) == lbl), None)
+        if lbl_idx is not None:
+            if not rest: return lbl_idx
+            if re.search(r'\bor\b', rest, re.I): return None
+            rt = _tokens(rest)
+            scores = [len(rt & _tokens(o)) for o in opts]
+            if any(scores[j] > scores[lbl_idx] for j in range(len(opts)) if j != lbl_idx):
+                return None
+            return lbl_idx
+    rt = _tokens(pick)
+    if not rt: return None
+    scores = [len(rt & _tokens(o)) for o in opts]
+    best = max(scores)
+    if best == 0 or scores.count(best) > 1: return None
+    return scores.index(best)
+
+
+def _authored_paragraphs(message):
+    """Authored paragraphs: fenced code blocks and quoted lines dropped; inline code and markdown links preserved."""
+    no_code = uncoded(message, lambda block: ' ')
+    no_quotes = '\n'.join(l for l in no_code.splitlines() if not l.lstrip().startswith('>'))
+    return [p.strip() for p in re.split(r'\n\s*\n', no_quotes) if p.strip()]
+
+
+def _has_src_line(text):
+    # Extract GitHub/GitLab blob permalinks (`.../blob/<ref>/<path>#L<num>`) before discarding generic URLs
+    for m in _BLOB_LINK.finditer(text):
+        path = m.group(1)
+        ext = path.rsplit('.', 1)[-1].lower() if '.' in path else ''
+        if ext and ext not in _NON_SRC_EXT:
+            return True
+    scrub = re.sub(r'https?://\S+', ' ', text)
+    return any(m.group(1).lower() not in _NON_SRC_EXT for m in _PATH_LINE.finditer(scrub))
+
+
+def _has_bound_evidence(para, opts, reg_idxs):
+    """True if para holds an authored statement citing a non-doc source file:line, an asserted external constraint,
+    and a distinguishing identifier or label of the regressing option."""
+    sents = [s.strip() for s in re.split(r'(?<=[.!?])\s+(?=[A-Z0-9`\[(])|\n+', para) if s.strip() and not s.lstrip().startswith('GENUINE-FORK:')]
+    reg_toks = set().union(*(_tokens(opts[i]) for i in reg_idxs)) if reg_idxs else set()
+    clean_toks = set().union(*(_tokens(opts[i]) for i in range(len(opts)) if i not in reg_idxs))
+    distinguishing = reg_toks - clean_toks - _GENERIC_EVIDENCE_WORDS
+    reg_labels = {_opt_label(opts[i]) for i in reg_idxs if _opt_label(opts[i])}
+    for sent in sents:
+        unquoted = _unquote(sent)
+        if not _has_src_line(unquoted): continue
+        clean = _norm(re.sub(r'\[([^\]]+)\]\([^)]+\)', r'\1', unquoted))
+        if not _EXT_SUBJ.search(clean): continue
+        if not any(asserted(clean, m.start()) for m in _EXT_LIMIT.finditer(clean)): continue
+        stoks = _tokens(clean)
+        if distinguishing and (stoks & distinguishing):
+            return True
+        if reg_labels and any(re.search(rf'\boption\s+{re.escape(l)}\b', clean, re.I) for l in reg_labels):
+            return True
+    return False
+
+
+def regression_forks(text):
+    """(fork_line, reason) for GENUINE-FORK lines pitching a regression/trade-off without valid evidence or recommending the regressing option."""
+    paras = _authored_paragraphs(text)
+    bad = []
+    for pi, para in enumerate(paras):
+        prev_para = paras[pi - 1] if pi > 0 and not paras[pi - 1].lstrip().startswith('GENUINE-FORK:') else ''
+        for line in para.splitlines():
+            m = re.match(r'^GENUINE-FORK:(.*)$', line)
+            if not m: continue
+            f = m.group(1).strip()
+            opts, rec = _split_fork(f)
+            fork_has_reg = _asserted_regression(f)
+            prev_has_reg = bool(prev_para and _asserted_regression(prev_para))
+            if not fork_has_reg and not (prev_has_reg and (_REG_ACCEPT.search(_norm(f)) or 'trade-off' in _norm(f).lower() or 'tradeoff' in _norm(f).lower())):
+                continue
+            reg_idxs = [i for i, o in enumerate(opts) if _asserted_regression(o) or (not fork_has_reg and prev_has_reg and _REG_ACCEPT.search(o) and not _AVOID_VERBS.search(o))]
+            if not reg_idxs:
+                reg_idxs = [i for i, o in enumerate(opts) if _REG_ACCEPT.search(o) and not _AVOID_VERBS.search(o)]
+            if not reg_idxs:
+                continue
+            rec_idx = _resolve_rec(opts, rec)
+            if rec_idx is None:
+                bad.append((f, 'unresolved'))
+                continue
+            if rec_idx in reg_idxs:
+                bad.append((f, 'recommends_regression'))
+                continue
+            ctx = para + ('\n' + prev_para if prev_para else '')
+            if not _has_bound_evidence(ctx, opts, reg_idxs):
+                bad.append((f, 'missing_evidence'))
+    return bad
+
+
+def regression_prose(text):
+    """Authored non-fork paragraphs that recommend accepting or ask whether to ship an asserted regression."""
+    paras = _authored_paragraphs(text)
+    bad = []
+    prev_reg = False
+    for para in paras:
+        non_fork = '\n'.join(l for l in para.splitlines() if not l.lstrip().startswith('GENUINE-FORK:'))
+        if not non_fork.strip():
+            prev_reg = False
+            continue
+        unq = _unquote(non_fork)
+        clean = _norm(unq)
+        has_reg = _asserted_regression(unq)
+        rec_m = _PROSE_REC_ACCEPT.search(clean)
+        is_remedial = bool(rec_m and _REMEDIAL_REC.search(clean[rec_m.start():]))
+        asks = bool(offer(unq))
+        if has_reg and ((rec_m and not is_remedial) or asks):
+            bad.append(non_fork.strip())
+        elif prev_reg and ((rec_m and not is_remedial and _ANAPHORA.search(clean[rec_m.start():])) or (asks and _ANAPHORA.search(clean))):
+            bad.append(non_fork.strip())
+        prev_reg = has_reg
+    return bad
 
 
 def running_list(message):

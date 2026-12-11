@@ -18,17 +18,17 @@ description: "The standard every diff meets: code, tests, comments, module shape
 Fix at the root; never document around a defect. A sentence telling users to work around the product ("may miss for 60 s") is a bug to fix, upstream included, unless the user explicitly accepts it.
 - A workaround for another project's bug ships only once that bug is filed there (an issue, or the PR that fixes it), with a one-line `TODO: remove once <issue or PR link> is released` at the workaround.
 - These workarounds need the user's OK, with a written reason the root fix is impossible: parsing twice, encoding to dodge a transport, retry or reload loops, a second code path for old runtimes, silent fallbacks.
-- Unreleased, experimental or pre-1.0 code gets no compatibility code or shims. Losing something users can do on `main` is still a regression.
+- Unreleased, experimental or pre-1.0 code gets no compatibility shims; losing behavior from `main` is still a regression.
 - Before an upstream PR, find which side relies on behavior the other side doesn't promise (hook order, file layout). Fix that side first, ours included.
 - Before changing a mechanism (a hook, a scheduler, an agent's lifecycle), state how it starts and what running and finished look like, checked against one real observation of it.
 
 ### Earn every line
 
 A reviewer's, verifier's or shape pass's finding is a candidate, not a mandate. Before it becomes code, a test, a doc or an option, ask:
-- **How likely does a real user hit it, and what happens then?** A contrived case gets no code however severe its failure, nor does a rare one failing mildly or arguably as asked: nits (`delegate/agent.md`). Wrong data returned silently (a misattribution, a lenient parse that hides the cause) is never mild: fix it at the root.
+- **How likely does a real user hit it, and what happens then?** A contrived case gets no code however severe its failure, nor does a rare one failing mildly or arguably as asked: nits (`delegate/agent.md`). Silent wrong data (misattribution, lenient parse hiding cause) is never mild: fix at root.
 - **What does `main` do for the analogous case?** Add guards, asserts and caches only where `main` has an analogous one. `main` having the bug too is no reason to drop it.
-- **What does it cost** in lines, new state and tests? More than a few lines for a rare case is overkill.
-- **Would the maintainer write it?** Lean code, no special-casing. Performance work stops at the plainest conventional code winning the order of magnitude; more shaving waits for the user's ask.
+- **What does it cost** in lines, new state and tests? A few lines for a rare case is the cap.
+- **Would the maintainer write it?** Lean code, no special-casing. Performance stops at plain conventional code winning the order of magnitude; further shaving waits for a user ask.
 - **No review-round accretion:** on caller API misuse (nesting a wrapper in itself, mixing incompatible forms, writing to properties the API doesn't document; writing to the value the caller received and §No regressions' second-copy patch are supported, ordinary findings): 1-line fail-fast usage error if it silently corrupts (overriding the analogous-guard check), else decline — never layers, registries or proxies. Never widen scope in review/bot rounds or re-add a declined mechanism.
 
 It judges findings and patches; a design's shape goes through `design`, the parts it adds through §Shape that gets merged. Record the judgment as the finding's ledger outcome (`declined: <why>`, `delegate §Review rounds`). When unsure, don't add; ask with a recommendation. A converged PR is the smallest clean diff that does the job and reads as obviously right to its maintainers.
@@ -68,7 +68,7 @@ Anything that works on `main` and fails on the head is a regression, experimenta
   - **Failure:** a read that fails or is aborted leaves the object as before it (`bodyUsed`, `body`, `clone()`), with no failure cached.
   - **Sources:** every place the bytes can come from on every host the code ships to (the runtimes the CI workflows run, else the package's `engines` and adapters): a body the host already read (`rawBody` on Google Cloud Functions), one already streamed, a null body, a runtime where `new Request(req)` takes the original's internal stream and so bypasses a patched getter (workerd: probe under `wrangler dev`).
   - **Second copy:** when the code patches a shared object, load two copies of the library that both patch it: neither throws nor wraps twice (a `Symbol.for(...)` marker on a `configurable: true` property); else `not reached, because nothing is patched`.
-- Probe each on every runtime the code ships to (list them in the project file's `## Gates` as `Runtimes: node, bun, cloudflare`; `pr-steps gates` needs a passing line naming each): cancel mid-stream from each end, a body past runtime caps (Node: 1 GiB) into a slow consumer, listener counts after many requests. Deterministic probes become tests per §Tests; timing goes to the repo's base-vs-head benchmark (never shrink its cell set ad-hoc; when the diff touches `## Gates` `Hot paths: <globs>`, `pr-steps gates` needs a passing line naming `bench` and the base branch): all baseline scenarios plus boundary runs around changed thresholds and concurrent readers, alternating N ≥ 3 (throughput, p50/p99, peak memory, request count, reconnects). A cell worse than `main` beyond spread is fixed or reverted, never called a trade-off without user OK.
+- Probe each on every runtime the code ships to (list them in the project file's `## Gates` as `Runtimes: node, bun, cloudflare`; `pr-steps gates` needs a passing line naming each): cancel mid-stream from each end, a body past runtime caps (Node: 1 GiB) into a slow consumer, listener counts after many requests. Deterministic probes become tests per §Tests; timing goes to the repo's base-vs-head benchmark (never shrink its cell set ad-hoc; when the diff touches `## Gates` `Hot paths: <globs>`, `pr-steps gates` needs a passing line naming `bench` and the base branch): all baseline scenarios plus boundary runs around changed thresholds and concurrent readers, alternating N ≥ 3 (throughput, p50/p99, peak memory, request count, reconnects). A cell worse than `main` beyond run-to-run spread is a regression: trace its source lines (not only a bisect or theory like Little's Law) and fix, redesign or revert; fork only when those lines and a cited external constraint show why an option cannot match `main`, recommending one that avoids it.
 - **UI and runtime fixes** are shown working in the real app (`evidence`); unit scripts alone don't count. New UI ships after a fresh reviewer (never the main session) passes the hierarchy and noise of its full-page screenshot at real viewport with real data. For page-load changes, record a screencast from navigation to settled and count every visible pop-in and shift (host page included), never judging by how fast your own pieces finish.
 
 ### Deep modules
@@ -83,20 +83,20 @@ Aim for deep modules wherever code is written, designed or restructured: a lot o
 - **Leverage** (caller value) and **locality** (one place to change or fix).
 
 Principles:
-- **Depth belongs to the interface.** A deep module may be built from small parts with internal seams that its own tests use; those seams are not part of its interface.
-- **The deletion test:** imagine deleting the module. If complexity vanishes, it was a pass-through; if it reappears across its callers, it earns its keep.
-- **The interface is the test surface:** callers and tests cross the same seam. Needing to test past the interface means the module has the wrong shape.
-- **One adapter alone does not justify extensibility.** Add a seam only for present variation or a named unstable dependency that needs quarantine.
+- **Depth belongs to the interface.** Build deep modules from smaller parts; their internal test seams stay private.
+- **Deletion test:** if deleting the module removes complexity, it was a pass-through; if complexity reappears in callers, keep it.
+- **Test the interface:** callers and tests cross the same seam; testing past it means the wrong shape.
+- **One adapter alone doesn't justify extensibility.** Add seams only for present variation or a named unstable dependency.
 - **Shaping an interface,** ask: fewer methods? simpler parameters? more hidden inside?
 - **For testability:** accept dependencies rather than create them; return results rather than produce side effects.
 
 **Deepening a cluster of shallow modules:** classify each dependency first: its category decides how the deep module is tested at its seam.
-- **In-process** (pure computation, in-memory state): merge the modules and test through the new interface; no adapter.
-- **Local-substitutable** (a local stand-in exists, e.g. PGLite for Postgres): test with the stand-in; the seam stays internal.
-- **Remote but owned** (your own services over a network): a port at the seam; the transport is an injected adapter (in-memory in tests, HTTP or a queue in production).
+- **In-process** (pure computation, in-memory state): merge and test through the new interface; no adapter.
+- **Local-substitutable** (local stand-in, e.g. PGLite for Postgres): test with it; seam stays internal.
+- **Remote but owned** (your services over a network): port at the seam; injected transport adapter (in-memory in tests, HTTP/queue in prod).
 - **True external** (a third party you don't control): an injected port, a mock adapter in tests.
 
-**Tests after deepening:** once tests at the deepened interface exist, delete the old tests on the shallow parts; assert outcomes through the interface.
+**Tests after deepening:** replace shallow-part tests with outcome assertions through the deepened interface.
 
 ### Comments
 
