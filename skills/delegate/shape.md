@@ -8,7 +8,7 @@ The main session starts the reviewer `delegate §Reviewers` names.
 - **FIX:** an exact behavior-preserving change.
 - **FILL:** a gap to fill (a missing test of a documented contract, a missing sibling case).
 - **DELETE-CAREFULLY:** remove only after code §Removal gate's probe.
-- **OWNER-DECISION:** owner code, a behavior or public-surface change, or anything the task doesn't authorize; it goes in the PR body's decision blocks or the report to the user, with a recommendation.
+- **OWNER-DECISION:** owner code by code §Owner code and authority, a behavior or public-surface change, or anything the task doesn't authorize; it goes in the PR body's decision blocks or the report to the user, with a recommendation.
 - **NIT:** a nit (`agent.md`): no code.
 - **KEEP:** checked and worth its price.
 
@@ -20,7 +20,7 @@ First read ~/.mergeworthy/current/skills/code/SKILL.md §Phantom gate, §Docs ar
 Read with git at the pinned SHAs; run specs only in your own worktree under <work folder>, removed when done; don't build or run <shared apps>.
 
 Step 1, cut what shouldn't exist. Check every line of code §Checklist. Each finding: path:line, the checklist line, its disposition, its price in lines, and the exact change for behavior-preserving ones.
-- Code and docs that disagree: code §Docs are a claim. Owner code: code §Owner code and authority.
+- Code and docs that disagree: code §Docs are a claim.
 - Docs, a README or JSDoc in the diff: docs steps 2–3 (the right page, the minimum, the siblings' shape and length).
 - Each finding must earn its diff (code §Earn every line). Each project-file line the diff breaks is a finding that quotes it.
 - When the change follows a reference (a design, a mockup, another project): compare every screen and interaction the reference shows with the head.
@@ -33,7 +33,7 @@ Step 3, rate every file and function old ⇒ new: verify each implementation (be
 
 <Round 2: the previous report <path>, the ledger <path>, the commits since <list>: all three steps on the rows they touched; rate every other row afresh (old ⇒ new, never '=' or 'unchanged since'); only a blocker, regression or rating naming a flaw counts, the rest under `## Dropped`.>
 
-Write <report path>: step 1's findings (ranked by full-diff impact, never recency), DELETE-NOW first, then FIX, FILL, DELETE-CAREFULLY, OWNER-DECISION; `## Root cause` (code §Root cause): each workaround's `path:line` and upstream link, or `- none`, then `Pre-1.0 shims: none`; `## 10-second pass` (code §Checklist #11): class findings or `- none`; `## Deleted assertions` (if any base assertion was removed): `- <file>: <why>`; the mechanism census (including the project file's `## Banned patterns`); step 2's ratings and ✅ coverage list; step 3's old ⇒ new ratings, a row per file and function (aim 9+ on library code), prior findings' closure; an honest-positive statement. A rating naming a flaw is a FIX. End with CLEAN only with no DELETE-NOW, FIX or `## 10-second pass` finding and no row below 8.
+Write <report path>: step 1's findings (ranked by full-diff impact, never recency), DELETE-NOW first, then FIX, FILL, DELETE-CAREFULLY, OWNER-DECISION; `## Root cause` (code §Root cause): each workaround's `path:line` and upstream link, or `- none`, then `Pre-1.0 shims: none`; `## 10-second pass` (code §Checklist #11): class findings or `- none`; `## Deleted assertions` (if any base assertion was removed): `- <file>: <why>`; the mechanism census (including the project file's `## Banned patterns`); step 2's ratings and ✅ coverage list; step 3's old ⇒ new ratings, a row per file and function (aim 9+ on library code), prior findings' closure; an honest-positive statement. A rating naming a flaw is a finding with its disposition. End with CLEAN only when every finding is fixed, declined or an OWNER-DECISION, no row is below 8, and nothing behavior-preserving worth its price remains.
 Final message: the path, counts per disposition, the three highest-value findings, the overall rating.
 
 <the prompt below, verbatim>
