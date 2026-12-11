@@ -527,6 +527,10 @@ class Unknown(str):
     def __bool__(self): return False
 
 
+class Below(str):
+    """A folder Where.reach gives for a written word with a part it can't list: the file may be anywhere below it."""
+
+
 class Lost(Unknown):
     """An Unknown for where a command runs, once Where lost it: its text names the command that lost it."""
 
@@ -536,7 +540,21 @@ NEW = '\3'  # in a value, the name of a file or folder the line makes: neither .
 SPECIALS = ('$', '!', '?', '#', 'RANDOM', 'SECONDS')  # the shell's variables that only ever hold a number
 HASHES = ('md5sum', 'sha1sum', 'sha256sum', 'sha512sum', 'b2sum', 'cksum')
 CAP = 64  # a word's values and a file's candidates: the check runs git for each folder
+WALK = 3000  # the folders _repos_below reads before it gives up
 UNKNOWN, CAPPED = Unknown("a value it can't read"), Unknown(f'more than {CAP} values: name the files, or run a command per folder')
+
+
+def _repos_below(top):
+    """The git repos in the folders below top, a walk that stops at each one and skips node_modules; None past WALK folders."""
+    out = []
+    for n, (d, dirs, files) in enumerate(os.walk(top), 1):
+        if n > WALK:
+            return None
+        if d != top and '.git' in dirs + files:
+            out.append(d)
+            dirs.clear()
+        dirs[:] = [x for x in dirs if x != 'node_modules']
+    return out
 
 
 class Many(Maybe):
@@ -611,12 +629,17 @@ class Where:
         try: return read()
         finally: self.vars, self.any, self.dir, self.spots = was
 
-    def reach(self, w):
+    def reach(self, w, redirect=False):
         """files(w) for a check that reads only the folder a written file lands in: a folder name holding a piece beside other text, which
-        can't make it . or .., stands for each existing folder its pattern matches and for a new one, a folder of the same parent."""
+        can't make it . or .., stands for each existing folder its pattern matches and for a new one, a folder of the same parent. A word
+        with a part it can't list reaches the folder before that part, a Below, and each repo found below one outside any repo (_repos_below):
+        text after a folder leaves it only through a `..`, so a computed part holding one at run time is the write this doesn't check. Still
+        an Unknown when the word starts with that part, a literal `..` follows it, bash may split it (redirect: a redirect target, which bash
+        doesn't write once split), or the walk gives up."""
         vals = self.values(w)
-        if isinstance(vals, Unknown):
-            return self.files(w)
+        below = isinstance(vals, Unknown)
+        if below and isinstance(vals := self._before(w, redirect), Unknown):
+            return vals
         out = []
         for v in map(os.path.expanduser, vals):
             *dirs, name = v.split('/')
@@ -628,14 +651,37 @@ class Where:
                 heads = [h + x + '/' for h in heads for x in ([d] if PIECE not in d else [d.replace(PIECE, '_'), *(
                     os.path.basename(g[:-1]) for g in glob.glob(glob.escape(h) + glob.escape(d).replace(PIECE, '*') + '/', include_hidden=True))])]
             out += [h + name for h in heads]
-        return self.files(w, tuple(dict.fromkeys(out)))
+        out = self.files(w, tuple(dict.fromkeys(out)))
+        if not below or isinstance(out, Unknown):
+            return out
+        found = []
+        for x in map(os.path.realpath, out):
+            if os.path.isdir(x) and not any(os.path.exists(os.path.join(a, '.git')) for a in work_folder.ancestors(x)):
+                if (repos := _repos_below(x)) is None:
+                    return Unknown(f'more than {WALK} folders below `{x}` to look for repos in')
+                found += repos
+        return [*map(Below, out), *found]
+
+    def _before(self, w, redirect):
+        """The folders, each ending in /, standing before the first part of word w it can't list; values(w)'s Unknown when the word may
+        start with that part, else an Unknown saying why the text after it may leave them."""
+        w = _plain(w)
+        i = next((i for i, p in enumerate(w.parts) if isinstance(self._part(*p), Unknown)), 0)
+        heads = self.values(Word(w.written[:i], w.parts[:i]))
+        if isinstance(heads, Unknown) or '' in heads:
+            return self.values(w)
+        if '..' in ''.join(p[1] if p[0] == 'lit' else PIECE for p in w.parts[i:]).split('/'):
+            return Unknown('a `..` after its computed part may leave the folder before it')
+        if w.splits and not redirect:
+            return Unknown('bash may split its computed part into other paths: quote it')
+        return tuple(dict.fromkeys(h[:h.rfind('/') + 1] or './' for h in heads))
 
     def files(self, w, vals=None):
         """The paths a file the current command names, word w, may be, each resolved from each of spots. An Unknown when one's folder can't be told:
         no spots for a relative one, a piece in its folder, or a value the line doesn't list."""
         vals = self.values(w) if vals is None else vals
         if isinstance(vals, Unknown):
-            return self._way_out(w, vals)
+            return vals
         out = []
         for v in map(os.path.expanduser, vals):
             if not v:  # bash opens no file of an empty name
@@ -652,14 +698,6 @@ class Where:
             else:
                 out += [os.path.join(x, v) for x in self.spots]
         return CAPPED if len(out) > CAP else [x.replace(NEW, '_') for x in out]
-
-    def _way_out(self, w, why):
-        """why, offering what passes when the part of word w it can't tell stands in a file's name: after other text, with no / after it."""
-        parts = getattr(w, 'parts', ())
-        i = next((i for i, p in enumerate(parts) if isinstance(self._part(*p), Unknown)), 0)
-        if not i or parts[i][0] not in ('var', 'sub') or any(p[0] == 'lit' and '/' in p[1] for p in parts[i + 1:]):
-            return why
-        return Unknown(f"{why}: if it only names the file, {f'`${{{parts[i][1]}##*/}}`' if parts[i][0] == 'var' else 'its `basename`'} passes")
 
     def values(self, w):
         """The values word w may hold here, what the line itself gives it, a PIECE for each part known only to hold no /; an Unknown when it
@@ -1445,6 +1483,9 @@ def sed_files(a):
     return files if script else files[1:]
 
 
+WRITES = re.compile(r'\d*(>>?|>\||&>>?|>&)')  # a redirect that writes to the word after it
+
+
 def written_files(t):
     """The files a command (argv t, after prog) writes: its redirect targets, tee's files, an in-place sed's files, cp, mv
     and install's destination (-t <dir> included). Redirect operators and their targets are not operands; /dev/ and &N aren't files."""
@@ -1453,7 +1494,7 @@ def written_files(t):
         x, nxt = t[i], t[i + 1] if i + 1 < len(t) else None
         if re.fullmatch(r'\d+', x) and nxt is not None and nxt[:1] in '<>&':  # the fd number of `2>`
             i += 1
-        elif re.fullmatch(r'\d*(>>?|>\||&>>?|>&)', x):
+        elif WRITES.fullmatch(x):
             if nxt is not None and not nxt.startswith('/dev/') and not re.fullmatch(r'\d+|-', nxt):
                 out.append(nxt)
             i += 2
