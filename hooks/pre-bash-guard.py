@@ -1366,7 +1366,7 @@ def check(t, has_cd):
     # a workflow check of the writes this hook sees, not proof of who wrote them
     targets = written_files(t)
     files = [where.files(x) for x in targets]
-    names = [*map(where.expand, targets), *(f for c in files for f in c or [])]
+    names = [*map(where.expand, targets), *(where.expand(x, fill='1') for x in targets), *(f for c in files for f in c or [])]  # a part it can't read may be a round's number
     if p not in ('claude', 'codex') and any(review_launch.REVIEW_OUT.fullmatch(f) for f in names) and not by_agent(d):
         block("a review's output is the reviewer's final message, written by the reviewer: `codex exec -o <out>`, or the agent writes <out> itself. "
               "Never write a verdict yourself (mergeworthy:delegate §Reviewers, post step 3)")

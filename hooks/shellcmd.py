@@ -599,10 +599,10 @@ class Where:
         self.func_any = False  # whether a body may set any variable
         self.dir, self.moved, self.vars, self.scopes, self.any, self.spots, self.lost = cwd, False, {'PWD': cwd}, [], False, (cwd,), None  # any: whether a command may have set any variable; each scope entered: [(id, kind, name), dir before it, whether a cd ran in it, variables before it, variables set in it, main_vars before it, spots before it, any before it, lost before it]
 
-    def expand(self, w, strict=False):
-        """Word w with what it can read put in (_read), every other part as written."""
+    def expand(self, w, strict=False, fill=None):
+        """Word w with what it can read put in (_read), every other part as written, or as fill."""
         w = _plain(w)
-        return ''.join(text if (v := self._read(p, strict)) is None else v for p, text in zip(w.parts, w.written))
+        return ''.join((text if fill is None else fill) if (v := self._read(p, strict)) is None else v for p, text in zip(w.parts, w.written))
 
     def path(self, w, base='', strict=False):
         """Word w resolved from base (default: the dir), or None when it can't be told (a part it can't read, or no base)."""
