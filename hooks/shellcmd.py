@@ -544,16 +544,20 @@ WALK = 3000  # the folders _repos_below reads before it gives up
 UNKNOWN, CAPPED = Unknown("a value it can't read"), Unknown(f'more than {CAP} values: name the files, or run a command per folder')
 
 
-def _repos_below(top):
-    """The git repos in the folders below top, a walk that stops at each one and skips node_modules; None past WALK folders."""
+def _repos_below(folders):
+    """The git repos below each of folders that exists outside any repo, a walk that stops at each one and skips node_modules; an
+    Unknown past WALK folders below one."""
     out = []
-    for n, (d, dirs, files) in enumerate(os.walk(top), 1):
-        if n > WALK:
-            return None
-        if d != top and '.git' in dirs + files:
-            out.append(d)
-            dirs.clear()
-        dirs[:] = [x for x in dirs if x != 'node_modules']
+    for top in dict.fromkeys(os.path.realpath(x) for x in folders if os.path.isdir(x)):
+        if work_folder.git_top(top):
+            continue
+        for n, (d, dirs, files) in enumerate(os.walk(top), 1):
+            if n > WALK:
+                return Unknown(f'more than {WALK} folders below `{top}` to look for repos in')
+            if '.git' in dirs + files:
+                out.append(d)
+                dirs.clear()
+            dirs[:] = [x for x in dirs if x != 'node_modules']
     return out
 
 
@@ -638,8 +642,10 @@ class Where:
         doesn't write once split), or the walk gives up."""
         vals = self.values(w)
         below = isinstance(vals, Unknown)
-        if below and isinstance(vals := self._before(w, redirect), Unknown):
-            return vals
+        if below:
+            vals = self._before(w, redirect)
+            if isinstance(vals, Unknown):
+                return vals
         out = []
         for v in map(os.path.expanduser, vals):
             *dirs, name = v.split('/')
@@ -654,13 +660,8 @@ class Where:
         out = self.files(w, tuple(dict.fromkeys(out)))
         if not below or isinstance(out, Unknown):
             return out
-        found = []
-        for x in map(os.path.realpath, out):
-            if os.path.isdir(x) and not any(os.path.exists(os.path.join(a, '.git')) for a in work_folder.ancestors(x)):
-                if (repos := _repos_below(x)) is None:
-                    return Unknown(f'more than {WALK} folders below `{x}` to look for repos in')
-                found += repos
-        return [*map(Below, out), *found]
+        found = _repos_below(out)
+        return found if isinstance(found, Unknown) else [*map(Below, out), *found]
 
     def _before(self, w, redirect):
         """The folders, each ending in /, standing before the first part of word w it can't list; values(w)'s Unknown when the word may
