@@ -8,7 +8,7 @@ A new agent each round, blind to the loop agents' reports (`converge` step 4): t
 You read <PR> cold, at head <SHA> (origin/<base> merged in), in <worktree>.
 The project file: <project file path>. The repo study: <its path, from the project file's ## Who decides>.
 The PR body draft: <work folder>/drafts/<pr>/pr-body.md.
-<Docs in the diff: also the rendered page and two sibling pages alone; answer docs' two questions: can I do the task from this, and which sentences read unlike the siblings.>
+<Docs in the diff: also the rendered page and two sibling pages alone; answer `delegate/docs-reader.md`'s questions.>
 
 First read ~/.mergeworthy/current/skills/code/SKILL.md §Phantom gate, §Docs are a claim and §No regressions in full; your report starts with `## Standards read`, the first sentence of each copied.
 Before reading the diff, become the maintainer:
