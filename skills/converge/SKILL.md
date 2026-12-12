@@ -24,7 +24,7 @@ Working a PR's head to a final state: every reviewer, agent and verifier ends cl
 
 ### Small fix
 
-A change of at most 60 lines outside tests, docs (any `.md`), lockfiles and build output, with a test the base fails and the head passes (a repo keeping none: a reproduction; docs or whole-line comments alone: a commit's `Cold-read: <rules step 4's report>` trailer), replaces steps 1–4 with one agent: `delegate/small-review.md` on the pushed head, recorded by `pr-steps small <its report>`; then step 5. Each blocker or should: a fix and round 2 (`delegate §Continue`); each `## Outside this change` line: its `task §Dispositions`.
+A change of at most 60 lines outside tests, docs (any `.md`), lockfiles and build output, with a test the base fails and the head passes (a maintainer removing those: a reproduction; docs or whole-line comments alone: a commit's `Cold-read: <rules step 4's report>` trailer), replaces steps 1–4 with one agent: `delegate/small-review.md` on the pushed head, recorded by `pr-steps small <its report>`; then step 5. Each blocker or should: a fix and round 2 (`delegate §Continue`); each `## Outside this change` line: its `task §Dispositions`.
 
 ### Batching
 
