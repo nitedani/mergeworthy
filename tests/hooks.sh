@@ -6271,10 +6271,14 @@ rm -f "$WFSZ/scope.md"
 git -C "$GSZ" update-ref refs/remotes/origin/big HEAD; git -C "$GSZ" checkout -q -b small; echo b > "$GSZ/src/b.ts"; git -C "$GSZ" add -A; git -C "$GSZ" -c user.name=t -c user.email=t@t commit -qm small
 prhead "$GSZ" "$FX/pr_view_5" https://github.com/o/r/pull/5
 python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); v["baseRefName"]="big"; json.dump(v,open(sys.argv[1],"w"))' "$FX/pr_view_5"
-python3 -c 'import json,sys; print(json.dumps({"tool_input":{"command":"gh pr ready 5 -R o/r"},"cwd":sys.argv[1]}))' "$GSZ" | python3 "$R/hooks/pre-bash-guard.py" 2>"$T/sz3.err" >/dev/null
-c_sz_stack=$(grep -c 'limits: 100 files' "$T/sz3.err")
+szr() { python3 -c 'import json,sys; print(json.dumps({"tool_input":{"command":"gh pr ready 5 -R o/r"},"cwd":sys.argv[1]}))' "$GSZ" | python3 "$R/hooks/pre-bash-guard.py" 2>"$T/sz3.err" >/dev/null; echo "$(grep -c 'limits: 100 files' "$T/sz3.err") $(grep -c 'no pr-steps' "$T/sz3.err")"; }
+c_sz_stack=$(szr)
+# a fork's checkout: the base branch is fetched under the remote whose URL names the PR's repo, not origin
+git -C "$GSZ" remote add origin https://github.com/fork/r.git; git -C "$GSZ" remote add upstream https://github.com/o/r.git
+git -C "$GSZ" update-ref refs/remotes/upstream/big "$(git -C "$GSZ" rev-parse refs/remotes/origin/big)"; git -C "$GSZ" update-ref -d refs/remotes/origin/big
+c_sz_fork=$(szr)
 rm -rf "$WFSZ" "$HOME/.mergeworthy/projects/o/qrepo.md"
-check "pre-bash-guard: BLOCK gh pr ready past 100 files without Size waiver: in this checkout's scope.md, allow past size check with it; a PR stacked on that branch is measured against it (#356)" "2 1 0 0" "$r_sz_blk $c_sz_blk $c_sz_waive $c_sz_stack"
+check "pre-bash-guard: BLOCK gh pr ready past 100 files without Size waiver: in this checkout's scope.md, allow past size check with it; a PR stacked on that branch is measured against it, also from a fork's checkout, and goes on to the records check (#356)" "2 1 0 0 1 0 1" "$r_sz_blk $c_sz_blk $c_sz_waive $c_sz_stack $c_sz_fork"
 # #212: stop-lint refuses excusing an unchanged defect because main behaves the same, allows ordinary reports and tracked/outside-goal lines
 sl_212() { python3 -c 'import json,sys
 print(json.dumps({"type":"user","message":{"content":"status?"}}))

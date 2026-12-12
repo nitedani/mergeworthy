@@ -33,6 +33,13 @@ def missing_steps(d, head=None):
         missing.insert(0, 'approach')
     return head, missing
 
+def remote_ref(d, repo, branch, lab=False):
+    """The commit of branch on the remote of the checkout at d whose fetch URL names repo (`owner/repo`; GitLab: `<host>/<path>`), or ''."""
+    git = lambda *a: subprocess.run(['git', '-C', d, *a], capture_output=True, text=True).stdout.strip()
+    want = (repo if lab else f'github.com/{repo}').lower()
+    fetch = (l.removesuffix(' (fetch)').partition('\t') for l in git('remote', '-v').splitlines() if l.endswith(' (fetch)'))
+    return next((git('rev-parse', '--verify', '-q', f'refs/remotes/{n}/{branch}') for n, _, u in fetch if '/'.join(repo_of(u) or ()).lower() == want), '')
+
 def check_union(d, repo, num, base=None, branch=None, head=None):
     """Two ready PRs (MRs) of ours that change one file can each pass alone and break their base merged (#188): each other open, non-draft
     one of the account on this one's base (PR num's, or the branch's) sharing a file needs a `pr-steps union`
@@ -70,9 +77,7 @@ def check_union(d, repo, num, base=None, branch=None, head=None):
         if not isinstance(c, dict): retry(f"!{p['number']}'s changes")
         return None if c.get('overflow') else {f for x in c.get('changes') or [] for f in (x['old_path'], x['new_path'])}
     git = lambda *a: subprocess.run(['git', '-C', d, *a], capture_output=True, text=True).stdout.strip()
-    want = (repo if lab else f'github.com/{repo}').lower()
-    fetch = (l.removesuffix(' (fetch)').partition('\t') for l in git('remote', '-v').splitlines() if l.endswith(' (fetch)'))
-    ref = next((git('rev-parse', '--verify', '-q', f'refs/remotes/{n}/{base}') for n, _, u in fetch if '/'.join(repo_of(u) or ()).lower() == want), '')
+    ref = remote_ref(d, repo, base, lab)
     local = set(git('diff', '--name-only', f'{ref}...{head}').splitlines()) if ref else None  # with what this head adds to repo's base
     listed = paths(this)
     mine = None if listed is None else listed | (local or set())
@@ -414,13 +419,14 @@ def check_unit_specs(repo, rest, added):
         block(f"project file for {slug} has `Unit specs: restricted` under `## Tests`, and this commit adds new unit spec(s) {', '.join(unjust)}: "
               "test through e2e instead, or justify a tricky pure algorithm / user ask with `Unit-spec: <path> — <why>` in the commit message or this checkout's scope.md (code §Tests)")
 
-def check_pr_size(d, head, base_ref=None):
-    """Block taking a PR out of draft past 100 changed non-generated files or 2500 changed (added + deleted) non-test, non-docs lines unless this checkout's scope.md carries a `Size waiver:` citing the user's words."""
+def check_pr_size(d, head, base_ref=None, repo=None, lab=False):
+    """Block taking a PR out of draft past 100 changed non-generated files or 2500 changed (added + deleted) non-test, non-docs lines unless this checkout's scope.md carries a `Size waiver:` citing the user's words.
+    Measured from base_ref (the PR's base) on the remote whose URL names repo, else on origin, else from origin's default branch."""
     if not d or not os.path.isdir(d) or not head: return
-    pb = (f'origin/{base_ref}' if base_ref else '') or subprocess.run(['git', '-C', d, 'symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD'], capture_output=True, text=True).stdout.strip() or 'origin/main'
-    base = subprocess.run(['git', '-C', d, 'merge-base', head, pb], capture_output=True, text=True).stdout.strip()
-    if not base and base_ref:
-        base = subprocess.run(['git', '-C', d, 'merge-base', head, 'origin/main'], capture_output=True, text=True).stdout.strip()
+    git = lambda *a: subprocess.run(['git', '-C', d, *a], capture_output=True, text=True).stdout.strip()
+    tips = [remote_ref(d, repo, base_ref, lab) if repo and base_ref else '', f'origin/{base_ref}' if base_ref else '',
+            git('symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD'), 'origin/main']
+    base = next((b for t in tips if t and (b := git('merge-base', head, t))), '')
     if not base: return
     ns = subprocess.run(['git', '-C', d, '-c', 'core.quotePath=false', 'diff', '--numstat', base, head], capture_output=True, text=True).stdout.splitlines()
     paths = [l.split('\t', 2)[2] for l in ns if l.count('\t') >= 2]
@@ -1407,7 +1413,7 @@ def check(t, has_cd):
     if ready := goes_ready(p, a, env, run_dir):
         ready_defects(p, *ready, f"`{p} {'api' if a[:1] == ['api'] else ' '.join(a[:2])}`")
         rhead, rbase = ready_head(p, ready[0], ready[1], run_dir, a, env)
-        check_pr_size(known(run_dir), rhead, ready[2] or rbase)
+        check_pr_size(known(run_dir), rhead, ready[2] or rbase, ready[0], p == 'glab')
         head, missing = missing_steps(known(run_dir), rhead)
         if missing:
             block(f"HEAD {head[:10]} has no pr-steps {', '.join(missing)} record: run those steps of mergeworthy:converge's pipeline on the final HEAD, each ending with `pr-steps <step> <its output>` (again after a base merge)")
