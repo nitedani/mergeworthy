@@ -64,7 +64,7 @@ def unknown_base(path):
                                               "`git remote set-head origin -a` records it")
 
 
-TRACK = "A worktree on its own branch for a PR's work tracks that PR's branch (`git branch -u <its branch>`) and shares its records"
+TRACK = "A worktree on its own branch for a PR's work runs `git branch -u <the PR's branch, or <remote>/<it>>` there instead, and so shares that branch's records"
 
 
 def no_preflight(path):
