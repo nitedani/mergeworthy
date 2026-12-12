@@ -38,7 +38,7 @@ def remote_ref(d, repo, branch, lab=False):
     git = lambda *a: subprocess.run(['git', '-C', d, *a], capture_output=True, text=True).stdout.strip()
     want = (repo if lab else f'github.com/{repo}').lower()
     fetch = (l.removesuffix(' (fetch)').partition('\t') for l in git('remote', '-v').splitlines() if l.endswith(' (fetch)'))
-    return next((git('rev-parse', '--verify', '-q', f'refs/remotes/{n}/{branch}') for n, _, u in fetch if '/'.join(repo_of(u) or ()).lower() == want), '')
+    return next((c for n, _, u in fetch if '/'.join(repo_of(u) or ()).lower() == want and (c := git('rev-parse', '--verify', '-q', f'refs/remotes/{n}/{branch}'))), '')
 
 def check_union(d, repo, num, base=None, branch=None, head=None):
     """Two ready PRs (MRs) of ours that change one file can each pass alone and break their base merged (#188): each other open, non-draft
@@ -419,12 +419,14 @@ def check_unit_specs(repo, rest, added):
         block(f"project file for {slug} has `Unit specs: restricted` under `## Tests`, and this commit adds new unit spec(s) {', '.join(unjust)}: "
               "test through e2e instead, or justify a tricky pure algorithm / user ask with `Unit-spec: <path> — <why>` in the commit message or this checkout's scope.md (code §Tests)")
 
-def check_pr_size(d, head, base_ref=None, repo=None, lab=False):
+def check_pr_size(d, head, base_ref=None, repo=None):
     """Block taking a PR out of draft past 100 changed non-generated files or 2500 changed (added + deleted) non-test, non-docs lines unless this checkout's scope.md carries a `Size waiver:` citing the user's words.
-    Measured from base_ref (the PR's base) on the remote whose URL names repo, else on origin, else from origin's default branch."""
+    Measured from base_ref (the PR's base) on a remote whose URL names repo (`<host>/<path>`), else on origin unless origin names
+    another repo, else from origin's default branch."""
     if not d or not os.path.isdir(d) or not head: return
     git = lambda *a: subprocess.run(['git', '-C', d, *a], capture_output=True, text=True).stdout.strip()
-    tips = [remote_ref(d, repo, base_ref, lab) if repo and base_ref else '', f'origin/{base_ref}' if base_ref else '',
+    other = repo and (o := repo_of(git('remote', 'get-url', 'origin'))) and '/'.join(o).lower() != repo.lower()
+    tips = [remote_ref(d, repo, base_ref, True) if repo and base_ref else '', f'origin/{base_ref}' if base_ref and not other else '',
             git('symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD'), 'origin/main']
     base = next((b for t in tips if t and (b := git('merge-base', head, t))), '')
     if not base: return
@@ -1101,7 +1103,7 @@ def ready_defects(p, repo, num, _base, branch, what):
 def ready_head(p, repo, num, run_dir, a, env):
     """The commit goes_ready's command makes ready, which its records are judged on: the head of the PR or MR it names, as `gh pr view` or
     `glab mr view` resolve it with the command's own target, env and dir (an API PUT: the project and MR its path names), with the base it reads.
-    Returns (head, base).
+    Returns (head, base, the PR's URL).
     A checkout whose HEAD is another commit blocks, naming both and the command aimed at the PR's URL; a head the CLI can't read blocks."""
     rest, keep = a[2:], None
     if a[0] == 'api':
@@ -1127,7 +1129,7 @@ def ready_head(p, repo, num, run_dir, a, env):
         retry = shlex.join([p, *a[:2], url, *keep] if keep is not None else [p, *a])
         block(f"`{shlex.join([p, *a])}` makes {url}'s head {sha[:10]} ready, and this checkout's HEAD is {here[:10] or '(no git repo in cwd)'}: "
               f"run it from that checkout with that head pushed (`cd <its checkout> && {retry}`)")
-    return sha, base
+    return sha, base, url
 
 GLAB_UPDATE_VALUED = {'-a', '--assignee', '--attach', '-d', '--description', '--description-file', '-l', '--label', '-m', '--milestone',
                       '--reviewer', '--state', '--target-branch', '-t', '--title', '-u', '--unlabel', '-R', '--repo'}  # docs.gitlab.com/cli/mr/update
@@ -1412,8 +1414,10 @@ def check(t, has_cd):
         need_approach(run_dir, '`gh pr create`', opened_branch(a[2:], ['--head', '-H']))
     if ready := goes_ready(p, a, env, run_dir):
         ready_defects(p, *ready, f"`{p} {'api' if a[:1] == ['api'] else ' '.join(a[:2])}`")
-        rhead, rbase = ready_head(p, ready[0], ready[1], run_dir, a, env)
-        check_pr_size(known(run_dir), rhead, ready[2] or rbase, ready[0], p == 'glab')
+        rhead, rbase, rurl = ready_head(p, ready[0], ready[1], run_dir, a, env)
+        # the repo the forge resolved (a bare command in a fork's checkout means the parent repo), host included
+        pr_repo = (m := re.match(r'https?://([^/]+/.+?)/(?:-/merge_requests|pull)/\d+', rurl or '')) and m[1] or (ready[0] and (ready[0] if p == 'glab' else f'github.com/{ready[0]}'))
+        check_pr_size(known(run_dir), rhead, ready[2] or rbase, pr_repo)
         head, missing = missing_steps(known(run_dir), rhead)
         if missing:
             block(f"HEAD {head[:10]} has no pr-steps {', '.join(missing)} record: run those steps of mergeworthy:converge's pipeline on the final HEAD, each ending with `pr-steps <step> <its output>` (again after a base merge)")
