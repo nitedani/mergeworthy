@@ -130,7 +130,8 @@ def blocked_skill_reads(ev):
     n, hints = last['step_index'], []
     for i, c in enumerate(last.get('tool_calls') or []):
         if c.get('name') != 'read_file': continue
-        p = (c.get('args') or {}).get('Path') or ''
+        raw = _obj(c.get('args')).get('Path')
+        p = raw if isinstance(raw, str) else ''
         o = ev.outcomes.get(n + 1 + i) or {}
         if o.get('failed') and '/config/plugins/' in p and (k := skill_of(p)) and re.search(r'permission denied|protection boundary', f"{o.get('error', '')}\n{o.get('output', '')}", re.I):
             hints.append(f"mergeworthy: Antigravity's config boundary blocks reading `{p}`; open mergeworthy:{k} by calling `read_file` on `{skill_path(k)}` (whole file, no line range).")
@@ -214,7 +215,7 @@ def claude_transcript(agy_steps, cwd, session, seen):
             result = {'type': 'tool_result', 'tool_use_id': call_id(session, n), 'is_error': bad, 'content': text}
             if bg: tasks[bg] = n, result
             out.append({'type': 'user', 'timestamp': at(), 'message': {'role': 'user', 'content': [result]}})
-            if c.get('name') == 'read_file' and not bad and whole(s) and (k := skill_of((c.get('args') or {}).get('Path'))):
+            if c.get('name') == 'read_file' and not bad and whole(s) and isinstance(rp := _obj(c.get('args')).get('Path'), str) and (k := skill_of(rp)):
                 out.append({'type': 'assistant', 'timestamp': at(), 'cwd': cwd, 'message': {'role': 'assistant', 'content': [
                     {'type': 'tool_use', 'id': f'{call_id(session, n)}-skill', 'name': 'Skill', 'input': {'skill': f'mergeworthy:{k}'}}]}})
     return out, ends

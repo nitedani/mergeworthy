@@ -13,8 +13,8 @@ import failclosed
 from shellcmd import folder, no_instructions_read
 from records import no_approach, no_preflight, STORE
 import launch, work_folder
-d = json.load(sys.stdin)
-ti = d.get('tool_input', {}) or {}
+d = launch.obj(json.load(sys.stdin))
+ti = launch.obj(d.get('tool_input'))
 tool = d.get('tool_name', '')
 cwd = d.get('cwd') or os.getcwd()
 near = cwd

@@ -14,8 +14,19 @@ MD = r'(?<![\w.~/-])(~?/[^\s`\'"]+\.md)\b'
 PATH = r'~?/[^\s`\'"()<>,;]+'
 
 
+def obj(v):
+    """A dict, or a JSON-encoded dict string (as Antigravity occasionally serializes nested tool arguments), else {}."""
+    if isinstance(v, dict): return v
+    if isinstance(v, str):
+        try: d = json.loads(v)
+        except ValueError: return {}
+        return d if isinstance(d, dict) else {}
+    return {}
+
+
 def text_of(ti):
     """The launch's own text: every field of the tool input an agent reads."""
+    ti = obj(ti)
     return '\n'.join(str(ti.get(k) or '') for k in ('prompt', 'task', 'message', 'description', 'title', 'workspaceStrategy'))
 
 
@@ -55,7 +66,8 @@ def own_path(f):
 class Request:
     """What the hook reads of a launch's hook input, whichever tool made it (its PostToolUse call's adds the response)."""
     def __init__(self, d):
-        ti = d.get('tool_input', {}) or {}
+        d = obj(d)
+        ti = obj(d.get('tool_input'))
         self.tool, self.t3, self.text = d.get('tool_name'), under_t3(), text_of(ti)
         self.task = str(ti.get('task') or ti.get('prompt') or '')  # delegate_task's task, the Agent tool's prompt
         self.description = str(ti.get('description') or '')
@@ -63,22 +75,25 @@ class Request:
         self.client_id = str(ti.get('clientRequestId') or '')
         self.round_name = (self.client_id or self.description).strip()
         self.replay = self.client_id and f'{self.client_id} {hashlib.sha256(json.dumps(ti, sort_keys=True).encode()).hexdigest()[:16]}'  # this exact request
-        self.role, self.background = ti.get('role'), ti.get('run_in_background') is not False
-        target = ti.get('target') or {}
+        self.role, self.background = ti.get('role') if isinstance(ti.get('role'), str) else None, ti.get('run_in_background') is not False
+        target = obj(ti.get('target'))
         self.model = str(target.get('model') or '')
-        self.providers = {target.get('providerInstanceId'), target.get('driverKind')} - {None, ''}
         self.instance = str(target.get('providerInstanceId') or '')  # the T3 provider instance delegate_task's target names
-        self.environment = target.get('environmentId')  # the linked T3 environment it runs in, if not this one
+        self.kind = k = target.get('driverKind') if isinstance(target.get('driverKind'), str) else None
+        self.providers = {p for p in (self.instance, k) if p}
+        self.environment = target.get('environmentId') if isinstance(target.get('environmentId'), str) else None  # the linked T3 environment it runs in, if not this one
         self.here = here(self.environment)  # it runs on this machine, whose T3 session list the instance check reads
         # the driver it runs on: the driverKind it names (T3 refuses an instance running another), else here the named instance's
         # newest session's, else None; the provider checks take an instance no driver is known for as its id's, a built-in one's
-        self.kind = k = target.get('driverKind')
         self.driver = k or (driver(self.instance) if self.instance and self.here else None)
         self.drivers = {self.driver or self.instance} - {None, ''}
         # the Agent tool's `effort`, delegate_task's target.options or t3_thread_launch's modelSelection.options, as a list of
         # {id, value} or an object, `effort`, `reasoningEffort` or Antigravity's `thought_level`
-        opts = (ti.get('target') or ti.get('modelSelection') or {}).get('options') or {}
-        opts = {o.get('id'): o.get('value') for o in opts if isinstance(o, dict)} if isinstance(opts, list) else opts
+        opts = (target or obj(ti.get('modelSelection'))).get('options')
+        if isinstance(opts, str):
+            try: opts = json.loads(opts)
+            except ValueError: opts = {}
+        opts = {o['id']: o.get('value') for o in opts if isinstance(o, dict) and isinstance(o.get('id'), str)} if isinstance(opts, list) else (opts if isinstance(opts, dict) else {})
         self.effort = ti.get('effort') or opts.get('effort') or opts.get('reasoningEffort') or opts.get('thought_level')
         self.session, self.transcript, self.cwd = d.get('session_id'), d.get('transcript_path'), d.get('cwd') or ''
         self.caller = transcript(d)  # the transcript of the session or subagent making the call
