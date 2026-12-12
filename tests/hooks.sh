@@ -6270,8 +6270,25 @@ c_sz_blk=$(grep -c 'limits: 100 files, 2500 lines' "$T/sz.err")
 printf 'Tier: M, because big\nSize waiver: user asked for one PR\n' > "$WFSZ/scope.md"
 r_sz_waive=$(python3 -c 'import json,sys; print(json.dumps({"tool_input":{"command":"gh pr ready 5 -R o/r"},"cwd":sys.argv[1]}))' "$GSZ" | python3 "$R/hooks/pre-bash-guard.py" 2>"$T/sz2.err" >/dev/null; echo $?)
 c_sz_waive=$(grep -c 'limits: 100 files' "$T/sz2.err")
+rm -f "$WFSZ/scope.md"
+# #356: a stacked PR is measured against its own base, which gh pr view names, not origin/HEAD
+git -C "$GSZ" update-ref refs/remotes/origin/big HEAD; git -C "$GSZ" checkout -q -b small; echo b > "$GSZ/src/b.ts"; git -C "$GSZ" add -A; git -C "$GSZ" -c user.name=t -c user.email=t@t commit -qm small
+prhead "$GSZ" "$FX/pr_view_5" https://github.com/o/r/pull/5
+python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); v["baseRefName"]="big"; json.dump(v,open(sys.argv[1],"w"))' "$FX/pr_view_5"
+szr() { python3 -c 'import json,sys; print(json.dumps({"tool_input":{"command":sys.argv[2]},"cwd":sys.argv[1]}))' "$GSZ" "${1:-gh pr ready 5 -R o/r}" | python3 "$R/hooks/pre-bash-guard.py" 2>"$T/sz3.err" >/dev/null; echo "$(grep -c 'limits: 100 files' "$T/sz3.err") $(grep -c 'no pr-steps' "$T/sz3.err")"; }
+c_sz_stack=$(szr)
+# a fork's checkout: the base branch is fetched under the remote whose URL names the PR's repo, not origin
+git -C "$GSZ" remote add origin https://github.com/fork/r.git; git -C "$GSZ" remote add upstream https://github.com/o/r.git
+git -C "$GSZ" update-ref refs/remotes/upstream/big "$(git -C "$GSZ" rev-parse refs/remotes/origin/big)"; git -C "$GSZ" update-ref -d refs/remotes/origin/big
+c_sz_fork=$(szr)
+# a bare command there: gh resolves the parent repo's PR, so the fork's same-named branch is not its base
+git -C "$GSZ" update-ref refs/remotes/origin/big HEAD^^
+c_sz_bare=$(szr 'gh pr ready 5')
+# the base not fetched from the PR's repo: the fork's same-named branch isn't taken for it, origin's default branch is
+git -C "$GSZ" update-ref refs/remotes/origin/big HEAD^; git -C "$GSZ" update-ref -d refs/remotes/upstream/big
+c_sz_unfetched=$(szr)
 rm -rf "$WFSZ" "$HOME/.mergeworthy/projects/o/qrepo.md"
-check "pre-bash-guard: BLOCK gh pr ready past 100 files without Size waiver: in this checkout's scope.md, allow past size check with it" "2 1 0" "$r_sz_blk $c_sz_blk $c_sz_waive"
+check "pre-bash-guard: BLOCK gh pr ready past 100 files without Size waiver: in this checkout's scope.md, allow past size check with it; a PR stacked on that branch is measured against it, also from a fork's checkout (by a bare command too), and goes on to the records check; a base not fetched from the PR's repo is origin's default branch (#356)" "2 1 0 0 1 0 1 0 1 1 0" "$r_sz_blk $c_sz_blk $c_sz_waive $c_sz_stack $c_sz_fork $c_sz_bare $c_sz_unfetched"
 # sloplint gate on gh pr ready: detached checkout with hooks disabled vs upstream baseRefName (even from bare fork ready), blocks on exit 1/2/missing base, skips on MERGEWORTHY_SLOPLINT=off
 WFSL="$HOME/.mergeworthy/work/sl-test"; GSL="$WFSL/repo"; mkdir -p "$GSL/src" "$T/slbin"
 git -C "$GSL" init -q -b main; echo 'export const base = 1' > "$GSL/src/a.ts"; git -C "$GSL" add -A; git -C "$GSL" -c user.name=t -c user.email=t@t commit -qm a
