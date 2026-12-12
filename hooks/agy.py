@@ -110,8 +110,31 @@ def whole(step):
 
 def skill_of(path):
     """The mergeworthy skill whose SKILL.md path is, else None: agy opens a skill by reading it."""
-    m = re.search(r'/skills/([\w-]+)/SKILL\.md$', path or '')
-    return m[1] if m and os.path.realpath(path) == os.path.realpath(os.path.join(ROOT, 'skills', m[1], 'SKILL.md')) else None
+    p = os.path.expanduser(path or '')
+    m = re.search(r'/skills/([\w-]+)/SKILL\.md$', p)
+    return m[1] if m and os.path.realpath(p) == os.path.realpath(os.path.join(ROOT, 'skills', m[1], 'SKILL.md')) else None
+
+
+def skill_path(name):
+    """Readable SKILL.md path outside Antigravity's protected config/plugins/ tree."""
+    cur = os.path.expanduser(f'~/.mergeworthy/current/skills/{name}/SKILL.md')
+    own = os.path.join(ROOT, 'skills', name, 'SKILL.md')
+    return cur if os.path.realpath(cur) == os.path.realpath(own) else own
+
+
+def blocked_skill_reads(ev):
+    """When the last invocation's read_file on a mergeworthy skill under config/plugins/ hit Antigravity's config protection boundary,
+    return a one-line recovery pointing at the readable ~/.mergeworthy/current/skills/<name>/SKILL.md path."""
+    last = next((s for s in reversed(ev.steps) if s.get('type') == 'PLANNER_RESPONSE'), None)
+    if not last: return []
+    n, hints = last['step_index'], []
+    for i, c in enumerate(last.get('tool_calls') or []):
+        if c.get('name') != 'read_file': continue
+        p = (c.get('args') or {}).get('Path') or ''
+        o = ev.outcomes.get(n + 1 + i) or {}
+        if o.get('failed') and '/config/plugins/' in p and (k := skill_of(p)) and re.search(r'permission denied|protection boundary', f"{o.get('error', '')}\n{o.get('output', '')}", re.I):
+            hints.append(f"mergeworthy: Antigravity's config boundary blocks reading `{p}`; open mergeworthy:{k} by calling `read_file` on `{skill_path(k)}` (whole file, no line range).")
+    return list(dict.fromkeys(hints))
 
 
 def steps(path):
@@ -339,7 +362,7 @@ def main(name, d):
         return answer(name, [])
     settle(ev)  # each queued check whose call's result this event shows, before anything reads what it records
     if name == 'PostInvocation':  # after the model's calls: what the checks said goes into the conversation
-        said = owed(ev)
+        said = owed(ev) + blocked_skill_reads(ev)
         return {**answer(name, said), **({'terminationBehavior': 'force_continue'} if said and ended_in_text(ev) else {})}
     if name == 'PreToolUse':
         return answer(name, ["mergeworthy: Antigravity's own subagents run without mergeworthy's checks: launch agents with T3's delegate_task "

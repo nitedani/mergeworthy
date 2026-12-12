@@ -5839,6 +5839,21 @@ agt "$U" "{\"type\":\"PLANNER_RESPONSE\",\"tool_calls\":[$SKILL]}" '{"type":"GEN
 check "agy: a read of SKILL.md that failed opens nothing" 1 "$(agy_ev PreToolUse "{\"id\":\"call_1\",$(echo "$PUSH" | cut -c2-)" 4 | grep -c 'mergeworthy:merging')"
 agt "$U" "{\"type\":\"PLANNER_RESPONSE\",\"tool_calls\":[$SKILL]}" '{"type":"GENERIC","content":"Showing lines 1-1 of 1\n1: ---"}' '{"type":"CHECKPOINT","source":"SYSTEM","content":"# Resuming from a compaction"}' "{\"type\":\"PLANNER_RESPONSE\",\"tool_calls\":[$PUSH]}"
 check "agy: a compaction (agy's CHECKPOINT step) closes the skills read before it" 1 "$(agy_ev PreToolUse "{\"id\":\"call_1\",$(echo "$PUSH" | cut -c2-)" 4 | grep -c 'mergeworthy:merging')"
+# agy config/plugins/ read_file protection boundary: pre-skill-gate names the readable SKILL.md path (prefers ~/.mergeworthy/current/skills/... when linked), and PostInvocation injects it when a config/plugins/ read_file hits the boundary (ungated skills included)
+mkdir -p "$HOME/.mergeworthy" "$AG/profile/config/plugins"
+CUR_SAVE=$(readlink "$HOME/.mergeworthy/current" 2>/dev/null || true)
+ln -sfn "$R" "$HOME/.mergeworthy/current"
+ln -sfn "$HOME/.mergeworthy/current/agy" "$AG/profile/config/plugins/mergeworthy"
+agt "$U" "{\"type\":\"PLANNER_RESPONSE\",\"tool_calls\":[$PUSH]}"
+r_psg_agy=$(agy_ev PreToolUse "{\"id\":\"call_0\",$(echo "$PUSH" | cut -c2-)" 2 | python3 -c 'import json,sys; v=json.loads(sys.stdin.read().rsplit(" ",1)[0]); r=v.get("reason",""); print(int("read_file" in r and sys.argv[1] in r and "config/plugins/" in r))' "$HOME/.mergeworthy/current/skills/merging/SKILL.md")
+SKILL_BLK="{\"name\":\"read_file\",\"args\":{\"Path\":\"$AG/profile/config/plugins/mergeworthy/skills/finality/SKILL.md\"}}"
+agt "$U" "{\"type\":\"PLANNER_RESPONSE\",\"tool_calls\":[$SKILL_BLK]}" '{"type":"GENERIC","status":"ERROR","error":"permission check failed: Permission denied. Matches hardcoded system protection boundary rule.","content":"x"}'
+r_pi_hint=$(agy_ev PostInvocation | python3 -c 'import json,sys; v=json.loads(sys.stdin.read().rsplit(" ",1)[0]); msgs=[s["systemMessage"]["systemMessage"] for s in v.get("injectSteps",[])]; print(len(msgs), int(any(sys.argv[1] in m and "mergeworthy:finality" in m for m in msgs)))' "$HOME/.mergeworthy/current/skills/finality/SKILL.md")
+SKILL_CUR="{\"name\":\"read_file\",\"args\":{\"Path\":\"~/.mergeworthy/current/skills/merging/SKILL.md\"}}"
+r_cur_ok=$(skread "$SKILL_CUR" 'Showing lines 1-70 of 70\n1: ---')
+r_pi_none=$(agt "$U" "{\"type\":\"PLANNER_RESPONSE\",\"tool_calls\":[$SKILL_CUR]}" '{"type":"GENERIC","content":"Created At: x\nShowing lines 1-70 of 70\n1: ---"}' && agy_ev PostInvocation | python3 -c 'import json,sys; v=json.loads(sys.stdin.read().rsplit(" ",1)[0]); print(len(v.get("injectSteps",[])))')
+rm -rf "$AG/profile"; if [ -n "$CUR_SAVE" ]; then ln -sfn "$CUR_SAVE" "$HOME/.mergeworthy/current"; else rm -f "$HOME/.mergeworthy/current"; fi
+check "agy: pre-skill-gate and PostInvocation recover from Antigravity's config/plugins/ read_file boundary by naming ~/.mergeworthy/current/skills/<name>/SKILL.md" "1 1 1 allow:0 0" "$r_psg_agy $r_pi_hint $r_cur_ok $r_pi_none"
 # the repository-read checks run in a repo of their own with no remote, so nothing but AGENTS.md stands between a write and allow;
 # rd <step>: the write's decision, and for a denial whether it names AGENTS.md as unread
 AGC="$AG/readrepo"; git init -q -b main "$AGC"; git -C "$AGC" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a; echo 'Be nice.' > "$AGC/AGENTS.md"

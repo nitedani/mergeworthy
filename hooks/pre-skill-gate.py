@@ -171,6 +171,13 @@ def opened(path):
     return {n.split(':', 1)[1] if n.startswith('mergeworthy:') else n for n in names if ':' not in n or n.startswith('mergeworthy:')}
 
 
+def skill_path(name):
+    """Readable SKILL.md path outside Antigravity's protected config/plugins/ tree."""
+    cur = os.path.expanduser(f'~/.mergeworthy/current/skills/{name}/SKILL.md')
+    own = os.path.join(ROOT, 'skills', name, 'SKILL.md')
+    return cur if os.path.realpath(cur) == os.path.realpath(own) else own
+
+
 def main():
     d = json.load(sys.stdin)
     acts = actions(d)
@@ -195,8 +202,13 @@ def main():
     if not need:
         return 0
     when = rows()
-    lines = '\n'.join(f"- mergeworthy:{s}, for {' and '.join(dict.fromkeys(a))}: {when.get(s, '')}" for s, a in need.items())
-    sys.stderr.write("BLOCKED by pre-skill-gate: always-on rule 1, run the skill, don't recall it. Open each of these with the Skill tool "
+    if os.environ.get('MERGEWORTHY_HOST') == 'antigravity':
+        lines = '\n'.join(f"- mergeworthy:{s}, for {' and '.join(dict.fromkeys(a))} (read {skill_path(s)}): {when.get(s, '')}" for s, a in need.items())
+        how = "read_file on each path below (whole file, no line range; never the config/plugins/ path in Available skills, which Antigravity's config boundary blocks)"
+    else:
+        lines = '\n'.join(f"- mergeworthy:{s}, for {' and '.join(dict.fromkeys(a))}: {when.get(s, '')}" for s, a in need.items())
+        how = "the Skill tool"
+    sys.stderr.write(f"BLOCKED by pre-skill-gate: always-on rule 1, run the skill, don't recall it. Open each of these with {how} "
                      f"(not opened since this session's last compaction), put its steps in your todo list and run them, then retry:\n{lines}\n")
     return 2
 
