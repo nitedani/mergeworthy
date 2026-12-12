@@ -3775,6 +3775,9 @@ check "git commit passes it too" 0 "$(pfcommit | grep -c 'pr-steps preflight\|pr
 git -C "$P" -c user.name=t -c user.email=t@t commit -q --allow-empty -m feat
 check "a worktree's own branch tracking the PR's local branch shares its records; a stacked branch on it, or one that merged it in, doesn't" "0 2 2" \
   "$(git -C "$P" checkout -q -b impl --track feat; pfedit "$P/a.ts") $(git -C "$P" checkout -q -b child feat; pfedit "$P/a.ts") $(git -C "$P" checkout -q --orphan indep; git -C "$P" -c user.name=t -c user.email=t@t commit -q --allow-empty -m i; git -C "$P" merge -q --allow-unrelated-histories feat -m m; pfedit "$P/a.ts")"
+git -C "$P" checkout -q -b child2 feat
+check "a branch without its own preflight and approach is told, for each, how to share the PR branch's records" "1 1" \
+  "$(pfcommit | grep -c "pr-steps preflight\` record.*git branch -u") $(pfcommit "$(printf 'pr-steps preflight %s && git commit -m x' "'none, because x'")" | grep -c "pr-steps approach\` record.*git branch -u")"
 git -C "$P" checkout -q feat
 git -C "$P" checkout -q -b other
 check "BLOCK: another branch needs its own preflight" 2 "$(pfedit "$P/a.ts")"

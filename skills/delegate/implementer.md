@@ -8,7 +8,7 @@ The project file: <project file path>; its repo study: <the .study.md it links>.
 The critical-path item this unblocks: <item>.
 Approach: <abs path>
 
-Setup: git worktree add --track -b impl/<name> <dir> <the PR's branch> (started in a worktree from T3's `delegate_task` with `isolation: "worktree"`: stay, git fetch <the PR's checkout, or <remote> once it is pushed> <the PR's branch>, git switch -C impl/<name> FETCH_HEAD); install; build once; pr-steps preflight <the URL, or 'none, because <why>'>; pr-steps approach <the Approach path>.
+Setup: git worktree add -b impl/<name> <dir> <head SHA> (in T3's `isolation: "worktree"`: stay, git switch -C impl/<name> <head SHA>, after git fetch <the PR's checkout, or <remote>> <the PR's branch> if missing); git branch -u <the PR's branch, or <remote>/<it>>, sharing its records; install; build once; `pr-steps approach <the Approach path>` if a hook asks.
 Work only there; never stash; stage files by name.
 
 Implement exactly: <the plan, or these finding IDs from <report>>.

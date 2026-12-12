@@ -64,9 +64,13 @@ def unknown_base(path):
                                               "`git remote set-head origin -a` records it")
 
 
+TRACK = ("A worktree of this clone on its own branch for a PR's work shares that branch's records: run `git branch -u <the PR's branch, or "
+         "<remote>/<it>>` there and retry. Else, ")
+
+
 def no_preflight(path):
     """Why code can't start yet in the repo and branch holding path for want of its preflight (pull-request step 2), or ''."""
-    return waits_for(path, 'preflight') and ("no `pr-steps preflight` record for this repo and branch. Before any code, start the app, then run "
+    return waits_for(path, 'preflight') and ("no `pr-steps preflight` record for this repo and branch. " + TRACK + "before any code, start the app, then run "
             "`pr-steps preflight <its URL> [Chrome flags]` (or `<PNG the session's browser MCP just took>`), "
             "or `pr-steps preflight 'none, because <why there is no UI or browser-run code>'`" + unknown_base(path)) or ''
 
@@ -74,9 +78,8 @@ def no_preflight(path):
 def no_approach(path):
     """Why code can't start yet in the repo and branch holding path for want of its approach (pull-request step 5), or ''."""
     return waits_for(path, 'approach') and (
-        "no `pr-steps approach` record for this repo and branch. Before any code, rate the approaches (mergeworthy:pull-request step 5), "
-        "then `pr-steps approach <work folder>/approach.md`. A worktree on its own branch for a PR's work tracks that PR's branch "
-        "(`git branch -u <its branch>`) and shares its record" + unknown_base(path)) or ''
+        "no `pr-steps approach` record for this repo and branch. " + TRACK + "before any code, rate the approaches (mergeworthy:pull-request step 5), "
+        "then `pr-steps approach <work folder>/approach.md`" + unknown_base(path)) or ''
 
 
 if __name__ == '__main__' and sys.argv[1] == 'drift-note':  # bin/pr-steps: `<DRIFT_REF> <kind>` of step sys.argv[2], or nothing
