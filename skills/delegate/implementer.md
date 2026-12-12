@@ -8,7 +8,7 @@ The project file: <project file path>; its repo study: <the .study.md it links>.
 The critical-path item this unblocks: <item>.
 Approach: <abs path>
 
-Setup: git worktree add -b impl/<name> <dir> <head SHA> (in a T3 `isolation: "worktree"` worktree: stay, git switch -C impl/<name> <head SHA>, after git fetch <remote> <the PR's branch> if the SHA is missing); git branch -u <the PR's branch, or <remote>/<it>>, which shares that branch's records; install; build once; if a commit is still refused: pr-steps preflight <the URL, or 'none, because <why>'>; pr-steps approach <the Approach path>.
+Setup: git worktree add -b impl/<name> <dir> <head SHA> (in T3's `isolation: "worktree"`: stay, git switch -C impl/<name> <head SHA>, after git fetch <remote> <the PR's branch> if the SHA is missing); git branch -u <the PR's branch, or <remote>/<it>>, sharing its records; install; build once; only for a record a hook still asks for: pr-steps preflight <the URL, or 'none, because <why>'>, or pr-steps approach <the Approach path>.
 Work only there; never stash; stage files by name.
 
 Implement exactly: <the plan, or these finding IDs from <report>>.
