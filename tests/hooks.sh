@@ -9,6 +9,7 @@ export MERGEWORTHY_PYDEPS=${MERGEWORTHY_PYDEPS:-$HOME/.mergeworthy/pydeps}  # th
 unset T3CODE_THREAD_ID  # a run from a T3 session tests the same hooks as one outside it; the T3 cases set it
 T=$(mktemp -d); export HOME="$T/home"; mkdir -p "$HOME/.claude" "$T/bin" "$T/fx"
 unset T3CODE_HOME  # T3 Code's data directory, which a run under T3 inherits; the cases use $HOME/.t3
+export MERGEWORTHY_SLOPLINT=off  # isolate unrelated ready fixtures from host-installed sloplint; dedicated sloplint cases below unset/override it
 cat > "$T/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 # stub gh: answers `gh api <path>` from $FX/<path with / ? & = replaced by _>; exit 1 when the fixture is missing (a 404)
@@ -3611,7 +3612,7 @@ git -C "$G2" reset -q --hard "$H"
 # the PR is the one gh itself resolves, with the command's target, env and dir
 : > "$T/rdy.args"; git -C "$G2" remote add origin https://github.com/fork/r.git
 check "a fork's checkout at the PR's head passes a bare gh pr ready N, read as gh resolves it (its default repo); -R with a host reads through that host" "0 1 0 1" \
-  "$(rdy 'gh pr ready 5' "$G2") $(grep -cx 'pr view 5 --json headRefOid,url' "$T/rdy.args") $(rdy 'gh pr ready 5 -R ghe.example/o/r' "$G2") $(grep -cx 'pr view 5 -R ghe.example/o/r --json headRefOid,url' "$T/rdy.args")"
+  "$(rdy 'gh pr ready 5' "$G2") $(grep -cx 'pr view 5 --json headRefOid,url,baseRefName' "$T/rdy.args") $(rdy 'gh pr ready 5 -R ghe.example/o/r' "$G2") $(grep -cx 'pr view 5 -R ghe.example/o/r --json headRefOid,url,baseRefName' "$T/rdy.args")"
 git -C "$G2" remote remove origin
 check "BLOCK: GH_REPO=o/r gh pr ready N from another checkout reads the PR with GH_REPO, and the retry names its URL" "2 1 1" \
   "$(GH_STUB_ENV="$T/rdy.env" rdy 'GH_REPO=o/r gh pr ready 5' "$GO") $(grep -cx 'pr view GH_REPO=o/r' "$T/rdy.env") $(grep -c 'cd <its checkout> && gh pr ready https://github.com/o/r/pull/5`' "$T/err")"
@@ -6271,6 +6272,52 @@ r_sz_waive=$(python3 -c 'import json,sys; print(json.dumps({"tool_input":{"comma
 c_sz_waive=$(grep -c 'limits: 100 files' "$T/sz2.err")
 rm -rf "$WFSZ" "$HOME/.mergeworthy/projects/o/qrepo.md"
 check "pre-bash-guard: BLOCK gh pr ready past 100 files without Size waiver: in this checkout's scope.md, allow past size check with it" "2 1 0" "$r_sz_blk $c_sz_blk $c_sz_waive"
+# sloplint gate on gh pr ready: detached checkout with hooks disabled vs upstream baseRefName (even from bare fork ready), blocks on exit 1/2/missing base, skips on MERGEWORTHY_SLOPLINT=off
+WFSL="$HOME/.mergeworthy/work/sl-test"; GSL="$WFSL/repo"; mkdir -p "$GSL/src" "$T/slbin"
+git -C "$GSL" init -q -b main; echo 'export const base = 1' > "$GSL/src/a.ts"; git -C "$GSL" add -A; git -C "$GSL" -c user.name=t -c user.email=t@t commit -qm a
+git -C "$GSL" remote add origin https://github.com/fork/r.git
+git -C "$GSL" remote add upstream https://github.com/o/r.git
+git -C "$GSL" update-ref refs/remotes/upstream/main HEAD
+git -C "$GSL" checkout -q -b stack-base
+echo 'export const stackBase = 1' > "$GSL/src/stack.ts"; git -C "$GSL" add -A; git -C "$GSL" -c user.name=t -c user.email=t@t commit -qm stack
+SL_BASE=$(git -C "$GSL" rev-parse HEAD)
+git -C "$GSL" update-ref refs/remotes/upstream/stack-base "$SL_BASE"
+git -C "$GSL" checkout -q -b feat-sl
+echo 'export function bad(x: unknown) { try { return x as any } catch (e) {} }' > "$GSL/src/a.ts"
+git -C "$GSL" add -A; git -C "$GSL" -c user.name=t -c user.email=t@t commit -qm bad
+SLH=$(git -C "$GSL" rev-parse HEAD)
+# poison fork origin/stack-base at HEAD + dirty working tree + local post-checkout hook rewriting src/a.ts clean
+git -C "$GSL" update-ref refs/remotes/origin/stack-base "$SLH"
+echo 'export const base = 1' > "$GSL/src/a.ts"
+printf '#!/bin/sh\necho "export const base = 1" > src/a.ts\n' > "$GSL/.git/hooks/post-checkout"
+chmod +x "$GSL/.git/hooks/post-checkout"
+mkdir -p "$HOME/.claude/pr-steps"
+printf 'approach ok\n' > "$HOME/.claude/pr-steps/$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import records; print(records.branch_record(sys.argv[2], "approach").split("/")[-1])' "$R/hooks" "$GSL")"
+printf 'verify ok\nshape ok\nreverify ok\nfresh ok\ngates ok\n' > "$HOME/.claude/pr-steps/$SLH"
+prhead "$GSL" "$FX/pr_view_6" https://github.com/o/r/pull/6
+python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["baseRefName"]="stack-base"; json.dump(d,open(p,"w"))' "$FX/pr_view_6"
+cat > "$T/slbin/sloplint" <<'SH'
+#!/bin/sh
+printf '%s\n' "$*" >> "$SL_CALLS"
+[ "$1" = "--diff" ] && [ "$2" = "$WANT_RANGE" ] && [ "$3" = "--fail-on" ] && [ "$4" = "error" ] && [ -f "$5/src/a.ts" ] && grep -q 'as any' "$5/src/a.ts" || { echo "bad args or dirty tree: $*"; exit 2; }
+if [ "${FAKE_SL:-fail}" = fail ]; then echo "error[fail-open-catch]: empty catch block"; exit 1; fi
+if [ "${FAKE_SL:-fail}" = cfgerr ]; then echo "invalid .sloplint.toml" >&2; exit 2; fi
+echo "sloplint: 0 issues"; exit 0
+SH
+chmod +x "$T/slbin/sloplint"
+sl_ready() { local e=(-u MERGEWORTHY_SLOPLINT); [ -n "$2" ] && e=(MERGEWORTHY_SLOPLINT="$2"); python3 -c 'import json,sys; print(json.dumps({"tool_input":{"command":"gh pr ready 6"},"cwd":sys.argv[1]}))' "$GSL/src" \
+  | env "${e[@]}" PATH="$T/slbin:$PATH" SL_CALLS="$T/sl.calls" WANT_RANGE="$SL_BASE..$SLH" FAKE_SL="$1" python3 "$R/hooks/pre-bash-guard.py" 2>"$3" >/dev/null; echo $?; }
+: > "$T/sl.calls"
+r_sl_blk=$(sl_ready fail '' "$T/sl1.err"); c_sl_blk=$(grep -c 'fail-open-catch' "$T/sl1.err")
+r_sl_cfg=$(sl_ready cfgerr '' "$T/sl1b.err"); c_sl_cfg=$(grep -c 'invalid .sloplint.toml' "$T/sl1b.err")
+r_sl_ok=$(sl_ready pass '' "$T/sl2.err")
+calls_before_off=$(wc -l < "$T/sl.calls")
+r_sl_off=$(sl_ready fail off "$T/sl3.err")
+calls_after_off=$(wc -l < "$T/sl.calls")
+python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["baseRefName"]="missing-base"; json.dump(d,open(p,"w"))' "$FX/pr_view_6"
+r_sl_nobase=$(sl_ready pass '' "$T/sl4.err"); c_sl_nobase=$(grep -c '+refs/heads/missing-base:refs/remotes/upstream/missing-base' "$T/sl4.err")
+rm -rf "$WFSL" "$T/slbin" "$T/sl.calls"
+check "pre-bash-guard: bare fork gh pr ready runs sloplint on hookless detached commit vs upstream stack-base, blocks on exit 1/2/missing base, passes on exit 0, skips on MERGEWORTHY_SLOPLINT=off" "2 1 2 1 0 0 3 3 2 1" "$r_sl_blk $c_sl_blk $r_sl_cfg $c_sl_cfg $r_sl_ok $r_sl_off $calls_before_off $calls_after_off $r_sl_nobase $c_sl_nobase"
 # #212: stop-lint refuses excusing an unchanged defect because main behaves the same, allows ordinary reports and tracked/outside-goal lines
 sl_212() { python3 -c 'import json,sys
 print(json.dumps({"type":"user","message":{"content":"status?"}}))
