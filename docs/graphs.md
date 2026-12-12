@@ -13,7 +13,7 @@ Generated from the skills by `docs/build-graphs.py`; edit the skills, then run i
 | `docs` | `delegate`, `converge`, `code` |
 | `evidence` | `delegate`, `converge`, `post` |
 | `finality` | `task`, `delegate`, `code`, `post`, `design`, `converge` |
-| `merging` | `code`, `converge`, `post`, `task`, `writing`, `docs` |
+| `merging` | `code`, `converge`, `review`, `post`, `task`, `writing`, `docs` |
 | `open-issue` | `pull-request`, `task`, `delegate`, `evidence`, `writing`, `post` |
 | `post` | `pull-request`, `open-issue`, `writing`, `delegate`, `task` |
 | `pull-request` | `delegate`, `post`, `evidence`, `design`, `finality`, `code`, `docs`, `task`, `converge`, `merging`, `writing`, `reply` |
@@ -473,11 +473,12 @@ flowchart TB
   end
   s0 -.-> r1[["code"]]
   s0 -.-> r2[["converge"]]
-  s1 -.-> r3[["converge"]]
-  s2 -.-> r4[["post"]]
-  s2 -.-> r5[["task"]]
-  s2 -.-> r6[["writing"]]
-  s3 -.-> r7[["docs"]]
+  s1 -.-> r3[["review"]]
+  s1 -.-> r4[["converge"]]
+  s2 -.-> r5[["post"]]
+  s2 -.-> r6[["task"]]
+  s2 -.-> r7[["writing"]]
+  s3 -.-> r8[["docs"]]
   start --> g0
 ```
 
