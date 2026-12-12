@@ -1094,7 +1094,8 @@ def ready_defects(p, repo, num, _base, branch, what):
 
 def ready_head(p, repo, num, run_dir, a, env):
     """The commit goes_ready's command makes ready, which its records are judged on: the head of the PR or MR it names, as `gh pr view` or
-    `glab mr view` resolve it with the command's own target, env and dir (an API PUT: the project and MR its path names).
+    `glab mr view` resolve it with the command's own target, env and dir (an API PUT: the project and MR its path names), with the base it reads.
+    Returns (head, base).
     A checkout whose HEAD is another commit blocks, naming both and the command aimed at the PR's URL; a head the CLI can't read blocks."""
     rest, keep = a[2:], None
     if a[0] == 'api':
@@ -1104,7 +1105,7 @@ def ready_head(p, repo, num, run_dir, a, env):
         if p == 'glab' and at is not None and not re.fullmatch(r'\d+|https?://.+/-/merge_requests/\d+/?', rest[at]):
             block("`glab mr update <branch>` picks its MR by filters (state, owner) this check can't follow: pass the MR number (`glab mr update <N> --ready`)")
         view = [p, a[0], 'view', *rest[at:at + 1 if at is not None else 0], *(['-R', r[-1]] if (r := opt(rest, ['-R', '--repo'])) else []),
-                *(['--json', 'headRefOid,url'] if p == 'gh' else ['--output', 'json'])]
+                *(['--json', 'headRefOid,url,baseRefName'] if p == 'gh' else ['--output', 'json'])]
         keep = [x for i, x in enumerate(rest) if i != at and not re.match(r'-R|--repo(=|$)', x) and not (i and rest[i - 1] in ('-R', '--repo'))]
     try:
         r = subprocess.run(view, cwd=known(run_dir), env={**os.environ, **env}, capture_output=True, text=True, timeout=30)
@@ -1113,14 +1114,14 @@ def ready_head(p, repo, num, run_dir, a, env):
     kind = 'PR' if p == 'gh' else 'MR'
     if r and r.returncode and re.search(r'Could not resolve to a (PullRequest|Repository)|no (pull|merge) requests? found|\b404\b', r.stderr, re.I):
         block(f"`{shlex.join(view)}` finds no {kind} ({r.stderr.strip().splitlines()[0][:200]}): the repository and the number or URL name no {kind} this account can see, so check them")
-    sha, url = (pr.get(k) for k in (('headRefOid', 'url') if p == 'gh' else ('sha', 'web_url'))) if isinstance(pr, dict) else (None, None)
+    sha, url, base = (pr.get(k) for k in (('headRefOid', 'url', 'baseRefName') if p == 'gh' else ('sha', 'web_url', 'target_branch'))) if isinstance(pr, dict) else (None, None, None)
     if not (sha and url):
         block(f"`{shlex.join(view)}` couldn't read the head this command makes ready, so it can't be checked: retry once {p} answers")
     if sha != (here := git_head(known(run_dir))):
         retry = shlex.join([p, *a[:2], url, *keep] if keep is not None else [p, *a])
         block(f"`{shlex.join([p, *a])}` makes {url}'s head {sha[:10]} ready, and this checkout's HEAD is {here[:10] or '(no git repo in cwd)'}: "
               f"run it from that checkout with that head pushed (`cd <its checkout> && {retry}`)")
-    return sha
+    return sha, base
 
 GLAB_UPDATE_VALUED = {'-a', '--assignee', '--attach', '-d', '--description', '--description-file', '-l', '--label', '-m', '--milestone',
                       '--reviewer', '--state', '--target-branch', '-t', '--title', '-u', '--unlabel', '-R', '--repo'}  # docs.gitlab.com/cli/mr/update
@@ -1405,8 +1406,8 @@ def check(t, has_cd):
         need_approach(run_dir, '`gh pr create`', opened_branch(a[2:], ['--head', '-H']))
     if ready := goes_ready(p, a, env, run_dir):
         ready_defects(p, *ready, f"`{p} {'api' if a[:1] == ['api'] else ' '.join(a[:2])}`")
-        rhead = ready_head(p, ready[0], ready[1], run_dir, a, env)
-        check_pr_size(known(run_dir), rhead, ready[2])
+        rhead, rbase = ready_head(p, ready[0], ready[1], run_dir, a, env)
+        check_pr_size(known(run_dir), rhead, ready[2] or rbase)
         head, missing = missing_steps(known(run_dir), rhead)
         if missing:
             block(f"HEAD {head[:10]} has no pr-steps {', '.join(missing)} record: run those steps of mergeworthy:converge's pipeline on the final HEAD, each ending with `pr-steps <step> <its output>` (again after a base merge)")
