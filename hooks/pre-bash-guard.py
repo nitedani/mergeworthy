@@ -3,7 +3,7 @@
 Checks each simple command separately (shellcmd.parse: chains, substitutions, `bash -c`; heredoc bodies and quoted text are data).
 It fails closed: a command it can't parse, a record it can't find or a state gh can't read blocks what it guards.
 MERGEWORTHY_MERGE=reviewer blocks every `gh pr merge`."""
-import glob, itertools, json, re, sys, os, hashlib, shlex, subprocess, urllib.parse
+import glob, itertools, json, re, sys, os, hashlib, shlex, shutil, subprocess, urllib.parse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import failclosed, gh_common
 import shellcmd
@@ -414,13 +414,37 @@ def check_unit_specs(repo, rest, added):
         block(f"project file for {slug} has `Unit specs: restricted` under `## Tests`, and this commit adds new unit spec(s) {', '.join(unjust)}: "
               "test through e2e instead, or justify a tricky pure algorithm / user ask with `Unit-spec: <path> — <why>` in the commit message or this checkout's scope.md (code §Tests)")
 
-def check_pr_size(d, head, base_ref=None):
+def _resolve_base(d, repo, head, base_ref):
+    """Resolve (merge_base_sha, display_ref, has_remotes) for head against repo's base_ref (matching remote only when remotes exist, else origin)."""
+    git = lambda *a: subprocess.run(['git', '-C', d, *a], capture_output=True, text=True).stdout.strip()
+    remotes = [l.removesuffix(' (fetch)').partition('\t') for l in git('remote', '-v').splitlines() if l.endswith(' (fetch)')]
+    want = (repo if (repo and '.' in repo.split('/')[0]) else f'github.com/{repo}').lower() if repo else ''
+    matched = next((n for n, _, u in remotes if want and '/'.join(repo_of(u) or ()).lower() == want), None)
+    if want and remotes and not matched:
+        return None, f'{want}:{base_ref or "HEAD"}', True
+    remote = matched or 'origin'
+    if base_ref:
+        candidates = [(f'refs/remotes/{remote}/{base_ref}', f'{remote}/{base_ref}')]
+    else:
+        sym = git('symbolic-ref', '-q', '--short', f'refs/remotes/{remote}/HEAD')
+        candidates = [(f'refs/remotes/{sym}', sym)] if sym else []
+        candidates.append((f'refs/remotes/{remote}/main', f'{remote}/main'))
+    for full_ref, label in candidates:
+        if git('rev-parse', '--verify', '-q', full_ref):
+            mb = git('merge-base', head, full_ref)
+            if mb:
+                return mb, label, bool(remotes)
+    want_ref = f'{remote}/{base_ref}' if base_ref else f'{remote}/HEAD'
+    return None, want_ref, bool(remotes)
+
+def check_pr_size(d, head, base_ref=None, repo=None):
     """Block taking a PR out of draft past 100 changed non-generated files or 2500 changed (added + deleted) non-test, non-docs lines unless this checkout's scope.md carries a `Size waiver:` citing the user's words."""
     if not d or not os.path.isdir(d) or not head: return
-    pb = (f'origin/{base_ref}' if base_ref else '') or subprocess.run(['git', '-C', d, 'symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD'], capture_output=True, text=True).stdout.strip() or 'origin/main'
-    base = subprocess.run(['git', '-C', d, 'merge-base', head, pb], capture_output=True, text=True).stdout.strip()
+    base, _, _ = _resolve_base(d, repo, head, base_ref)
     if not base and base_ref:
-        base = subprocess.run(['git', '-C', d, 'merge-base', head, 'origin/main'], capture_output=True, text=True).stdout.strip()
+        base, _, _ = _resolve_base(d, repo, head, None)
+    if not base and repo:
+        base, _, _ = _resolve_base(d, None, head, None)
     if not base: return
     ns = subprocess.run(['git', '-C', d, '-c', 'core.quotePath=false', 'diff', '--numstat', base, head], capture_output=True, text=True).stdout.splitlines()
     paths = [l.split('\t', 2)[2] for l in ns if l.count('\t') >= 2]
@@ -434,6 +458,87 @@ def check_pr_size(d, head, base_ref=None):
         return
     block(f"this PR changes {len(files)} files and {prod} changed (added + deleted) non-test, non-docs lines (limits: 100 files, 2500 lines; CodeRabbit skips >150 files): "
           "split it into reviewable PRs, or record the user's approval as `Size waiver: <user's words>` in this checkout's scope.md (code §Shape that gets merged)")
+
+def _find_sloplint():
+    """Return path to the `sloplint` binary (PATH, ~/.local/bin, ~/.cargo/bin), or None when not installed."""
+    p = shutil.which('sloplint')
+    if p: return p
+    for cand in ('~/.local/bin/sloplint', '~/.cargo/bin/sloplint'):
+        full = os.path.expanduser(cand)
+        if os.path.isfile(full) and os.access(full, os.X_OK):
+            return full
+    return None
+
+def _read_bounded(path, cap=4096):
+    try:
+        with open(path, 'rb') as f:
+            data = f.read(cap + 1)
+    except OSError:
+        return ''
+    if len(data) > cap:
+        return data[:cap].decode('utf-8', errors='replace') + f'\n... (truncated at {cap} bytes)'
+    return data.decode('utf-8', errors='replace')
+
+def check_sloplint(d, repo, head, base_ref=None):
+    """Run `sloplint --diff <base>..<head> --fail-on error` on a clean detached checkout at `head` before ready operations.
+    Skipped when MERGEWORTHY_SLOPLINT=off or `sloplint` is absent (unless MERGEWORTHY_SLOPLINT=require)."""
+    if not d or not os.path.isdir(d) or not head: return
+    mode = setting('SLOPLINT', 'on').lower()
+    if mode == 'off': return
+    sloplint = _find_sloplint()
+    if not sloplint:
+        if mode == 'require':
+            block("`sloplint` is required before marking a PR ready (MERGEWORTHY_SLOPLINT=require), but not found on PATH (~/.local/bin/sloplint): install https://github.com/nitedani/sloplint")
+        return
+    top = subprocess.run(['git', '-C', d, 'rev-parse', '--show-toplevel'], capture_output=True, text=True).stdout.strip()
+    if not top or not os.path.isdir(top): return
+    base, ref_label, has_remotes = _resolve_base(top, repo, head, base_ref)
+    if not base:
+        if not base_ref and not has_remotes and mode != 'require':
+            return
+        if ':' in ref_label:
+            repo_url = f"https://{ref_label.split(':', 1)[0]}"
+            refspec = f" {shlex.quote(f'+refs/heads/{base_ref}:refs/remotes/upstream/{base_ref}')}" if base_ref else ''
+            fetch_hint = f"git -C {shlex.quote(top)} remote add upstream {shlex.quote(repo_url)} && git -C {shlex.quote(top)} fetch upstream{refspec}"
+        else:
+            remote_name = ref_label.split('/', 1)[0]
+            refspec = f" {shlex.quote(f'+refs/heads/{base_ref}:refs/remotes/{remote_name}/{base_ref}')}" if base_ref else ''
+            fetch_hint = f"git -C {shlex.quote(top)} fetch {shlex.quote(remote_name)}{refspec}"
+        block(f"`sloplint` couldn't resolve a merge-base for {head[:10]} against `{ref_label}` before making the PR ready: run `{fetch_hint}` (or deepen a shallow clone with `git fetch --unshallow`) and retry")
+    import tempfile
+    td = tempfile.mkdtemp(prefix='mw-sloplint-')
+    wt = os.path.join(td, 'wt')
+    out_p, err_p = os.path.join(td, 'out'), os.path.join(td, 'err')
+    stdout_txt = stderr_txt = ''
+    r = None
+    try:
+        try:
+            add = subprocess.run(['git', '-C', top, '-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '--detach', '--quiet', wt, head],
+                                 capture_output=True, text=True, timeout=30)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            block(f"`sloplint` couldn't check out {head[:10]} cleanly (`git worktree add --detach` failed: {e}): retry from a healthy git checkout")
+        if add.returncode != 0:
+            block(f"`sloplint` couldn't check out {head[:10]} cleanly (`git worktree add --detach` exited {add.returncode}: {(add.stderr or '').strip()[:200]}): retry from a healthy git checkout")
+        cmd = [sloplint, '--diff', f'{base}..{head}', '--fail-on', 'error', wt]
+        try:
+            with open(out_p, 'wb') as fout, open(err_p, 'wb') as ferr:
+                r = subprocess.run(cmd, stdout=fout, stderr=ferr, timeout=30)
+        except OSError as e:
+            block(f"`sloplint` at `{sloplint}` failed to start ({e}): reinstall https://github.com/nitedani/sloplint or check execute permissions and retry")
+        except subprocess.TimeoutExpired:
+            repro = (f"wt=$(mktemp -d) && git -C {shlex.quote(top)} -c core.hooksPath=/dev/null worktree add --detach \"$wt\" {head} "
+                     f"&& {shlex.quote(sloplint)} --diff {base}..{head} --fail-on error \"$wt\"; git -C {shlex.quote(top)} worktree remove --force \"$wt\"")
+            block(f"`sloplint` timed out after the 30 s linter limit on `{base[:10]}..{head[:10]}`: run `{repro}` to fix any errors or narrow `.sloplint.toml` exclusions; the retry must finish within the 30 s linter timeout")
+        stdout_txt, stderr_txt = _read_bounded(out_p).strip(), _read_bounded(err_p).strip()
+    finally:
+        subprocess.run(['git', '-C', top, '-c', 'core.hooksPath=/dev/null', 'worktree', 'remove', '--force', wt], capture_output=True, text=True)
+        shutil.rmtree(td, ignore_errors=True)
+    if r.returncode != 0:
+        combined = '\n'.join(x for x in (stdout_txt, f'[stderr]\n{stderr_txt}' if stderr_txt else '') if x)
+        if r.returncode == 1:
+            block(f"`sloplint --diff {base[:10]}..{head[:10]}` found anti-slop errors (exit 1) before making the PR ready. Fix them from first principles (never mute with bare ignores):\n{combined}")
+        kind = f'signal {-r.returncode}' if r.returncode < 0 else f'exit {r.returncode}'
+        block(f"`sloplint --diff {base[:10]}..{head[:10]}` failed to run cleanly ({kind}, binary `{sloplint}`): check `.sloplint.toml`, `.sloplint.allow`, or reinstall `sloplint` and retry:\n{combined}")
 
 def check_commit_identity(overrides, git_dir):
     """Commits are authored as the GitHub account that pushes them, never the global git identity (a user checkout's worktrees share its config).
@@ -1104,7 +1209,7 @@ def ready_head(p, repo, num, run_dir, a, env):
         if p == 'glab' and at is not None and not re.fullmatch(r'\d+|https?://.+/-/merge_requests/\d+/?', rest[at]):
             block("`glab mr update <branch>` picks its MR by filters (state, owner) this check can't follow: pass the MR number (`glab mr update <N> --ready`)")
         view = [p, a[0], 'view', *rest[at:at + 1 if at is not None else 0], *(['-R', r[-1]] if (r := opt(rest, ['-R', '--repo'])) else []),
-                *(['--json', 'headRefOid,url'] if p == 'gh' else ['--output', 'json'])]
+                *(['--json', 'headRefOid,url,baseRefName'] if p == 'gh' else ['--output', 'json'])]
         keep = [x for i, x in enumerate(rest) if i != at and not re.match(r'-R|--repo(=|$)', x) and not (i and rest[i - 1] in ('-R', '--repo'))]
     try:
         r = subprocess.run(view, cwd=known(run_dir), env={**os.environ, **env}, capture_output=True, text=True, timeout=30)
@@ -1114,13 +1219,16 @@ def ready_head(p, repo, num, run_dir, a, env):
     if r and r.returncode and re.search(r'Could not resolve to a (PullRequest|Repository)|no (pull|merge) requests? found|\b404\b', r.stderr, re.I):
         block(f"`{shlex.join(view)}` finds no {kind} ({r.stderr.strip().splitlines()[0][:200]}): the repository and the number or URL name no {kind} this account can see, so check them")
     sha, url = (pr.get(k) for k in (('headRefOid', 'url') if p == 'gh' else ('sha', 'web_url'))) if isinstance(pr, dict) else (None, None)
+    pr_base = (pr.get('baseRefName') if p == 'gh' else pr.get('target_branch')) if isinstance(pr, dict) else None
     if not (sha and url):
         block(f"`{shlex.join(view)}` couldn't read the head this command makes ready, so it can't be checked: retry once {p} answers")
     if sha != (here := git_head(known(run_dir))):
         retry = shlex.join([p, *a[:2], url, *keep] if keep is not None else [p, *a])
         block(f"`{shlex.join([p, *a])}` makes {url}'s head {sha[:10]} ready, and this checkout's HEAD is {here[:10] or '(no git repo in cwd)'}: "
               f"run it from that checkout with that head pushed (`cd <its checkout> && {retry}`)")
-    return sha
+    m_url = re.match(r'https?://([^/]+)/(.+?)/(?:pull|-/merge_requests)/\d+', url or '')
+    pr_repo = (m_url[2] if m_url[1].lower() == 'github.com' else f'{m_url[1]}/{m_url[2]}') if m_url else None
+    return sha, pr_base, pr_repo
 
 GLAB_UPDATE_VALUED = {'-a', '--assignee', '--attach', '-d', '--description', '--description-file', '-l', '--label', '-m', '--milestone',
                       '--reviewer', '--state', '--target-branch', '-t', '--title', '-u', '--unlabel', '-R', '--repo'}  # docs.gitlab.com/cli/mr/update
@@ -1405,13 +1513,16 @@ def check(t, has_cd):
         need_approach(run_dir, '`gh pr create`', opened_branch(a[2:], ['--head', '-H']))
     if ready := goes_ready(p, a, env, run_dir):
         ready_defects(p, *ready, f"`{p} {'api' if a[:1] == ['api'] else ' '.join(a[:2])}`")
-        rhead = ready_head(p, ready[0], ready[1], run_dir, a, env)
-        check_pr_size(known(run_dir), rhead, ready[2])
+        rhead, pr_base, pr_repo = ready_head(p, ready[0], ready[1], run_dir, a, env)
+        eff_base = ready[2] or pr_base
+        eff_repo = pr_repo or ready[0]
+        check_pr_size(known(run_dir), rhead, eff_base, eff_repo)
         head, missing = missing_steps(known(run_dir), rhead)
         if missing:
             block(f"HEAD {head[:10]} has no pr-steps {', '.join(missing)} record: run those steps of mergeworthy:converge's pipeline on the final HEAD, each ending with `pr-steps <step> <its output>` (again after a base merge)")
+        check_sloplint(known(run_dir), eff_repo, head, eff_base)
         if ready[0]:  # no GitLab project: nothing to list
-            check_union(run_dir, *ready, head=head)
+            check_union(run_dir, ready[0], ready[1], eff_base, ready[3], head=head)
     if p == 'glab' and len(a) >= 2 and a[0] in ('issue', 'mr') and a[1] == 'create' and '--help' not in a and '-h' not in a:
         need_home(gitlab_repo(a[2:], run_dir), run_dir)
         if a[0] == 'mr': need_approach(run_dir, '`glab mr create`', opened_branch(a[2:], ['--source-branch', '-s']))
