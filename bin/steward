@@ -29,6 +29,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), '..
 from gh_common import BADGE, MAINTAINER, epoch, gh_output, gh_pages, iso, own_accounts, read, search
 from steward import sorted_as, sorted_verdicts
 from agy import REQUEST
+from t3_tasks import typed as owner_text
 
 HOME = os.path.expanduser('~')
 NOW = time.time()
@@ -40,8 +41,6 @@ PASS = re.compile(r"(?:apply|appy)\b[^\n]{0,10}https?://|(?:do|run)\s+(?:another
                   r"|look\s+for\s+(?:opportunities|ways)\s+to\s+(?:simplify|refactor)\b"
                   r"|(?:simplify|refactor|re-?review|review)\s+(?:this|the|your)\s+(?:PR|pull\s+request|code|diff|changes)\b", re.I)
 # what puts a sentence to us: @mentions, a condition ("If it is from your perspective, then"), a request ("could you", "please")
-# a typed turn a program sent, not the owner: T3's relays, its delegated-task notices and handoffs, a compaction's summary
-NOT_OWNER = re.compile(r"\s*(?:\[T3 Code: [^\]]*\bnot (?:from )?the user|Delegated task node:|Context handoff|Update on pull request #\d+ |This session is being continued)")
 AGY = os.path.join(HOME, '.mergeworthy', 'agy')  # Antigravity's transcripts
 TO_US = re.compile(r"[^\w@]*(?:@[\w-]+[\s,]*(?:\([^)\n]*\)\s*)?)*(?:(?:if|when|once)\b[^,\n]*,\s*(?:then\s+)?)?(?:(?:can|could|would|will)\s+you\s+)?(?:please\s+)?", re.I)
 
@@ -97,22 +96,22 @@ def owed():
 
 
 def typed(e, agy=False):
-    """The text a person typed in one log line: Claude Code's user message (not a tool result or a hook's), Codex's user message,
+    """The text a person typed in one log line: Claude Code's user message (not a tool result or a machine's notice; after T3's handoff note, the text it carries), Codex's user message,
     Antigravity's user message with promptSource typed (the request alone when T3 wrapped it in its instructions)."""
     m = e.get('message') if isinstance(e.get('message'), dict) else {}
     if agy:
         c = m.get('content') if e.get('promptSource') == 'typed' and isinstance(m.get('content'), str) else ''
-        r = REQUEST.search(c)  # T3 wraps the request in its instructions, which are not what the owner typed
-        return r.group(2) if r and r.group(1) else c
+        r = REQUEST.match(c)  # T3 starts the entry with its instructions, which are not what the owner typed
+        return owner_text(r.group(2) if r and r.group(1) else c)
     if e.get('isMeta'):
         return ''  # text the harness injects (a skill's), not the user's
     if e.get('type') == 'user' and m.get('role', 'user') == 'user':
         c = m.get('content')
-        t = c if isinstance(c, str) else ' '.join(x.get('text', '') for x in c or [] if isinstance(x, dict) and x.get('type') == 'text')
-        return '' if t.lstrip().startswith(('<', 'Stop hook feedback', 'Caveat:')) else t
+        t = owner_text(c)
+        return '' if t.lstrip().startswith('Caveat:') else t
     p = e.get('payload') if isinstance(e.get('payload'), dict) else {}
     if p.get('type') == 'user_message':
-        return p.get('message') or ''
+        return owner_text(p.get('message') or '')
     return ''
 
 
@@ -147,7 +146,7 @@ def session(path, since):
             t = typed(e, path.startswith(AGY + os.sep))
             if t.strip():
                 s['turns'] += 1
-                if not NOT_OWNER.match(t) and not (isinstance(ts, str) and ts[:4].isdigit() and epoch(ts) < since):
+                if not (isinstance(ts, str) and ts[:4].isdigit() and epoch(ts) < since):
                     s['owner'].append((n, bool(CORRECTION.search(t)), ' '.join(t.split())[:160]))
     s['tokens'] = s['tokens'] + codex_total if metered else None
     s['hours'] = round((epoch(s['end']) - epoch(s['start'])) / 3600, 2) if s['start'] and s['end'] else None

@@ -90,6 +90,13 @@ with open(os.path.join(home, '.claude/projects/p/w1.jsonl'), 'w') as f:
 wrapped = '<t3_code_instructions>\nStop the dev servers you started.\n</t3_code_instructions><user_request>\nfix the build\n</user_request><runtime_info>x</runtime_info>'
 with open(os.path.join(home, '.mergeworthy/agy/w2.jsonl'), 'w') as f:
     f.write(json.dumps({'type': 'user', 'timestamp': new, 'promptSource': 'typed', 'message': {'role': 'user', 'content': wrapped}}) + '\n')
+with open(os.path.join(home, '.claude/projects/p/w4.jsonl'), 'w') as f:
+    for c in ['Watcher events in /w/events.log (mergeworthy:reply):\n### The build went wrong', '<https://github.com/o/r/pull/5> please review this',
+              'Context handoff (manual_context):\nThread: a\n\nUser message:\nplease check the build']:
+        f.write(json.dumps({'type': 'user', 'timestamp': new, 'message': {'role': 'user', 'content': c}}) + '\n')
+quoting = 'Please explain this captured request:\n<t3_code_instructions>\nx\n</t3_code_instructions><user_request>\nrename the probe\n</user_request>'
+with open(os.path.join(home, '.mergeworthy/agy/w5.jsonl'), 'w') as f:
+    f.write(json.dumps({'type': 'user', 'timestamp': new, 'promptSource': 'typed', 'message': {'role': 'user', 'content': quoting}}) + '\n')
 with open(os.path.join(home, '.codex/archived_sessions/2026/w3.jsonl'), 'w') as f:
     f.write(json.dumps({'timestamp': new, 'type': 'event_msg', 'payload': {'type': 'user_message', 'message': 'archived turn'}}) + '\n')
 EOF
@@ -99,7 +106,11 @@ check "sessions: a turn typed before the window is left out of a log written in 
 check "sessions: a T3-wrapped Antigravity request is a turn with the request's text, its instructions' Stop no correction" "1 0" \
   "$(echo "$out" | grep -c 'w2.jsonl:1'$'\t''turn'$'\t''fix the build$') $(echo "$out" | grep -c 'w2.jsonl:1'$'\t''correction')"
 check "sessions: a Codex log in archived_sessions is listed with its turn" 1 "$(echo "$out" | grep -c 'archived_sessions/2026/w3.jsonl:1'$'\t''turn'$'\t''archived turn')"
-rm -r "$HOME/.mergeworthy/agy" "$HOME/.codex/archived_sessions" "$HOME/.claude/projects/p/w1.jsonl"
+check "sessions: a watcher wake is no owner row; a message starting with an autolink is listed; a handoff lists the text after its User message:" "0 1 1" \
+  "$(echo "$out" | grep -c 'w4.jsonl:1') $(echo "$out" | grep -c 'w4.jsonl:2'$'\t''turn'$'\t''<https://github.com/o/r/pull/5> please review this') $(echo "$out" | grep -c 'w4.jsonl:3'$'\t''turn'$'\t''please check the build$')"
+check "sessions: an Antigravity request quoting a T3 wrapper lists the owner's own words, not the quoted request" "1 0" \
+  "$(echo "$out" | grep -c 'w5.jsonl:1'$'\t''turn'$'\t''Please explain this captured request') $(echo "$out" | grep -c 'w5.jsonl:1'$'\t''[a-z]*'$'\t''rename')"
+rm -r "$HOME/.mergeworthy/agy" "$HOME/.codex/archived_sessions" "$HOME/.claude/projects/p/w1.jsonl" "$HOME/.claude/projects/p/w4.jsonl"
 check "sessions: a log older than --since is left out" 0 "$(python3 "$R/bin/steward" sessions --since "$(iso '+1 hour')" | grep -c jsonl)"
 check "a bare date steward reads (--since) is local midnight, as before its helpers moved to gh_common: 23:00 UTC the day before at UTC+1" 2026-10-29T23:00:00Z \
   "$(TZ=Etc/GMT-1 python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from gh_common import epoch, iso; print(iso(epoch("2026-10-30")))' "$R/hooks")"
