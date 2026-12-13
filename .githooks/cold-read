@@ -4,7 +4,8 @@ skills/ or always-on.md needs a `Cold-read: <path>` trailer, in it or a later co
 (rules step 4) that holds a line that is exactly CLEAN, or whose `<path minus .md>.ledger.md` beside it closes the round
 (hooks/ledger.py problems(), delegate §Review rounds). A published commit, such as main's squash merge of a checked PR, isn't
 checked again. `cold-read <base>..<head>`, for pr-steps small's docs-only diff: exits 0 when some commit of the range has such a
-trailer; else it prints each trailer's record and why it doesn't count."""
+trailer; else it prints each trailer's record and why it doesn't count. A ledger's `fixed in <sha>` is checked in the history of the
+pushed ref's local sha (the range's head)."""
 import functools, os, subprocess, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', 'hooks'))
 import ledger
@@ -15,34 +16,34 @@ records = lambda c: [os.path.expanduser(p.strip()) for p in git('log', '-1', '--
 
 
 @functools.cache
-def open_why(path):
-    """Why the record at path doesn't close its cold read ('' when it does)."""
+def open_why(path, head):
+    """Why the record at path doesn't close its cold read, a ledger's fixes checked in head's history ('' when it does)."""
     try: lines = [l.strip() for l in open(path, errors='replace').read().splitlines()]
     except OSError as e: return e.strerror
     if 'CLEAN' in lines: return ''
     beside = os.path.splitext(path)[0] + '.ledger.md'
     if not os.path.isfile(beside): return f'no line that is exactly CLEAN and no {beside}'
-    return next((f'{beside}: {why}' for why in ledger.problems(beside)), '')
+    return next((f'{beside}: {why}' for why in ledger.problems(beside, head=head)), '')
 
 
-cold_read = lambda c: any(not open_why(p) for p in records(c))
-refused = lambda commits: ''.join(f'\n  {p}: {open_why(p)}' for p in dict.fromkeys(p for c in commits for p in records(c)) if open_why(p))
+cold_read = lambda c, head: any(not open_why(p, head) for p in records(c))
+refused = lambda commits, head: ''.join(f'\n  {p}: {open_why(p, head)}' for p in dict.fromkeys(p for c in commits for p in records(c)) if open_why(p, head))
 if sys.argv[1:]:
     commits = git('rev-list', sys.argv[1]).split()
-    if not any(map(cold_read, commits)) and refused(commits):
-        print("cold-read: no trailer's record closes the cold read:" + refused(commits), file=sys.stderr)
-    sys.exit(not any(map(cold_read, commits)))
+    if not any(cold_read(c, commits[0]) for c in commits) and refused(commits, commits[0]):
+        print("cold-read: no trailer's record closes the cold read:" + refused(commits, commits[0]), file=sys.stderr)
+    sys.exit(not any(cold_read(c, commits[0]) for c in commits))
 missing = []
 for line in sys.stdin:
     _, local, _, remote = line.split()
     if local == ZERO:
         continue  # a deleted ref pushes no commits
     commits = git('rev-list', '--reverse', local, '--not', '--remotes', *([] if remote == ZERO else [remote])).split()
-    read = [cold_read(c) for c in commits]
+    read = [cold_read(c, local) for c in commits]
     for i, c in enumerate(commits):
         files = git('diff-tree', '--no-commit-id', '--name-only', '-r', c).split()
         if any(f.startswith('skills/') or f == 'always-on.md' for f in files) and not any(read[i:]):
-            missing.append(git('log', '-1', '--format=%h %s', c).strip() + refused(commits[i:]))
+            missing.append(git('log', '-1', '--format=%h %s', c).strip() + refused(commits[i:], local))
 if missing:
     print("pre-push: these commits change a skill or always-on.md, and no commit of the push from them on has a "
           "`Cold-read: <path>` trailer naming a cold read's record that is exactly CLEAN or closed by its ledger (mergeworthy:rules step 4):\n" + '\n'.join(missing))

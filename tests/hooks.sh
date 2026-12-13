@@ -4518,6 +4518,15 @@ check "the same record with a closing ledger beside it passes" 0 "$(crpushg)"
 printf 'R1.1 blocker open\nRound: 2\n' > "$T/open.ledger.md"
 git -C "$T/cr" commit -q --allow-empty -m 'skill: eight' -m "Cold-read: $T/open.md"; echo eight > "$T/cr/skills/a/SKILL.md"; git -C "$T/cr" commit -qam 'skill: nine' -m "Cold-read: $T/open.md"
 check "BLOCK: a ledger that leaves a blocker open, naming the ledger's first problem" "1 1" "$(crpushg) $(grep -c 'open.ledger.md: R1.1 blocker open  <- an open blocker' "$T/cr.out")"
+# a ledger's fixes are checked in the history of the ref pushed, not of the branch checked out
+git -C "$T/cr" checkout -q -b h1 origin/main; git -C "$T/cr" commit -q --allow-empty -m other; OTH=$(git -C "$T/cr" rev-parse --short HEAD)
+git -C "$T/cr" checkout -q -b h2 origin/main; git -C "$T/cr" commit -q --allow-empty -m own; OWN=$(git -C "$T/cr" rev-parse --short HEAD)
+echo ten > "$T/cr/skills/a/SKILL.md"; git -C "$T/cr" commit -qam 'skill: ten' -m "Cold-read: $T/dv.md"
+printf 'Two blockers remain\n' > "$T/dv.md"; printf 'R1.1 blocker fixed in %s\nRound: 2\n' "$OTH" > "$T/dv.ledger.md"
+git -C "$T/cr" checkout -q h1
+check "BLOCK: a named push of a branch that isn't checked out, whose ledger cites a commit only the checked-out branch holds" "1 1" "$(git -C "$T/cr" push -q origin h2 > "$T/cr.out" 2>&1; echo $?) $(grep -c "$OTH is not in .*history" "$T/cr.out")"
+printf 'R1.1 blocker fixed in %s\nRound: 2\n' "$OWN" > "$T/dv.ledger.md"
+check "the same push passes when the ledger cites a commit of the pushed branch" 0 "$(git -C "$T/cr" push -q origin h2 > "$T/cr.out" 2>&1; echo $?)"
 # pre-push on a checkout without node_modules: tests/all.sh names the install command, and each push keeps its own log
 mkdir -p "$T/pp/tests" "$T/pp/hooks"; cp -r "$R/.githooks" "$T/pp/"; cp "$R/hooks/ledger.py" "$T/pp/hooks/"; cp "$R/tests/all.sh" "$T/pp/tests/"
 pp() { TMPDIR="$T/pplogs" sh "$T/pp/.githooks/pre-push" </dev/null | sed -n 's/.*see //p'; }
