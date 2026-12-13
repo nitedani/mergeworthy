@@ -61,11 +61,12 @@ def stamp(s):
 
 _head = {}
 def head(path):
-    """(first prompt, start time) of a transcript, None for a start it doesn't record: the first entry's `timestamp` (a Codex
-    rollout's session_meta, a Claude transcript's first queued prompt). Neither changes once the agent's first reply (Codex)
-    or the first prompt (Claude) is written, so such a head is read once; one written before it is read again on the next call."""
+    """(first prompt, start time, start folder) of a transcript, None for a start or folder it doesn't record: the first entry's
+    `timestamp` (a Codex rollout's session_meta, a Claude transcript's first queued prompt) and the first `cwd` (a Codex
+    session_meta's, a Claude entry's). None changes once the agent's first reply (Codex) or the first prompt (Claude) is written,
+    so such a head is read once; one written before it is read again on the next call."""
     if path in _head: return _head[path]
-    prompt, start, done, n = '', None, False, 0
+    prompt, start, cwd, done, n = '', None, None, False, 0
     with open(path, errors='replace') as fh:
         for line in itertools.islice(fh, 50):
             if not line.endswith('\n'): break  # a line still being written
@@ -75,6 +76,7 @@ def head(path):
             if not isinstance(o, dict): continue
             if start is None and isinstance(o.get('timestamp'), str): start = stamp(o['timestamp'])
             p = o.get('payload') or {}
+            cwd = cwd or o.get('cwd') or p.get('cwd')
             if o.get('type') == 'response_item' and p.get('role') == 'user':
                 prompt += ' '.join(b.get('text', '') for b in p.get('content') or [] if isinstance(b, dict)) + '\n'
                 continue
@@ -87,8 +89,8 @@ def head(path):
                 if t.strip():
                     prompt, done = t, True
                     break
-    if done or n == 50: _head[path] = (prompt, start)
-    return prompt, start
+    if done or n == 50: _head[path] = (prompt, start, cwd)
+    return prompt, start, cwd
 
 def needles(job):
     """What the agent's first prompt carries: the whole task, else the ticket paths the key lists (a title-only key has none)."""
@@ -151,7 +153,7 @@ def transcript(job):
     for p in glob.glob(f'{root}/*/*.jsonl') + glob.glob(f'{root}/*/*/subagents/*.jsonl') + glob.glob(os.path.expanduser(CODEX)):
         try:
             if os.path.getmtime(p) < launched(job): continue
-            prompt, start = head(p)
+            prompt, start, _ = head(p)
             if start is not None and start >= launched(job) and all(n in prompt for n in ns): found.append((start, p))
         except OSError: pass
     if found:

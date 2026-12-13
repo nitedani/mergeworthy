@@ -1393,7 +1393,7 @@ def check(t, has_cd):
             check_steward(repo)
         if sub == 'commit' and repo is not None and os.path.isdir(repo):  # in a folder this hook can't resolve (`cd "$(mktemp -d)"`), a commit stays local
             for step, missing in (('preflight', no_preflight), ('approach', no_approach)):
-                if not recorded(step, after, repo) and (why := missing(repo)):
+                if not recorded(step, after, repo) and (why := missing(repo, shellcmd.transcript(d))):
                     block(why + (f" This check runs before the line does, so the line's own `pr-steps {step}` counts only when the commit needs it to pass: "
                                  "join them with `&&`, with no `;`, `||` or pipe on the record" if branch_record(repo, step) in records.values() else ''))
             check_commit_identity(overrides, repo)

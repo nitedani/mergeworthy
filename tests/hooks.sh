@@ -3778,6 +3778,37 @@ check "a worktree's own branch tracking the PR's local branch shares its records
 git -C "$P" checkout -q -b child2 feat
 check "a branch without its own preflight and approach is told, for each, how to share the PR branch's records" "1 1" \
   "$(pfcommit | grep -c "pr-steps preflight\` record.*git branch -u") $(pfcommit "$(printf 'pr-steps preflight %s && git commit -m x' "'none, because x'")" | grep -c "pr-steps approach\` record.*git branch -u")"
+# pfs <Approach line> [the checkout it edits in] [the one its brief names] [the folder the session started in], each $P by default.
+# An implementer's session, briefed on the PR branch's approach in its first prompt after a meta entry, shares that branch's records before its own branch tracks it (#69's stacked branch doesn't)
+pfs() { printf '{"type":"user","isMeta":true,"cwd":"%s","message":{"role":"user","content":"<local-command-caveat>Caveat</local-command-caveat>"}}\n{"type":"user","cwd":"%s","message":{"role":"user","content":"Act as the implementation sub-agent.\\n\\nYour brief is the file %s. Read it fully and do exactly what it says."}}\n' "${4:-$P}" "${4:-$P}" "$T/brief-impl.md" > "$T/impl.jsonl"
+  printf 'You implement the fix in %s.\n%s\n' "${3:-$P}" "$1" > "$T/brief-impl.md"
+  # each hook's exit status, then whether its refusal names a missing preflight or approach; the commit's identity is computed, so the identity check passes it
+  python3 -c 'import json,sys; print(json.dumps({"tool_name":"Edit","tool_input":{"file_path":sys.argv[1]},"cwd":sys.argv[2],"transcript_path":sys.argv[3]}))' "${2:-$P}/a.ts" "$T" "$T/impl.jsonl" | python3 "$R/hooks/pre-design-gate.py" 2>"$T/pfs.err"; printf '%s %s ' $? "$(grep -c 'pr-steps preflight\|pr-steps approach' "$T/pfs.err")"
+  python3 -c 'import json,sys; print(json.dumps({"tool_input":{"command":"id=42; git -c user.name=me -c user.email=${id}+me@users.noreply.github.com commit -m x"},"cwd":sys.argv[1],"transcript_path":sys.argv[2]}))' "${2:-$P}" "$T/impl.jsonl" | python3 "$R/hooks/pre-bash-guard.py" 2>"$T/pfs.err" >/dev/null; printf '%s %s\n' $? "$(grep -c 'pr-steps preflight\|pr-steps approach' "$T/pfs.err")"; }
+git -C "$P" checkout -q -b impl2 feat
+check "an implementer session briefed on the recorded branch's approach edits and commits on its own branch at it; briefed on another approach, or on none, it waits" "0 0 0 0 2 1 2 1 2 1 2 1" \
+  "$(pfs "Approach: $T/approach.md") $(pfs "Approach: $T/other-approach.md") $(pfs 'No approach here.')"
+git -C "$P" worktree add -q -b sib "$T/pf-sib" feat; cp "$T/approach.md" "$T/side-approach.md"
+git -C "$P" checkout -q -b side "$(git -C "$P" rev-parse origin/main)"; (cd "$P" && bash "$R/bin/pr-steps" preflight 'none, because x' >/dev/null && bash "$R/bin/pr-steps" approach "$T/side-approach.md" >/dev/null)
+git -C "$P" checkout -q -b stacked feat
+check "BLOCK: the same brief in a sibling worktree of the clone, and one naming the approach of a branch that shares nothing beyond main with this one" "2 1 2 1 2 1 2 1" \
+  "$(pfs "Approach: $T/approach.md" "$T/pf-sib") $(pfs "Approach: $T/side-approach.md")"
+git -C "$P" worktree remove --force "$T/pf-sib"
+git -C "$P" checkout -q -b impl3 feat; git -C "$P" update-ref refs/remotes/origin/feat "$(git -C "$P" commit-tree -p origin/main -m stale "$(git -C "$P" rev-parse 'origin/main^{tree}')")"
+check "a stale remote-tracking ref diverging from the recorded local branch of its name leaves the briefed fallback to the local tip" "0 0 0 0" "$(pfs "Approach: $T/approach.md")"
+git -C "$P" update-ref -d refs/remotes/origin/feat; git -C "$P" checkout -q -b mainonly origin/main; git -C "$P" symbolic-ref -d refs/remotes/origin/HEAD; git -C "$P" update-ref -d refs/remotes/origin/main
+check "BLOCK: in a clone that doesn't know origin's default branch, a briefed branch sharing only main's commit with the recorded one" "2 1 2 1" "$(pfs "Approach: $T/approach.md")"
+git -C "$P" update-ref refs/remotes/origin/main "$(git -C "$P" rev-parse mainonly)"; git -C "$P" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+git -C "$P" worktree add -q -b wt-impl "$T/pf-wt" feat
+check "a linked worktree on its own branch at the recorded one, briefed to work there, edits and commits with the clone's records" "0 0 0 0" "$(pfs "Approach: $T/approach.md" "$T/pf-wt" "$T/pf-wt")"
+git -C "$P" worktree remove --force "$T/pf-wt"
+git -C "$P" worktree add -q -b t3/abc "$T/t3wt" feat; git -C "$T/t3wt" switch -q -C impl-c "$(git -C "$P" rev-parse feat)"
+check "a session started in T3's isolation worktree, briefed on the clone's checkout, edits and commits there with the recorded branch's records" "0 0 0 0" "$(pfs "Approach: $T/approach.md" "$T/t3wt" "$P" "$T/t3wt")"
+git -C "$P" worktree remove --force "$T/t3wt"
+git -C "$P" worktree add -q -b impl-a "$T/impl-a" feat; (cd "$T/impl-a" && bash "$R/bin/pr-steps" preflight 'none, because x' >/dev/null && bash "$R/bin/pr-steps" approach "$T/approach.md" >/dev/null)
+git -C "$P" worktree add -q -b impl-b "$T/impl-b" feat
+check "a second implementer of the PR, after the first recorded the same approach on its own branch, edits and commits with those records" "0 0 0 0" "$(pfs "Approach: $T/approach.md" "$T/impl-b" "$T/impl-b")"
+git -C "$P" worktree remove --force "$T/impl-a"; git -C "$P" worktree remove --force "$T/impl-b"
 git -C "$P" checkout -q feat
 git -C "$P" checkout -q -b other
 check "BLOCK: another branch needs its own preflight" 2 "$(pfedit "$P/a.ts")"

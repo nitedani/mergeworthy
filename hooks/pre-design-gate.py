@@ -10,7 +10,7 @@ The step records under ~/.claude/pr-steps are pr-steps' to write."""
 import glob, json, os, re, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import failclosed
-from shellcmd import folder, no_instructions_read
+from shellcmd import folder, no_instructions_read, transcript
 from records import no_approach, no_preflight, STORE
 import launch, work_folder
 d = launch.obj(json.load(sys.stdin))
@@ -24,7 +24,7 @@ if 'delegate_task' not in tool:
         sys.stderr.write("BLOCKED: the step records in ~/.claude/pr-steps are written by `pr-steps <step> <its output>` alone, which checks the output first\n")
         sys.exit(2)
     near = folder(target)  # a new file's folder may not exist yet
-    if why := no_instructions_read(target, d) or no_preflight(near) or no_approach(near):
+    if why := no_instructions_read(target, d) or no_preflight(near, transcript(d)) or no_approach(near, transcript(d)):
         sys.stderr.write(f"BLOCKED: {why}\n")
         sys.exit(2)
 def waits(near, code):
