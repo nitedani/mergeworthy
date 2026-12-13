@@ -37,6 +37,7 @@ cold_read = lambda c, head: any(not open_why(p, head) for p in records(c))
 refused = lambda commits, head: ''.join(f'\n  {p}: {open_why(p, head)}' for p in dict.fromkeys(p for c in commits for p in records(c)) if open_why(p, head))
 if sys.argv[1:]:
     commits = git('rev-list', sys.argv[1]).split()
+    if not commits: sys.exit(1)  # an empty range has no trailer
     closed = any(cold_read(c, commits[0]) for c in commits)
     if not closed and refused(commits, commits[0]):
         print("cold-read: no trailer's record closes the cold read:" + refused(commits, commits[0]), file=sys.stderr)

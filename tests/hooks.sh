@@ -4538,6 +4538,8 @@ RB=$(git -C "$RQ" rev-parse HEAD~8); : > "$T/rq.calls"
 rq1=$(cd "$RQ" && PATH="$T/rqbin:$PATH" python3 "$R/.githooks/cold-read" "$RB..HEAD" 2>/dev/null; echo $?); rq2=$(grep -c trailers "$T/rq.calls"); : > "$T/rq.calls"
 rq3=$(cd "$RQ" && echo "refs/heads/main $(git rev-parse HEAD) refs/heads/main $(printf '0%.0s' $(seq 40))" | PATH="$T/rqbin:$PATH" python3 "$R/.githooks/cold-read" >/dev/null 2>&1; echo $?)
 check "BLOCK: eight skill commits with no trailer read each commit's trailers once, in range mode (8) and on a push (9 commits)" "1 8 1 9" "$rq1 $rq2 $rq3 $(grep -c trailers "$T/rq.calls")"
+rq4=$(cd "$RQ" && python3 "$R/.githooks/cold-read" HEAD..HEAD 2> "$T/rq.err"; echo $?)
+check "BLOCK: an empty range exits 1 without a traceback" "1 0" "$rq4 $(grep -c Traceback "$T/rq.err")"
 check "BLOCK: a named push of a branch that isn't checked out, whose ledger cites a commit only the checked-out branch holds" "1 1" "$(git -C "$T/cr" push -q origin h2 > "$T/cr.out" 2>&1; echo $?) $(grep -c "$OTH is not in .*history" "$T/cr.out")"
 printf 'R1.1 blocker fixed in %s\nRound: 2\n' "$OWN" > "$T/dv.ledger.md"
 check "the same push passes when the ledger cites a commit of the pushed branch" 0 "$(git -C "$T/cr" push -q origin h2 > "$T/cr.out" 2>&1; echo $?)"
