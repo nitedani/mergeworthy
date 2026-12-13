@@ -3778,8 +3778,8 @@ check "a worktree's own branch tracking the PR's local branch shares its records
 git -C "$P" checkout -q -b child2 feat
 check "a branch without its own preflight and approach is told, for each, how to share the PR branch's records" "1 1" \
   "$(pfcommit | grep -c "pr-steps preflight\` record.*git branch -u") $(pfcommit "$(printf 'pr-steps preflight %s && git commit -m x' "'none, because x'")" | grep -c "pr-steps approach\` record.*git branch -u")"
-# an implementer's session, briefed on the PR branch's approach, shares that branch's records before its own branch tracks it (#69's stacked branch doesn't)
-pfs() { printf '{"type":"user","message":{"role":"user","content":"Act as the implementation sub-agent.\\n\\nYour brief is the file %s. Read it fully and do exactly what it says."}}\n' "$T/brief-impl.md" > "$T/impl.jsonl"
+# an implementer's session, briefed on the PR branch's approach in its first prompt after a meta entry, shares that branch's records before its own branch tracks it (#69's stacked branch doesn't)
+pfs() { printf '{"type":"user","isMeta":true,"message":{"role":"user","content":"<local-command-caveat>Caveat</local-command-caveat>"}}\n{"type":"user","message":{"role":"user","content":"Act as the implementation sub-agent.\\n\\nYour brief is the file %s. Read it fully and do exactly what it says."}}\n' "$T/brief-impl.md" > "$T/impl.jsonl"
   printf 'You implement the fix in %s.\n%s\n' "$P" "$1" > "$T/brief-impl.md"
   # each hook's exit status, then whether its refusal names a missing preflight or approach; the commit's identity is computed, so the identity check passes it
   python3 -c 'import json,sys; print(json.dumps({"tool_name":"Edit","tool_input":{"file_path":sys.argv[1]},"cwd":sys.argv[2],"transcript_path":sys.argv[3]}))' "$P/a.ts" "$T" "$T/impl.jsonl" | python3 "$R/hooks/pre-design-gate.py" 2>"$T/pfs.err"; printf '%s %s ' $? "$(grep -c 'pr-steps preflight\|pr-steps approach' "$T/pfs.err")"

@@ -1,6 +1,6 @@
 """The step records pr-steps writes under ~/.claude/pr-steps and the hooks read: one file per commit (quick, the converge steps, gates,
 union) and one per repo and branch (preflight, approach)."""
-import hashlib, itertools, json, os, re, subprocess, sys
+import hashlib, os, re, subprocess, sys
 from shellcmd import folder
 
 STORE = os.path.expanduser('~/.claude/pr-steps')
@@ -47,14 +47,11 @@ def recorded_approach(record):
 def briefed_approach(transcript):
     """The real path of the approach.md that the session's first prompt, with the brief files it executes, names on an `Approach:` line
     (delegate/implementer.md), or None."""
-    import launch  # only the hooks read briefs, not bin/pr-steps
+    import agent_jobs, launch  # only the hooks read briefs, not bin/pr-steps
     try:
-        with open(transcript, errors='replace') as f:
-            entry = next((j for l in itertools.islice(f, 100) if (j := json.loads(l)).get('type') == 'user'), None)
-    except (OSError, ValueError):
+        text = agent_jobs.head(transcript)[0]
+    except OSError:
         return None
-    said = (entry or {}).get('message', {}).get('content')
-    text = said if isinstance(said, str) else '\n'.join(c.get('text', '') for c in said or [] if isinstance(c, dict))
     m = launch.Brief(text).approach
     return m and os.path.realpath(os.path.expanduser(m[1] or m[2] or m[3] or m[4]))
 
