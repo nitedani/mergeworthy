@@ -4524,6 +4524,12 @@ git -C "$T/cr" checkout -q -b h2 origin/main; git -C "$T/cr" commit -q --allow-e
 echo ten > "$T/cr/skills/a/SKILL.md"; git -C "$T/cr" commit -qam 'skill: ten' -m "Cold-read: $T/dv.md"
 printf 'Two blockers remain\n' > "$T/dv.md"; printf 'R1.1 blocker fixed in %s\nRound: 2\n' "$OTH" > "$T/dv.ledger.md"
 git -C "$T/cr" checkout -q h1
+# a round-numbered record shares the loop's one ledger
+git -C "$T/cr" checkout -q -b h3 origin/main; echo eleven > "$T/cr/skills/a/SKILL.md"; git -C "$T/cr" commit -qam 'skill: eleven' -m "Cold-read: $T/shape-r2.out"
+printf 'Two blockers remain\n' > "$T/shape-r2.out"
+r1=$(git -C "$T/cr" push -q origin h3 > "$T/cr.out" 2>&1; echo $?); r2=$(grep -c "shape-r2.out: no line that is exactly CLEAN and no .*shape-r2.ledger.md" "$T/cr.out")
+printf 'R1.1 blocker declined: harmless\nRound: 2\n' > "$T/shape.ledger.md"
+check "BLOCK: a round-numbered .out record with no ledger, naming the ledger sought; with the loop's shared closing ledger it passes" "1 1 0" "$r1 $r2 $(git -C "$T/cr" push -q origin h3 > "$T/cr.out" 2>&1; echo $?)"
 check "BLOCK: a named push of a branch that isn't checked out, whose ledger cites a commit only the checked-out branch holds" "1 1" "$(git -C "$T/cr" push -q origin h2 > "$T/cr.out" 2>&1; echo $?) $(grep -c "$OTH is not in .*history" "$T/cr.out")"
 printf 'R1.1 blocker fixed in %s\nRound: 2\n' "$OWN" > "$T/dv.ledger.md"
 check "the same push passes when the ledger cites a commit of the pushed branch" 0 "$(git -C "$T/cr" push -q origin h2 > "$T/cr.out" 2>&1; echo $?)"
