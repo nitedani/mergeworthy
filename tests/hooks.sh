@@ -3778,6 +3778,14 @@ check "a worktree's own branch tracking the PR's local branch shares its records
 git -C "$P" checkout -q -b child2 feat
 check "a branch without its own preflight and approach is told, for each, how to share the PR branch's records" "1 1" \
   "$(pfcommit | grep -c "pr-steps preflight\` record.*git branch -u") $(pfcommit "$(printf 'pr-steps preflight %s && git commit -m x' "'none, because x'")" | grep -c "pr-steps approach\` record.*git branch -u")"
+# an implementer's session, briefed on the PR branch's approach, shares that branch's records before its own branch tracks it (#69's stacked branch doesn't)
+pfs() { printf '{"type":"user","message":{"role":"user","content":"Act as the implementation sub-agent.\\n\\nYour brief is the file %s. Read it fully and do exactly what it says."}}\n' "$T/brief-impl.md" > "$T/impl.jsonl"
+  printf 'You implement the fix in %s.\n%s\n' "$P" "$1" > "$T/brief-impl.md"
+  printf '%s %s\n' "$(python3 -c 'import json,sys; print(json.dumps({"tool_name":"Edit","tool_input":{"file_path":sys.argv[1]},"cwd":sys.argv[2],"transcript_path":sys.argv[3]}))' "$P/a.ts" "$T" "$T/impl.jsonl" | python3 "$R/hooks/pre-design-gate.py" 2>/dev/null; echo $?)" \
+    "$(python3 -c 'import json,sys; print(json.dumps({"tool_input":{"command":"git commit -m x"},"cwd":sys.argv[1],"transcript_path":sys.argv[2]}))' "$P" "$T/impl.jsonl" | python3 "$R/hooks/pre-bash-guard.py" 2>&1 >/dev/null | grep -c 'pr-steps preflight\|pr-steps approach')"; }
+git -C "$P" checkout -q -b impl2 feat
+check "an implementer session briefed on the recorded branch's approach edits and commits on its own branch at it; briefed on another approach, or on none, it waits" "0 0 2 1 2 1" \
+  "$(pfs "Approach: $T/approach.md") $(pfs "Approach: $T/other-approach.md") $(pfs 'No approach here.')"
 git -C "$P" checkout -q feat
 git -C "$P" checkout -q -b other
 check "BLOCK: another branch needs its own preflight" 2 "$(pfedit "$P/a.ts")"

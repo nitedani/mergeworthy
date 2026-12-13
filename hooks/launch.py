@@ -12,6 +12,8 @@ MW = os.path.abspath(os.path.expanduser('~/.mergeworthy')) + os.sep
 READ_ONLY = (MW + 'current' + os.sep, MW + 'projects' + os.sep)
 MD = r'(?<![\w.~/-])(~?/[^\s`\'"]+\.md)\b'
 PATH = r'~?/[^\s`\'"()<>,;]+'
+# an implementer brief's `Approach: <abs path of approach.md>` (delegate/implementer.md): the path in one of groups 1-4, the rest of the line in 5
+APPROACH = re.compile(r'''^[ \t>*-]*Approach:\s*(?:`([^`\n]+?\.md)`|"([^"\n]+?\.md)"|'([^'\n]+?\.md)'|(\S+\.md)\b)(.*)$''', re.M)
 
 
 def obj(v):
@@ -119,6 +121,7 @@ class Brief:
         # where the change goes (`work only in <p>`, `implement the fix in <p>`), not a checkout it names for reference
         self.targets = checkouts(bound(self.brief, r'implement|work|edit|build|fix|in the checkout'))
         self.worktrees = [c for c in self.checkouts if os.path.isfile(os.path.join(c, '.git'))]
+        self.approach = APPROACH.search(self.brief)
 
 
 def parse(ti):
