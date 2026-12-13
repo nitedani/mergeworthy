@@ -263,7 +263,7 @@ Read-only commands pass.
 
 ### `.githooks/pre-push` (this repo)
 
-Before `tests/all.sh`, it refuses a push in which a commit changing `skills/` or `always-on.md` has no `Cold-read: <path>` trailer naming an existing file (the cold read's record, `rules` step 4), in it or in a later commit of the push, naming each such commit.
+Before `tests/all.sh`, it refuses a push in which a commit changing `skills/` or `always-on.md` has no `Cold-read: <path>` trailer, in it or in a later commit of the push, naming the cold read's record (`rules` step 4) that holds a line that is exactly `CLEAN` or has a ledger beside it (`<path minus .md>.ledger.md`) that `hooks/ledger.py` passes, naming each such commit and why each trailer's record doesn't count.
 
 ### `netns-run`
 

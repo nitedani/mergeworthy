@@ -3391,7 +3391,7 @@ GD="$T/prsd"; mkdir -p "$GD/skills/a"; git -C "$GD" init -q -b main; echo a > "$
 git -C "$GD" update-ref refs/remotes/origin/main HEAD; git -C "$GD" checkout -q -b fix; echo b >> "$GD/skills/a/SKILL.md"; git -C "$GD" -c user.name=t -c user.email=t@t commit -qam b
 prsd() { (cd "$GD" && bash "$R/bin/pr-steps" small "$@" 2>"$T/prsd.err" >/dev/null; echo $?); }
 r1=$(prsd "$T/sr1.md"); r1="$r1 $(grep -c 'no cold read' "$T/prsd.err")"
-echo record > "$T/sd-cold.md"; git -C "$GD" -c user.name=t -c user.email=t@t commit -q --allow-empty -m c -m "Cold-read: $T/sd-cold.md"
+echo CLEAN > "$T/sd-cold.md"; git -C "$GD" -c user.name=t -c user.email=t@t commit -q --allow-empty -m c -m "Cold-read: $T/sd-cold.md"
 check "pr-steps small on a diff of docs alone: BLOCK naming the cold read with no Cold-read trailer, records with one" "1 1 0" "$r1 $(prsd "$T/sr1.md")"
 echo x > "$GD/pnpm-lock.yaml"; git -C "$GD" add pnpm-lock.yaml; git -C "$GD" -c user.name=t -c user.email=t@t commit -q -m lock
 check "BLOCK: pr-steps small on docs and a lockfile without a test, though a commit carries a cold read" "1 1" "$(prsd "$T/sr1.md") $(grep -c 'adds or changes no test' "$T/prsd.err")"
@@ -4496,7 +4496,7 @@ crpush() { git -C "$T/cr" push -q origin main > "$T/cr.out" 2>&1; echo $?; }
 echo one > "$T/cr/skills/a/SKILL.md"; git -C "$T/cr" add skills; git -C "$T/cr" commit -qm 'skill: one'
 echo two > "$T/cr/always-on.md"; git -C "$T/cr" add always-on.md; git -C "$T/cr" commit -qm 'rules: two' -m "Cold-read: $T/missing.md"
 check "BLOCK: a new branch's skill and always-on.md commits with no Cold-read trailer naming an existing file, naming both" "1 1 1 0" "$(crpush) $(grep -c 'skill: one' "$T/cr.out") $(grep -c 'rules: two' "$T/cr.out") $(grep -c ' base$' "$T/cr.out")"
-echo record > "$T/coldread.md"; echo three > "$T/cr/other"; git -C "$T/cr" add other; git -C "$T/cr" commit -qm later -m "Cold-read: $T/coldread.md"
+echo CLEAN > "$T/coldread.md"; echo three > "$T/cr/other"; git -C "$T/cr" add other; git -C "$T/cr" commit -qm later -m "Cold-read: $T/coldread.md"
 check "a later commit of the same push with the trailer covers them" 0 "$(crpush)"
 echo four > "$T/cr/skills/a/SKILL.md"; git -C "$T/cr" commit -qam 'skill: four' -m "Cold-read: $T/coldread.md"
 echo five > "$T/cr/skills/a/SKILL.md"; git -C "$T/cr" commit -qam 'skill: five'
@@ -4507,8 +4507,19 @@ git clone -q -b main "$T/cr.git" "$T/cr2"; echo squash > "$T/cr2/skills/a/SKILL.
 git -C "$T/cr" fetch -q; git -C "$T/cr" merge -q origin/main -m 'Merge main'
 check "a merged main's squash commit, already on a remote-tracking ref, needs no trailer of the push" "0 Merge main" \
   "$(git -C "$T/cr" push -q origin f > "$T/cr.out" 2>&1; echo $?) $(git -C "$T/cr.git" log -1 --format=%s f)"
+# a trailer counts only when its record is exactly CLEAN or closed by the ledger beside it
+printf 'Two blockers remain\nR1.1 blocker fixed in %s\n' "$(git -C "$T/cr" rev-parse --short HEAD)" > "$T/open.md"
+git -C "$T/cr" checkout -qb g origin/main; echo seven > "$T/cr/skills/a/SKILL.md"
+git -C "$T/cr" commit -qam 'skill: seven' -m "Cold-read: $T/open.md"
+crpushg() { git -C "$T/cr" push -q origin g > "$T/cr.out" 2>&1; echo $?; }
+check "BLOCK: a trailer naming a findings report with no ledger, naming the record and what it lacks" "1 1 1" "$(crpushg) $(grep -c "$T/open.md: no line that is exactly CLEAN" "$T/cr.out") $(grep -c 'skill: seven' "$T/cr.out")"
+printf 'R1.1 blocker fixed in %s\nR2.1 should declined: harmless\nRound: 2\n' "$(git -C "$T/cr" rev-parse --short HEAD~1)" > "$T/open.ledger.md"
+check "the same record with a closing ledger beside it passes" 0 "$(crpushg)"
+printf 'R1.1 blocker open\nRound: 2\n' > "$T/open.ledger.md"
+git -C "$T/cr" commit -q --allow-empty -m 'skill: eight' -m "Cold-read: $T/open.md"; echo eight > "$T/cr/skills/a/SKILL.md"; git -C "$T/cr" commit -qam 'skill: nine' -m "Cold-read: $T/open.md"
+check "BLOCK: a ledger that leaves a blocker open, naming the ledger's first problem" "1 1" "$(crpushg) $(grep -c 'open.ledger.md: R1.1 blocker open  <- an open blocker' "$T/cr.out")"
 # pre-push on a checkout without node_modules: tests/all.sh names the install command, and each push keeps its own log
-mkdir -p "$T/pp/tests"; cp -r "$R/.githooks" "$T/pp/"; cp "$R/tests/all.sh" "$T/pp/tests/"
+mkdir -p "$T/pp/tests" "$T/pp/hooks"; cp -r "$R/.githooks" "$T/pp/"; cp "$R/hooks/ledger.py" "$T/pp/hooks/"; cp "$R/tests/all.sh" "$T/pp/tests/"
 pp() { TMPDIR="$T/pplogs" sh "$T/pp/.githooks/pre-push" </dev/null | sed -n 's/.*see //p'; }
 mkdir -p "$T/pplogs"; L1=$(pp); L2=$(pp)
 check "pre-push: two failed pushes keep two logs, each naming the install command" "2 1 1" "$(ls "$T/pplogs" | wc -l) $(grep -c 'pnpm install' "$L1") $([ -n "$L1" ] && [ "$L1" != "$L2" ] && grep -c 'pnpm install' "$L2")"
