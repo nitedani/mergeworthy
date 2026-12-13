@@ -3781,10 +3781,11 @@ check "a branch without its own preflight and approach is told, for each, how to
 # an implementer's session, briefed on the PR branch's approach, shares that branch's records before its own branch tracks it (#69's stacked branch doesn't)
 pfs() { printf '{"type":"user","message":{"role":"user","content":"Act as the implementation sub-agent.\\n\\nYour brief is the file %s. Read it fully and do exactly what it says."}}\n' "$T/brief-impl.md" > "$T/impl.jsonl"
   printf 'You implement the fix in %s.\n%s\n' "$P" "$1" > "$T/brief-impl.md"
-  printf '%s %s\n' "$(python3 -c 'import json,sys; print(json.dumps({"tool_name":"Edit","tool_input":{"file_path":sys.argv[1]},"cwd":sys.argv[2],"transcript_path":sys.argv[3]}))' "$P/a.ts" "$T" "$T/impl.jsonl" | python3 "$R/hooks/pre-design-gate.py" 2>/dev/null; echo $?)" \
-    "$(python3 -c 'import json,sys; print(json.dumps({"tool_input":{"command":"git commit -m x"},"cwd":sys.argv[1],"transcript_path":sys.argv[2]}))' "$P" "$T/impl.jsonl" | python3 "$R/hooks/pre-bash-guard.py" 2>&1 >/dev/null | grep -c 'pr-steps preflight\|pr-steps approach')"; }
+  # each hook's exit status, then whether its refusal names a missing preflight or approach; the commit's identity is computed, so the identity check passes it
+  python3 -c 'import json,sys; print(json.dumps({"tool_name":"Edit","tool_input":{"file_path":sys.argv[1]},"cwd":sys.argv[2],"transcript_path":sys.argv[3]}))' "$P/a.ts" "$T" "$T/impl.jsonl" | python3 "$R/hooks/pre-design-gate.py" 2>"$T/pfs.err"; printf '%s %s ' $? "$(grep -c 'pr-steps preflight\|pr-steps approach' "$T/pfs.err")"
+  python3 -c 'import json,sys; print(json.dumps({"tool_input":{"command":"id=42; git -c user.name=me -c user.email=${id}+me@users.noreply.github.com commit -m x"},"cwd":sys.argv[1],"transcript_path":sys.argv[2]}))' "$P" "$T/impl.jsonl" | python3 "$R/hooks/pre-bash-guard.py" 2>"$T/pfs.err" >/dev/null; printf '%s %s\n' $? "$(grep -c 'pr-steps preflight\|pr-steps approach' "$T/pfs.err")"; }
 git -C "$P" checkout -q -b impl2 feat
-check "an implementer session briefed on the recorded branch's approach edits and commits on its own branch at it; briefed on another approach, or on none, it waits" "0 0 2 1 2 1" \
+check "an implementer session briefed on the recorded branch's approach edits and commits on its own branch at it; briefed on another approach, or on none, it waits" "0 0 0 0 2 1 2 1 2 1 2 1" \
   "$(pfs "Approach: $T/approach.md") $(pfs "Approach: $T/other-approach.md") $(pfs 'No approach here.')"
 git -C "$P" checkout -q feat
 git -C "$P" checkout -q -b other
