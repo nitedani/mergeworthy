@@ -77,6 +77,29 @@ check "sessions: an Antigravity log's typed turn is listed; a turn not typed, or
 check "sessions: a feedback memory file written since --since is listed with its description, an older one isn't" "1 0" \
   "$(echo "$out" | grep -c '^~/.claude/projects/p/memory/feedback_push.md'$'\t''.*'$'\t''never ask before a push$') $(echo "$out" | grep -c feedback_old)"
 rm -r "$HOME/.mergeworthy/agy" "$HOME/.claude/projects/p/memory"
+# a log written in the window lists the turns typed in it; a T3-wrapped Antigravity request is its text; an archived Codex log is read
+mkdir -p "$HOME/.mergeworthy/agy" "$HOME/.codex/archived_sessions/2026"
+python3 - "$HOME" "$(iso '-5 days')" "$(iso '-1 hours')" <<'EOF'
+import json, sys, os
+home, old, new = sys.argv[1:]
+with open(os.path.join(home, '.claude/projects/p/w1.jsonl'), 'w') as f:
+    for e in [{'type': 'user', 'timestamp': old, 'message': {'role': 'user', 'content': 'an old turn'}},
+              {'type': 'user', 'message': {'role': 'user', 'content': 'a turn with no time'}},
+              {'type': 'user', 'timestamp': new, 'message': {'role': 'user', 'content': 'a new turn'}}]:
+        f.write(json.dumps(e) + '\n')
+wrapped = '<t3_code_instructions>\nStop the dev servers you started.\n</t3_code_instructions><user_request>\nfix the build\n</user_request><runtime_info>x</runtime_info>'
+with open(os.path.join(home, '.mergeworthy/agy/w2.jsonl'), 'w') as f:
+    f.write(json.dumps({'type': 'user', 'timestamp': new, 'promptSource': 'typed', 'message': {'role': 'user', 'content': wrapped}}) + '\n')
+with open(os.path.join(home, '.codex/archived_sessions/2026/w3.jsonl'), 'w') as f:
+    f.write(json.dumps({'timestamp': new, 'type': 'event_msg', 'payload': {'type': 'user_message', 'message': 'archived turn'}}) + '\n')
+EOF
+out=$(python3 "$R/bin/steward" sessions --since "$(iso '-1 day')")
+check "sessions: a turn typed before the window is left out of a log written in it, still counted; one typed in it, or with no time, is listed" "0 1 1 1" \
+  "$(echo "$out" | grep -c 'w1.jsonl:1') $(echo "$out" | grep -c 'w1.jsonl:3'$'\t''turn'$'\t''a new turn') $(echo "$out" | grep -c 'w1.jsonl:2'$'\t''turn'$'\t''a turn with no time') $(echo "$out" | grep -c $'\t3 turns\t')"
+check "sessions: a T3-wrapped Antigravity request is a turn with the request's text, its instructions' Stop no correction" "1 0" \
+  "$(echo "$out" | grep -c 'w2.jsonl:1'$'\t''turn'$'\t''fix the build$') $(echo "$out" | grep -c 'w2.jsonl:1'$'\t''correction')"
+check "sessions: a Codex log in archived_sessions is listed with its turn" 1 "$(echo "$out" | grep -c 'archived_sessions/2026/w3.jsonl:1'$'\t''turn'$'\t''archived turn')"
+rm -r "$HOME/.mergeworthy/agy" "$HOME/.codex/archived_sessions" "$HOME/.claude/projects/p/w1.jsonl"
 check "sessions: a log older than --since is left out" 0 "$(python3 "$R/bin/steward" sessions --since "$(iso '+1 hour')" | grep -c jsonl)"
 check "a bare date steward reads (--since) is local midnight, as before its helpers moved to gh_common: 23:00 UTC the day before at UTC+1" 2026-10-29T23:00:00Z \
   "$(TZ=Etc/GMT-1 python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from gh_common import epoch, iso; print(iso(epoch("2026-10-30")))' "$R/hooks")"
@@ -224,7 +247,7 @@ touch -d '-1 minute' "$HOME/.claude/projects/p/s1.jsonl" "$HOME/.codex/sessions/
 PATH="$T/bin:$PATH" python3 "$R/bin/steward" done "$S" 2 replies, 1 PR
 check "done: the pass's time and summary end passes.txt, and the next window starts there" "2 replies, 1 PR|0" "$(tail -1 "$S/passes.txt" | cut -d' ' -f2-)|$(python3 "$R/bin/steward" sessions "$S" | grep -c "^~")"
 # round: gh-watch-start --round on the folder with each open PR of yours (steward_line adds the mergeworthy repo for a declared folder)
-SB="$T/sbin"; mkdir -p "$SB" "$T/hooks"; cp "$R/bin/steward" "$SB/"; cp "$R/hooks/gh_common.py" "$R/hooks/steward.py" "$R/hooks/t3_tasks.py" "$R/hooks/session_catalog.py" "$T/hooks/"; printf '#!/bin/sh
+SB="$T/sbin"; mkdir -p "$SB" "$T/hooks"; cp "$R/bin/steward" "$SB/"; cp "$R/hooks/gh_common.py" "$R/hooks/agy.py" "$R/hooks/steward.py" "$R/hooks/t3_tasks.py" "$R/hooks/session_catalog.py" "$T/hooks/"; printf '#!/bin/sh
 echo "$@" > "%s/args"
 ' "$T" > "$SB/gh-watch-start"; chmod +x "$SB/gh-watch-start"
 printf '#!/bin/sh

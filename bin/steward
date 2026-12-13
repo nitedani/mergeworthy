@@ -13,7 +13,7 @@ that `round` writes <folder>'s watcher files, `metrics` appends its records to <
   lines not done nor held (a holding or drafting line whose ETA is ahead), FOLLOW-UP and MAINTAINER REVIEW events without a verdict in followups-sorted.txt, PROMISED lines not DONE.
   One `<folder> (<watcher>, <session>)\t<kind>\t<line>` per item.
 - sessions: this machine's Claude Code, Codex and Antigravity logs written since --since (default: the folder's last pass, else 7 days):
-  tokens, turns, hours, the PRs they name, and each message the owner typed, with its line, marked `correction` when it likely
+  tokens, turns, hours, the PRs they name, and each message the owner typed since --since (Codex's archived logs too), with its line, marked `correction` when it likely
   corrects the agent, else `turn`; then the feedback memory files (~/.claude/projects/*/memory/feedback_*.md) written since. Paths relative to ~.
 - metrics: the PRs the author opened (default: each github.com account gh is logged in to; of the active one's, only those whose body
   starts with an agent's badge) settled (merged or closed)
@@ -28,6 +28,7 @@ import glob, json, os, re, statistics, subprocess, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', 'hooks'))
 from gh_common import BADGE, MAINTAINER, epoch, gh_output, gh_pages, iso, own_accounts, read, search
 from steward import sorted_as, sorted_verdicts
+from agy import REQUEST
 
 HOME = os.path.expanduser('~')
 NOW = time.time()
@@ -97,10 +98,12 @@ def owed():
 
 def typed(e, agy=False):
     """The text a person typed in one log line: Claude Code's user message (not a tool result or a hook's), Codex's user message,
-    Antigravity's user message with promptSource typed."""
+    Antigravity's user message with promptSource typed (the request alone when T3 wrapped it in its instructions)."""
     m = e.get('message') if isinstance(e.get('message'), dict) else {}
     if agy:
-        return m.get('content') if e.get('promptSource') == 'typed' and isinstance(m.get('content'), str) else ''
+        c = m.get('content') if e.get('promptSource') == 'typed' and isinstance(m.get('content'), str) else ''
+        r = REQUEST.search(c)  # T3 wraps the request in its instructions, which are not what the owner typed
+        return r.group(2) if r and r.group(1) else c
     if e.get('isMeta'):
         return ''  # text the harness injects (a skill's), not the user's
     if e.get('type') == 'user' and m.get('role', 'user') == 'user':
@@ -113,8 +116,8 @@ def typed(e, agy=False):
     return ''
 
 
-def session(path):
-    """One log's numbers: start, end, turns, tokens (None when it records no usage, as Antigravity's), the PRs it names, and the owner's turns as (line, likely a correction, text)."""
+def session(path, since):
+    """One log's numbers: start, end, turns, tokens (None when it records no usage, as Antigravity's), the PRs it names, and the owner's turns typed since then as (line, likely a correction, text); a turn with no timestamp is kept."""
     s = {'path': path.replace(HOME, '~', 1), 'start': None, 'end': None, 'turns': 0, 'tokens': 0, 'prs': {}, 'owner': []}
     codex_total, counted, metered = 0, set(), False
     with open(path, errors='replace') as f:
@@ -144,7 +147,7 @@ def session(path):
             t = typed(e, path.startswith(AGY + os.sep))
             if t.strip():
                 s['turns'] += 1
-                if not NOT_OWNER.match(t):
+                if not NOT_OWNER.match(t) and not (isinstance(ts, str) and ts[:4].isdigit() and epoch(ts) < since):
                     s['owner'].append((n, bool(CORRECTION.search(t)), ' '.join(t.split())[:160]))
     s['tokens'] = s['tokens'] + codex_total if metered else None
     s['hours'] = round((epoch(s['end']) - epoch(s['start'])) / 3600, 2) if s['start'] and s['end'] else None
@@ -153,7 +156,8 @@ def session(path):
 
 def logs(since):
     paths = glob.glob(os.path.join(HOME, '.claude', 'projects', '**', '*.jsonl'), recursive=True) + \
-        glob.glob(os.path.join(HOME, '.codex', 'sessions', '**', '*.jsonl'), recursive=True) + glob.glob(os.path.join(AGY, '*.jsonl'))
+        glob.glob(os.path.join(HOME, '.codex', 'sessions', '**', '*.jsonl'), recursive=True) + \
+        glob.glob(os.path.join(HOME, '.codex', 'archived_sessions', '**', '*.jsonl'), recursive=True) + glob.glob(os.path.join(AGY, '*.jsonl'))
     return sorted(p for p in paths if os.path.getmtime(p) >= since)
 
 
@@ -161,7 +165,7 @@ def sessions(since):
     if os.path.isdir(os.path.join(HOME, '.t3', 'userdata')):
         print("# T3 threads run Claude Code, Codex or Antigravity: their logs are the ones below")
     for p in logs(since):
-        s = session(p)
+        s = session(p, since)
         print(f"{s['path']}\t{s['start']}\t{s['hours']}h\t{s['turns']} turns\t{'unknown' if s['tokens'] is None else s['tokens']} tokens\t{' '.join(sorted(s['prs']))}")
         for n, correction, t in s['owner']:
             print(f"    {s['path']}:{n}\t{'correction' if correction else 'turn'}\t{t}")
@@ -266,7 +270,7 @@ def costs(since):
     """{PR key: [tokens, turns, session hours]} of the local sessions since then, each counted for the PR it names more than any other."""
     cost = {}
     for p in logs(since):
-        s = session(p)
+        s = session(p, since)
         most = [pr for pr, n in s['prs'].items() if n == max(s['prs'].values())]
         if len(most) == 1:  # an orchestrator naming many PRs isn't each one's cost
             c = cost.setdefault(most[0], [None, 0, 0.0])  # tokens stay unknown until a session naming the PR records usage
