@@ -53,7 +53,8 @@ def briefed_branch(d, transcript):
     if not (briefed := briefed_approach(d, transcript)):
         return None
     root = os.path.realpath(os.path.join(d, git(d, 'rev-parse', '--git-common-dir')))
-    named = {branch_name(r): r for r in git(d, 'for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes').split()
+    # refs/heads sort last, so a local branch wins over a remote-tracking one of its name
+    named = {branch_name(r): r for r in git(d, 'for-each-ref', '--sort=-refname', '--format=%(refname)', 'refs/heads', 'refs/remotes').split()
              if os.path.exists(p := record(root, 'approach', branch_name(r))) and recorded_approach(p) == briefed}
     if len(named) != 1:
         return None
