@@ -42,17 +42,16 @@ def branch_record(d, kind, branch=None, transcript=None):
     # a worktree on its own local branch tracking the PR's branch, pushed (refs/remotes/<remote>/…) or local, shares that branch's records
     up = branch_name(git(d, 'for-each-ref', '--format=%(upstream)', f'refs/heads/{branch}'))
     found = next((record(root, kind, b) for b in (branch, up) if b and os.path.exists(record(root, kind, b))), None)
-    return found or record(root, kind, transcript and briefed_branch(d, transcript) or branch)
+    return found or record(root, kind, transcript and briefed_branch(d, root, transcript) or branch)
 
 
 @functools.cache  # the preflight and approach checks of one hook call ask alike
-def briefed_branch(d, transcript):
-    """The clone's only branch whose approach record names the approach the session at transcript was briefed on for this checkout
-    (briefed_approach), when HEAD at d shares a commit with it beyond a known base_ref; else None. So an implementer's own branch, not yet
-    tracking the PR's, shares its records, and a stacked branch's session names no approach of its parent."""
+def briefed_branch(d, root, transcript):
+    """The only branch of the clone at git directory root whose approach record names the approach the session at transcript was briefed
+    on for this checkout (briefed_approach), when HEAD at d shares a commit with it beyond a known base_ref; else None. So an implementer's
+    own branch, not yet tracking the PR's, shares its records, and a stacked branch's session names no approach of its parent."""
     if not (briefed := briefed_approach(d, transcript)):
         return None
-    root = os.path.realpath(os.path.join(d, git(d, 'rev-parse', '--git-common-dir')))
     # refs/heads sort last, so a local branch wins over a remote-tracking one of its name
     named = {branch_name(r): r for r in git(d, 'for-each-ref', '--sort=-refname', '--format=%(refname)', 'refs/heads', 'refs/remotes').split()
              if os.path.exists(p := record(root, 'approach', branch_name(r))) and recorded_approach(p) == briefed}
