@@ -2,7 +2,7 @@
 """ledger.py [--post] <ledger> [<checkout>]: exits 0 when a review loop's ledger (delegate §Review rounds: `<id> <label> <outcome>`, ids
 R<round>.<n> from a finding's first round, and a line `Round: <N>` naming the last completed round) closes a round 2 or later whose
 verdict wasn't clean: the completed round is the larger of `Round: <N>` and the highest id round, each finding of every round is
-`fixed in <sha>` with the sha in the checkout's HEAD history, `declined: <why>` or `listed: <where>`, and no blocker of any round
+`fixed in <sha>` with the sha in the checkout's HEAD history (problems()'s `head` ref instead), `declined: <why>` or `listed: <where>`, and no blocker of any round
 is listed or open; a row whose id (a word starting with a letter, with a digit) isn't R<round>.<n> stands too. With --post
 (gate-pass) `fixed in r<N>`, a later round up to the completed one that confirmed the fix, closes a finding too. Without it,
 `fixed in <draft>.md` (ledger-relative) closes a finding while <draft>.md.gate's first line is its current sha256.
@@ -19,7 +19,7 @@ def gated(draft):
     except OSError: return False
 
 
-def problems(path, checkout='.', post=False):
+def problems(path, checkout='.', post=False, head='HEAD'):
     fix = 'fixed in r<N>' if post else 'fixed in <sha>'
     try: text = open(path, errors='replace').read()
     except OSError as e: return [f'{path}: {e.strerror}']
@@ -35,11 +35,11 @@ def problems(path, checkout='.', post=False):
         if op and op.endswith('.md'): body = not post and os.path.join(os.path.dirname(path), op)
         elif op and re.fullmatch(r'[0-9a-f]{7,40}', op): fixed = op
         elif op and post and (r := re.fullmatch(r'r(\d+)', op)): confirmed = int(m[1]) < int(r[1]) <= last
-        closed = confirmed or body and gated(body) or fixed and subprocess.run(['git', '-C', checkout, 'merge-base', '--is-ancestor', fixed, 'HEAD'], capture_output=True).returncode == 0
+        closed = confirmed or body and gated(body) or fixed and subprocess.run(['git', '-C', checkout, 'merge-base', '--is-ancestor', fixed, head], capture_output=True).returncode == 0
         if body and not closed:
             out.append(f'{m[0].strip()}  <- {op} has no gate-pass record of its current text')
         elif fixed and not closed:
-            out.append(f'{m[0].strip()}  <- {fixed} is not in HEAD\'s history')
+            out.append(f'{m[0].strip()}  <- {fixed} is not in {head}\'s history')
         elif m[2].lower() == 'blocker' and not closed and not m[3].startswith('declined:'):
             out.append(f'{m[0].strip()}  <- an open blocker keeps the PR in draft')
         elif not closed and not re.match(r'(declined|listed):\s*\S', m[3]):
