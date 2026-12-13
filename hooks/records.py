@@ -52,16 +52,19 @@ def briefed_branch(d, root, transcript):
     implementer's own branch, not yet tracking the PR's, shares its records, and a stacked branch's session names no approach of its parent."""
     if not (briefed := briefed_approach(d, transcript)) or not (base := base_ref(d)):
         return None
-    shares = lambda ref: (fork := git(d, 'merge-base', 'HEAD', ref)) and subprocess.run(
-        ['git', '-C', d, 'merge-base', '--is-ancestor', fork, base]).returncode == 1
-    # for-each-ref lists by refname: local branches first, so one wins over a stale remote-tracking ref of its name
-    return next((branch_name(r) for r in git(d, 'for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes').split()
-                 if os.path.exists(p := record(root, 'approach', branch_name(r))) and recorded_approach(p) == briefed and shares(r)), None)
+    for ref in git(d, 'for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes').split():
+        p = record(root, 'approach', branch_name(ref))
+        if not os.path.exists(p) or recorded_approach(p) != briefed:
+            continue
+        fork = git(d, 'merge-base', 'HEAD', ref)
+        if fork and subprocess.run(['git', '-C', d, 'merge-base', '--is-ancestor', fork, base]).returncode == 1:
+            return branch_name(ref)
+    return None
 
 
-def recorded_approach(record):
-    """The real path of the approach.md an approach record's newest line names, or None."""
-    rows = [l.split() for l in open(record) if len(l.split()) >= 3]
+def recorded_approach(path):
+    """The real path of the approach.md that the newest line of the approach record at path names, or None."""
+    rows = [l.split() for l in open(path) if len(l.split()) >= 3]
     return os.path.realpath(rows[-1][1]) if rows else None
 
 
