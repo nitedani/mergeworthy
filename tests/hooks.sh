@@ -3805,6 +3805,10 @@ git -C "$P" worktree remove --force "$T/pf-wt"
 git -C "$P" worktree add -q -b t3/abc "$T/t3wt" feat; git -C "$T/t3wt" switch -q -C impl-c "$(git -C "$P" rev-parse feat)"
 check "a session started in T3's isolation worktree, briefed on the clone's checkout, edits and commits there with the recorded branch's records" "0 0 0 0" "$(pfs "Approach: $T/approach.md" "$T/t3wt" "$P" "$T/t3wt")"
 git -C "$P" worktree remove --force "$T/t3wt"
+git -C "$P" worktree add -q -b impl-a "$T/impl-a" feat; (cd "$T/impl-a" && bash "$R/bin/pr-steps" preflight 'none, because x' >/dev/null && bash "$R/bin/pr-steps" approach "$T/approach.md" >/dev/null)
+git -C "$P" worktree add -q -b impl-b "$T/impl-b" feat
+check "a second implementer of the PR, after the first recorded the same approach on its own branch, edits and commits with those records" "0 0 0 0" "$(pfs "Approach: $T/approach.md" "$T/impl-b" "$T/impl-b")"
+git -C "$P" worktree remove --force "$T/impl-a"; git -C "$P" worktree remove --force "$T/impl-b"
 git -C "$P" checkout -q feat
 git -C "$P" checkout -q -b other
 check "BLOCK: another branch needs its own preflight" 2 "$(pfedit "$P/a.ts")"

@@ -47,19 +47,16 @@ def branch_record(d, kind, branch=None, transcript=None):
 
 @functools.cache  # the preflight and approach checks of one hook call ask alike
 def briefed_branch(d, root, transcript):
-    """The only branch of the clone at git directory root whose approach record names the approach the session at transcript was briefed
-    on for this checkout (briefed_approach), when HEAD at d shares a commit with it beyond a known base_ref; else None. So an implementer's
-    own branch, not yet tracking the PR's, shares its records, and a stacked branch's session names no approach of its parent."""
-    if not (briefed := briefed_approach(d, transcript)):
+    """A branch of the clone at git directory root whose approach record names the approach the session at transcript was briefed on
+    for this checkout (briefed_approach), and with which HEAD at d shares a commit beyond a known base_ref; else None. So an
+    implementer's own branch, not yet tracking the PR's, shares its records, and a stacked branch's session names no approach of its parent."""
+    if not (briefed := briefed_approach(d, transcript)) or not (base := base_ref(d)):
         return None
-    # refs/heads sort last, so a local branch wins over a remote-tracking one of its name
-    named = {branch_name(r): r for r in git(d, 'for-each-ref', '--sort=-refname', '--format=%(refname)', 'refs/heads', 'refs/remotes').split()
-             if os.path.exists(p := record(root, 'approach', branch_name(r))) and recorded_approach(p) == briefed}
-    if len(named) != 1:
-        return None
-    (b, ref), = named.items()
-    fork, base = git(d, 'merge-base', 'HEAD', ref), base_ref(d)
-    return b if fork and base and subprocess.run(['git', '-C', d, 'merge-base', '--is-ancestor', fork, base]).returncode == 1 else None
+    shares = lambda ref: (fork := git(d, 'merge-base', 'HEAD', ref)) and subprocess.run(
+        ['git', '-C', d, 'merge-base', '--is-ancestor', fork, base]).returncode == 1
+    # for-each-ref lists by refname: local branches first, so one wins over a stale remote-tracking ref of its name
+    return next((branch_name(r) for r in git(d, 'for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes').split()
+                 if os.path.exists(p := record(root, 'approach', branch_name(r))) and recorded_approach(p) == briefed and shares(r)), None)
 
 
 def recorded_approach(record):
