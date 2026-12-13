@@ -4530,6 +4530,14 @@ printf 'Two blockers remain\n' > "$T/shape-r2.out"
 r1=$(git -C "$T/cr" push -q origin h3 > "$T/cr.out" 2>&1; echo $?); r2=$(grep -c "shape-r2.out: no line that is exactly CLEAN and no .*shape-r2.ledger.md" "$T/cr.out")
 printf 'R1.1 blocker declined: harmless\nRound: 2\n' > "$T/shape.ledger.md"
 check "BLOCK: a round-numbered .out record with no ledger, naming the ledger sought; with the loop's shared closing ledger it passes" "1 1 0" "$r1 $r2 $(git -C "$T/cr" push -q origin h3 > "$T/cr.out" 2>&1; echo $?)"
+# each commit's trailers are read from git once per run, however many commits the refusal covers
+RQ="$T/rq"; mkdir -p "$RQ/skills" "$T/rqbin"; git -C "$RQ" init -q -b main; echo a > "$RQ/README"; git -C "$RQ" add README; git -C "$RQ" -c user.name=t -c user.email=t@t commit -qm base
+printf '#!/bin/sh\necho "$*" >> "%s/rq.calls"\nexec /usr/bin/git "$@"\n' "$T" > "$T/rqbin/git"; chmod +x "$T/rqbin/git"
+for n in 1 2 3 4 5 6 7 8; do echo $n > "$RQ/skills/s"; git -C "$RQ" add skills; git -C "$RQ" -c user.name=t -c user.email=t@t commit -qm "skill $n"; done
+RB=$(git -C "$RQ" rev-parse HEAD~8); : > "$T/rq.calls"
+rq1=$(cd "$RQ" && PATH="$T/rqbin:$PATH" python3 "$R/.githooks/cold-read" "$RB..HEAD" 2>/dev/null; echo $?); rq2=$(grep -c trailers "$T/rq.calls"); : > "$T/rq.calls"
+rq3=$(cd "$RQ" && echo "refs/heads/main $(git rev-parse HEAD) refs/heads/main $(printf '0%.0s' $(seq 40))" | PATH="$T/rqbin:$PATH" python3 "$R/.githooks/cold-read" >/dev/null 2>&1; echo $?)
+check "BLOCK: eight skill commits with no trailer read each commit's trailers once, in range mode (8) and on a push (9 commits)" "1 8 1 9" "$rq1 $rq2 $rq3 $(grep -c trailers "$T/rq.calls")"
 check "BLOCK: a named push of a branch that isn't checked out, whose ledger cites a commit only the checked-out branch holds" "1 1" "$(git -C "$T/cr" push -q origin h2 > "$T/cr.out" 2>&1; echo $?) $(grep -c "$OTH is not in .*history" "$T/cr.out")"
 printf 'R1.1 blocker fixed in %s\nRound: 2\n' "$OWN" > "$T/dv.ledger.md"
 check "the same push passes when the ledger cites a commit of the pushed branch" 0 "$(git -C "$T/cr" push -q origin h2 > "$T/cr.out" 2>&1; echo $?)"

@@ -12,7 +12,12 @@ import ledger
 
 ZERO = '0' * 40
 git = lambda *a: subprocess.run(['git', *a], capture_output=True, text=True, check=True).stdout
-records = lambda c: [os.path.expanduser(p.strip()) for p in git('log', '-1', '--format=%(trailers:key=Cold-read,valueonly)', c).splitlines() if p.strip()]
+
+
+@functools.cache
+def records(c):
+    """The records a commit's Cold-read trailers name, read from git once."""
+    return [os.path.expanduser(p.strip()) for p in git('log', '-1', '--format=%(trailers:key=Cold-read,valueonly)', c).splitlines() if p.strip()]
 
 
 @functools.cache
@@ -31,9 +36,10 @@ cold_read = lambda c, head: any(not open_why(p, head) for p in records(c))
 refused = lambda commits, head: ''.join(f'\n  {p}: {open_why(p, head)}' for p in dict.fromkeys(p for c in commits for p in records(c)) if open_why(p, head))
 if sys.argv[1:]:
     commits = git('rev-list', sys.argv[1]).split()
-    if not any(cold_read(c, commits[0]) for c in commits) and refused(commits, commits[0]):
+    closed = any(cold_read(c, commits[0]) for c in commits)
+    if not closed and refused(commits, commits[0]):
         print("cold-read: no trailer's record closes the cold read:" + refused(commits, commits[0]), file=sys.stderr)
-    sys.exit(not any(cold_read(c, commits[0]) for c in commits))
+    sys.exit(not closed)
 missing = []
 for line in sys.stdin:
     _, local, _, remote = line.split()
