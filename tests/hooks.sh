@@ -3778,8 +3778,9 @@ check "a worktree's own branch tracking the PR's local branch shares its records
 git -C "$P" checkout -q -b child2 feat
 check "a branch without its own preflight and approach is told, for each, how to share the PR branch's records" "1 1" \
   "$(pfcommit | grep -c "pr-steps preflight\` record.*git branch -u") $(pfcommit "$(printf 'pr-steps preflight %s && git commit -m x' "'none, because x'")" | grep -c "pr-steps approach\` record.*git branch -u")"
-# an implementer's session, briefed on the PR branch's approach in its first prompt after a meta entry, shares that branch's records before its own branch tracks it (#69's stacked branch doesn't)
-pfs() { printf '{"type":"user","isMeta":true,"message":{"role":"user","content":"<local-command-caveat>Caveat</local-command-caveat>"}}\n{"type":"user","message":{"role":"user","content":"Act as the implementation sub-agent.\\n\\nYour brief is the file %s. Read it fully and do exactly what it says."}}\n' "$T/brief-impl.md" > "$T/impl.jsonl"
+# pfs <Approach line> [the checkout it edits in] [the one its brief names] [the folder the session started in], each $P by default.
+# An implementer's session, briefed on the PR branch's approach in its first prompt after a meta entry, shares that branch's records before its own branch tracks it (#69's stacked branch doesn't)
+pfs() { printf '{"type":"user","isMeta":true,"cwd":"%s","message":{"role":"user","content":"<local-command-caveat>Caveat</local-command-caveat>"}}\n{"type":"user","cwd":"%s","message":{"role":"user","content":"Act as the implementation sub-agent.\\n\\nYour brief is the file %s. Read it fully and do exactly what it says."}}\n' "${4:-$P}" "${4:-$P}" "$T/brief-impl.md" > "$T/impl.jsonl"
   printf 'You implement the fix in %s.\n%s\n' "${3:-$P}" "$1" > "$T/brief-impl.md"
   # each hook's exit status, then whether its refusal names a missing preflight or approach; the commit's identity is computed, so the identity check passes it
   python3 -c 'import json,sys; print(json.dumps({"tool_name":"Edit","tool_input":{"file_path":sys.argv[1]},"cwd":sys.argv[2],"transcript_path":sys.argv[3]}))' "${2:-$P}/a.ts" "$T" "$T/impl.jsonl" | python3 "$R/hooks/pre-design-gate.py" 2>"$T/pfs.err"; printf '%s %s ' $? "$(grep -c 'pr-steps preflight\|pr-steps approach' "$T/pfs.err")"
@@ -3801,6 +3802,9 @@ git -C "$P" update-ref refs/remotes/origin/main "$(git -C "$P" rev-parse mainonl
 git -C "$P" worktree add -q -b wt-impl "$T/pf-wt" feat
 check "a linked worktree on its own branch at the recorded one, briefed to work there, edits and commits with the clone's records" "0 0 0 0" "$(pfs "Approach: $T/approach.md" "$T/pf-wt" "$T/pf-wt")"
 git -C "$P" worktree remove --force "$T/pf-wt"
+git -C "$P" worktree add -q -b t3/abc "$T/t3wt" feat; git -C "$T/t3wt" switch -q -C impl-c "$(git -C "$P" rev-parse feat)"
+check "a session started in T3's isolation worktree, briefed on the clone's checkout, edits and commits there with the recorded branch's records" "0 0 0 0" "$(pfs "Approach: $T/approach.md" "$T/t3wt" "$P" "$T/t3wt")"
+git -C "$P" worktree remove --force "$T/t3wt"
 git -C "$P" checkout -q feat
 git -C "$P" checkout -q -b other
 check "BLOCK: another branch needs its own preflight" 2 "$(pfedit "$P/a.ts")"

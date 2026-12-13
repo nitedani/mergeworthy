@@ -70,14 +70,16 @@ def recorded_approach(record):
 
 def briefed_approach(d, transcript):
     """The real path of the approach.md that the session's first prompt, with the brief files it executes, names on an `Approach:` line
-    (delegate/implementer.md), when that brief works in the checkout holding d; else None."""
+    (delegate/implementer.md), when that brief works in the checkout holding d or the session started there (a T3 isolation worktree,
+    which no brief can name); else None."""
     import agent_jobs, launch, work_folder  # only the hooks read briefs, not bin/pr-steps
     try:
-        text = agent_jobs.head(transcript)[0]
+        text, _, cwd = agent_jobs.head(transcript)
     except OSError:
         return None
     brief = launch.Brief(text)
-    if not (m := brief.approach) or work_folder.git_top(os.path.realpath(d)) not in {*brief.targets, *brief.worktrees}:
+    started = cwd and work_folder.git_top(os.path.realpath(cwd))
+    if not (m := brief.approach) or work_folder.git_top(os.path.realpath(d)) not in {*brief.targets, *brief.worktrees, started}:
         return None
     return os.path.realpath(os.path.expanduser(m[1] or m[2] or m[3] or m[4]))
 
