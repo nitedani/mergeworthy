@@ -48,7 +48,7 @@ def branch_record(d, kind, branch=None, transcript=None):
 @functools.cache  # the preflight and approach checks of one hook call ask alike
 def briefed_branch(d, transcript):
     """The clone's only branch whose approach record names the approach the session at transcript was briefed on for this checkout
-    (briefed_approach), when HEAD at d shares a commit with it beyond base_ref; else None. So an implementer's own branch, not yet
+    (briefed_approach), when HEAD at d shares a commit with it beyond a known base_ref; else None. So an implementer's own branch, not yet
     tracking the PR's, shares its records, and a stacked branch's session names no approach of its parent."""
     if not (briefed := briefed_approach(d, transcript)):
         return None
@@ -60,7 +60,7 @@ def briefed_branch(d, transcript):
         return None
     (b, ref), = named.items()
     fork, base = git(d, 'merge-base', 'HEAD', ref), base_ref(d)
-    return b if fork and (not base or subprocess.run(['git', '-C', d, 'merge-base', '--is-ancestor', fork, base]).returncode == 1) else None
+    return b if fork and base and subprocess.run(['git', '-C', d, 'merge-base', '--is-ancestor', fork, base]).returncode == 1 else None
 
 
 def recorded_approach(record):
