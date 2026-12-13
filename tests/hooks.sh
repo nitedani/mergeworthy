@@ -3793,6 +3793,11 @@ git -C "$P" checkout -q -b stacked feat
 check "BLOCK: the same brief in a sibling worktree of the clone, and one naming the approach of a branch that shares nothing beyond main with this one" "2 1 2 1 2 1 2 1" \
   "$(pfs "Approach: $T/approach.md" "$T/pf-sib") $(pfs "Approach: $T/side-approach.md")"
 git -C "$P" worktree remove --force "$T/pf-sib"
+git -C "$P" checkout -q -b impl3 feat; git -C "$P" update-ref refs/remotes/origin/feat "$(git -C "$P" commit-tree -p origin/main -m stale "$(git -C "$P" rev-parse 'origin/main^{tree}')")"
+check "a stale remote-tracking ref diverging from the recorded local branch of its name leaves the briefed fallback to the local tip" "0 0 0 0" "$(pfs "Approach: $T/approach.md")"
+git -C "$P" update-ref -d refs/remotes/origin/feat; git -C "$P" checkout -q -b mainonly origin/main; git -C "$P" symbolic-ref -d refs/remotes/origin/HEAD; git -C "$P" update-ref -d refs/remotes/origin/main
+check "BLOCK: in a clone that doesn't know origin's default branch, a briefed branch sharing only main's commit with the recorded one" "2 1 2 1" "$(pfs "Approach: $T/approach.md")"
+git -C "$P" update-ref refs/remotes/origin/main "$(git -C "$P" rev-parse mainonly)"; git -C "$P" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
 git -C "$P" checkout -q feat
 git -C "$P" checkout -q -b other
 check "BLOCK: another branch needs its own preflight" 2 "$(pfedit "$P/a.ts")"
