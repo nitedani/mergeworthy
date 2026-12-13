@@ -186,7 +186,7 @@ def codex_reset():
     except (OSError, ValueError, AttributeError, TypeError):
         return None
     return min(until) if until and min(until) > time.time() else None
-# Implementers run on Claude, reviews first on Codex (mergeworthy:delegate §Model class, §Reviewers), whichever host the session runs
+# Reviews start on Codex, and Antigravity never runs Claude models (mergeworthy:delegate §Model class, §Reviewers), whichever host the session runs
 # on: a delegate_task with no target runs on the launching session's provider, Antigravity's under hooks/agy.py (MERGEWORTHY_HOST);
 # an Antigravity seat names its target, so a launch without one is refused there too. Each refusal names one instance of the driver
 # it asks for that passes the instance check below (t3_tasks.instead); another linked environment's sessions aren't here, so there it
@@ -194,14 +194,12 @@ def codex_reset():
 targets = lambda kind: (t3_tasks.instead(kind) if req.here else kind) or f"an instance of {kind} that loads mergeworthy, which no session here has shown yet: open one thread on such an instance first"
 drivers = req.drivers or {'antigravity' if os.environ.get('MERGEWORTHY_HOST') == 'antigravity' else 'claudeAgent'}
 delegated = req.t3 and str(req.tool).endswith('delegate_task')
-if delegated and (k.builds or req.role == 'review') and req.instance and not req.driver and req.instance not in ('antigravity', 'claudeAgent', 'codex'):
-    sys.stderr.write(f"BLOCKED: no session here shows which driver T3's instance {req.instance} runs, which decides where an implementer or a review may run: "
+if delegated and (k.builds or req.role == 'review' or re.search(r'claude', req.model, re.I)) and req.instance and not req.driver and req.instance not in ('antigravity', 'claudeAgent', 'codex'):
+    sys.stderr.write(f"BLOCKED: no session here shows which driver T3's instance {req.instance} runs, which decides whether this launch may run there: "
                      "name it in target.driverKind, as T3 lists the instance.\n")
     refused()
-elif delegated and 'antigravity' in drivers and (k.builds or not req.providers):
-    why = ["no implementer runs on Antigravity (mergeworthy:delegate §Model class)"] if k.builds else []
-    why += [] if req.providers else ["with no target this launch would run on this session's Antigravity"]
-    sys.stderr.write(f"BLOCKED: {'; '.join(why)}: set target.providerInstanceId to {targets('codex' if req.role == 'review' and not k.builds else 'claudeAgent')}.\n")
+elif delegated and 'antigravity' in drivers and not req.providers:
+    sys.stderr.write(f"BLOCKED: with no target this launch would run on this session's Antigravity: set target.providerInstanceId to {targets('codex' if req.role == 'review' and not k.builds else 'claudeAgent')}.\n")
     refused()
 elif delegated and 'antigravity' in drivers and re.search(r'claude', req.model, re.I):
     sys.stderr.write(f"BLOCKED: run Claude models on first-party Claude (set target.providerInstanceId to {targets('claudeAgent')}), "
