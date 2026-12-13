@@ -4527,9 +4527,9 @@ git -C "$T/cr" checkout -q h1
 # a round-numbered record shares the loop's one ledger
 git -C "$T/cr" checkout -q -b h3 origin/main; echo eleven > "$T/cr/skills/a/SKILL.md"; git -C "$T/cr" commit -qam 'skill: eleven' -m "Cold-read: $T/shape-r2.out"
 printf 'Two blockers remain\n' > "$T/shape-r2.out"
-r1=$(git -C "$T/cr" push -q origin h3 > "$T/cr.out" 2>&1; echo $?); r2=$(grep -c "shape-r2.out: no line that is exactly CLEAN and no .*shape-r2.ledger.md" "$T/cr.out")
+r1=$(git -C "$T/cr" push -q origin h3 > "$T/cr.out" 2>&1; echo $?); r2=$(grep -c "shape-r2.out: no line that is exactly CLEAN and no [^ ]*shape-r2.ledger.md or [^ ]*/shape.ledger.md$" "$T/cr.out")
 printf 'R1.1 blocker declined: harmless\nRound: 2\n' > "$T/shape.ledger.md"
-check "BLOCK: a round-numbered .out record with no ledger, naming the ledger sought; with the loop's shared closing ledger it passes" "1 1 0" "$r1 $r2 $(git -C "$T/cr" push -q origin h3 > "$T/cr.out" 2>&1; echo $?)"
+check "BLOCK: a round-numbered .out record with no ledger, naming both ledgers sought; with the loop's shared closing ledger it passes" "1 1 0" "$r1 $r2 $(git -C "$T/cr" push -q origin h3 > "$T/cr.out" 2>&1; echo $?)"
 # each commit's trailers are read from git once per run, however many commits the refusal covers
 RQ="$T/rq"; mkdir -p "$RQ/skills" "$T/rqbin"; git -C "$RQ" init -q -b main; echo a > "$RQ/README"; git -C "$RQ" add README; git -C "$RQ" -c user.name=t -c user.email=t@t commit -qm base
 printf '#!/bin/sh\necho "$*" >> "%s/rq.calls"\nexec /usr/bin/git "$@"\n' "$T" > "$T/rqbin/git"; chmod +x "$T/rqbin/git"

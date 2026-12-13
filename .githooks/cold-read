@@ -27,8 +27,9 @@ def open_why(path, head):
     except OSError as e: return e.strerror
     if 'CLEAN' in lines: return ''
     stem = os.path.splitext(path)[0]  # the review loops' ledger: <stem>.ledger.md, the stem without its -r<N> and .review
-    beside = next((f for f in (stem + '.ledger.md', re.sub(r'(-r\d+)?(\.review)?$', '', stem) + '.ledger.md') if os.path.isfile(f)), None)
-    if not beside: return f'no line that is exactly CLEAN and no {stem}.ledger.md'
+    sought = list(dict.fromkeys(s + '.ledger.md' for s in (stem, re.sub(r'(-r\d+)?(\.review)?$', '', stem))))
+    beside = next((f for f in sought if os.path.isfile(f)), None)
+    if not beside: return 'no line that is exactly CLEAN and no ' + ' or '.join(sought)
     return next((f'{beside}: {why}' for why in ledger.problems(beside, head=head)), '')
 
 
