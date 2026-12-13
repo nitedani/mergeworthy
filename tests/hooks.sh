@@ -3782,11 +3782,17 @@ check "a branch without its own preflight and approach is told, for each, how to
 pfs() { printf '{"type":"user","isMeta":true,"message":{"role":"user","content":"<local-command-caveat>Caveat</local-command-caveat>"}}\n{"type":"user","message":{"role":"user","content":"Act as the implementation sub-agent.\\n\\nYour brief is the file %s. Read it fully and do exactly what it says."}}\n' "$T/brief-impl.md" > "$T/impl.jsonl"
   printf 'You implement the fix in %s.\n%s\n' "$P" "$1" > "$T/brief-impl.md"
   # each hook's exit status, then whether its refusal names a missing preflight or approach; the commit's identity is computed, so the identity check passes it
-  python3 -c 'import json,sys; print(json.dumps({"tool_name":"Edit","tool_input":{"file_path":sys.argv[1]},"cwd":sys.argv[2],"transcript_path":sys.argv[3]}))' "$P/a.ts" "$T" "$T/impl.jsonl" | python3 "$R/hooks/pre-design-gate.py" 2>"$T/pfs.err"; printf '%s %s ' $? "$(grep -c 'pr-steps preflight\|pr-steps approach' "$T/pfs.err")"
-  python3 -c 'import json,sys; print(json.dumps({"tool_input":{"command":"id=42; git -c user.name=me -c user.email=${id}+me@users.noreply.github.com commit -m x"},"cwd":sys.argv[1],"transcript_path":sys.argv[2]}))' "$P" "$T/impl.jsonl" | python3 "$R/hooks/pre-bash-guard.py" 2>"$T/pfs.err" >/dev/null; printf '%s %s\n' $? "$(grep -c 'pr-steps preflight\|pr-steps approach' "$T/pfs.err")"; }
+  python3 -c 'import json,sys; print(json.dumps({"tool_name":"Edit","tool_input":{"file_path":sys.argv[1]},"cwd":sys.argv[2],"transcript_path":sys.argv[3]}))' "${2:-$P}/a.ts" "$T" "$T/impl.jsonl" | python3 "$R/hooks/pre-design-gate.py" 2>"$T/pfs.err"; printf '%s %s ' $? "$(grep -c 'pr-steps preflight\|pr-steps approach' "$T/pfs.err")"
+  python3 -c 'import json,sys; print(json.dumps({"tool_input":{"command":"id=42; git -c user.name=me -c user.email=${id}+me@users.noreply.github.com commit -m x"},"cwd":sys.argv[1],"transcript_path":sys.argv[2]}))' "${2:-$P}" "$T/impl.jsonl" | python3 "$R/hooks/pre-bash-guard.py" 2>"$T/pfs.err" >/dev/null; printf '%s %s\n' $? "$(grep -c 'pr-steps preflight\|pr-steps approach' "$T/pfs.err")"; }
 git -C "$P" checkout -q -b impl2 feat
 check "an implementer session briefed on the recorded branch's approach edits and commits on its own branch at it; briefed on another approach, or on none, it waits" "0 0 0 0 2 1 2 1 2 1 2 1" \
   "$(pfs "Approach: $T/approach.md") $(pfs "Approach: $T/other-approach.md") $(pfs 'No approach here.')"
+git -C "$P" worktree add -q -b sib "$T/pf-sib" feat; cp "$T/approach.md" "$T/side-approach.md"
+git -C "$P" checkout -q -b side "$(git -C "$P" rev-parse origin/main)"; (cd "$P" && bash "$R/bin/pr-steps" preflight 'none, because x' >/dev/null && bash "$R/bin/pr-steps" approach "$T/side-approach.md" >/dev/null)
+git -C "$P" checkout -q -b stacked feat
+check "BLOCK: the same brief in a sibling worktree of the clone, and one naming the approach of a branch that shares nothing beyond main with this one" "2 1 2 1 2 1 2 1" \
+  "$(pfs "Approach: $T/approach.md" "$T/pf-sib") $(pfs "Approach: $T/side-approach.md")"
+git -C "$P" worktree remove --force "$T/pf-sib"
 git -C "$P" checkout -q feat
 git -C "$P" checkout -q -b other
 check "BLOCK: another branch needs its own preflight" 2 "$(pfedit "$P/a.ts")"

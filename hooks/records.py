@@ -18,7 +18,8 @@ def commit_file(sha):
 def branch_record(d, kind, branch=None, transcript=None):
     """The pr-steps record kept once per repo and branch (preflight, approach; bin/pr-steps writes through it) of branch, by default the
     checked-out one; None outside git. Given the transcript of the session asking, a branch with neither its own record nor its upstream's
-    takes the one of the clone's only branch whose approach record names the approach that session was briefed on."""
+    takes the one of the clone's only branch whose approach record names the approach that session was briefed on, when the brief works in
+    this checkout and HEAD shares a commit with that branch beyond base_ref."""
     git = lambda *a: subprocess.run(['git', '-C', d, *a], capture_output=True, text=True).stdout.strip()
     common = git('rev-parse', '--git-common-dir')
     if not common:
@@ -30,12 +31,17 @@ def branch_record(d, kind, branch=None, transcript=None):
     # a worktree on its own local branch tracking the PR's branch, pushed (refs/remotes/<remote>/…) or local, shares that branch's records
     up = name(git('for-each-ref', '--format=%(upstream)', f'refs/heads/{branch}'))
     found = next((rec(b) for b in (branch, up) if b and os.path.exists(rec(b))), None)
-    if found or not (briefed := transcript and briefed_approach(transcript)):
+    if found or not (briefed := transcript and briefed_approach(d, transcript)):
         return found or rec(branch)
     # an implementer's own branch, not yet tracking the PR's: a stacked branch's session names no approach of its parent
-    named = {b for b in map(name, git('for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes').split())
-             if os.path.exists(rec(b, 'approach')) and recorded_approach(rec(b, 'approach')) == briefed}
-    return rec(named.pop()) if len(named) == 1 else rec(branch)
+    named = {name(r): r for r in git('for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes').split()
+             if os.path.exists(rec(name(r), 'approach')) and recorded_approach(rec(name(r), 'approach')) == briefed}
+    if len(named) != 1:
+        return rec(branch)
+    (b, ref), = named.items()
+    fork, base = git('merge-base', 'HEAD', ref), base_ref(d)
+    shares = fork and (not base or subprocess.run(['git', '-C', d, 'merge-base', '--is-ancestor', fork, base]).returncode == 1)
+    return rec(b) if shares else rec(branch)
 
 
 def recorded_approach(record):
@@ -44,16 +50,18 @@ def recorded_approach(record):
     return os.path.realpath(rows[-1][1]) if rows else None
 
 
-def briefed_approach(transcript):
+def briefed_approach(d, transcript):
     """The real path of the approach.md that the session's first prompt, with the brief files it executes, names on an `Approach:` line
-    (delegate/implementer.md), or None."""
-    import agent_jobs, launch  # only the hooks read briefs, not bin/pr-steps
+    (delegate/implementer.md), when that brief works in the checkout holding d; else None."""
+    import agent_jobs, launch, work_folder  # only the hooks read briefs, not bin/pr-steps
     try:
         text = agent_jobs.head(transcript)[0]
     except OSError:
         return None
-    m = launch.Brief(text).approach
-    return m and os.path.realpath(os.path.expanduser(m[1] or m[2] or m[3] or m[4]))
+    brief = launch.Brief(text)
+    if not (m := brief.approach) or work_folder.git_top(os.path.realpath(d)) not in {*brief.targets, *brief.worktrees}:
+        return None
+    return os.path.realpath(os.path.expanduser(m[1] or m[2] or m[3] or m[4]))
 
 
 GIST = re.compile(r'^(?:[a-z][\w+.-]*://)?(?:[^@/]*@)?gist\.github\.com[:/]', re.I)
