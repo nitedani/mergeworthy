@@ -1,6 +1,6 @@
 """The step records pr-steps writes under ~/.claude/pr-steps and the hooks read: one file per commit (quick, the converge steps, gates,
 union) and one per repo and branch (preflight, approach)."""
-import hashlib, os, re, subprocess, sys
+import functools, hashlib, os, re, subprocess, sys
 from shellcmd import folder
 
 STORE = os.path.expanduser('~/.claude/pr-steps')
@@ -15,33 +15,51 @@ def commit_file(sha):
     return os.path.join(STORE, sha)
 
 
+def git(d, *a):
+    """The output of git -C d with arguments a, stripped."""
+    return subprocess.run(['git', '-C', d, *a], capture_output=True, text=True).stdout.strip()
+
+
+def record(root, kind, branch):
+    """The path of branch's record of kind in the clone whose git directory is root."""
+    return os.path.join(STORE, f'{kind}.' + hashlib.sha256((root + '\n' + branch).encode()).hexdigest()[:40])
+
+
+def branch_name(ref):
+    """refs/heads/<b> or refs/remotes/<remote>/<b> as <b>."""
+    return re.sub(r'^refs/(remotes/[^/]+|heads)/', '', ref)
+
+
 def branch_record(d, kind, branch=None, transcript=None):
     """The pr-steps record kept once per repo and branch (preflight, approach; bin/pr-steps writes through it) of branch, by default the
     checked-out one; None outside git. Given the transcript of the session asking, a branch with neither its own record nor its upstream's
-    takes the one of the clone's only branch whose approach record names the approach that session was briefed on, when the brief works in
-    this checkout and HEAD shares a commit with that branch beyond base_ref."""
-    git = lambda *a: subprocess.run(['git', '-C', d, *a], capture_output=True, text=True).stdout.strip()
-    common = git('rev-parse', '--git-common-dir')
+    takes those of briefed_branch."""
+    common = git(d, 'rev-parse', '--git-common-dir')
     if not common:
         return None
     root = os.path.realpath(os.path.join(d, common))
-    rec = lambda b, k=kind: os.path.join(STORE, f'{k}.' + hashlib.sha256((root + '\n' + b).encode()).hexdigest()[:40])
-    name = lambda ref: re.sub(r'^refs/(remotes/[^/]+|heads)/', '', ref)
-    branch = branch or git('symbolic-ref', '--short', '-q', 'HEAD') or 'HEAD'
+    branch = branch or git(d, 'symbolic-ref', '--short', '-q', 'HEAD') or 'HEAD'
     # a worktree on its own local branch tracking the PR's branch, pushed (refs/remotes/<remote>/…) or local, shares that branch's records
-    up = name(git('for-each-ref', '--format=%(upstream)', f'refs/heads/{branch}'))
-    found = next((rec(b) for b in (branch, up) if b and os.path.exists(rec(b))), None)
-    if found or not (briefed := transcript and briefed_approach(d, transcript)):
-        return found or rec(branch)
-    # an implementer's own branch, not yet tracking the PR's: a stacked branch's session names no approach of its parent
-    named = {name(r): r for r in git('for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes').split()
-             if os.path.exists(rec(name(r), 'approach')) and recorded_approach(rec(name(r), 'approach')) == briefed}
+    up = branch_name(git(d, 'for-each-ref', '--format=%(upstream)', f'refs/heads/{branch}'))
+    found = next((record(root, kind, b) for b in (branch, up) if b and os.path.exists(record(root, kind, b))), None)
+    return found or record(root, kind, transcript and briefed_branch(d, transcript) or branch)
+
+
+@functools.cache  # the preflight and approach checks of one hook call ask alike
+def briefed_branch(d, transcript):
+    """The clone's only branch whose approach record names the approach the session at transcript was briefed on for this checkout
+    (briefed_approach), when HEAD at d shares a commit with it beyond base_ref; else None. So an implementer's own branch, not yet
+    tracking the PR's, shares its records, and a stacked branch's session names no approach of its parent."""
+    if not (briefed := briefed_approach(d, transcript)):
+        return None
+    root = os.path.realpath(os.path.join(d, git(d, 'rev-parse', '--git-common-dir')))
+    named = {branch_name(r): r for r in git(d, 'for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes').split()
+             if os.path.exists(p := record(root, 'approach', branch_name(r))) and recorded_approach(p) == briefed}
     if len(named) != 1:
-        return rec(branch)
+        return None
     (b, ref), = named.items()
-    fork, base = git('merge-base', 'HEAD', ref), base_ref(d)
-    shares = fork and (not base or subprocess.run(['git', '-C', d, 'merge-base', '--is-ancestor', fork, base]).returncode == 1)
-    return rec(b) if shares else rec(branch)
+    fork, base = git(d, 'merge-base', 'HEAD', ref), base_ref(d)
+    return b if fork and (not base or subprocess.run(['git', '-C', d, 'merge-base', '--is-ancestor', fork, base]).returncode == 1) else None
 
 
 def recorded_approach(record):
