@@ -369,7 +369,8 @@ pe8=$(wf $'`main` is broken for CRLF input. I recommend merging this PR.' work)
 pe9=$(wf $'On the main branch, the parser is broken. I recommend merging this PR.' work)
 pe10=$(wf $'On origin/main, the parser is broken. I recommend merging this PR.' work)
 pe11=$(wf $'Main, since the 3.2 release last week, is broken for CRLF input. I recommend merging this PR.' work)
-check "BLOCK: regression before should, only, will, would or appears; a backticked main, the main branch, origin/main and a long aside pass" "2p 2p 2p 2p 2p 0 0 0 0 0" "$pv1 $pv2 $pv3 $pv4 $pv5 $pe7 $pe8 $pe9 $pe10 $pe11"
+pe12=$(wf $'The main trade-off is that the head is 2x slower on p50. I recommend shipping it.' work)
+check "BLOCK: regression before should, only, will, would or appears, and the main trade-off; a backticked main, the main branch, origin/main and a long aside pass" "2p 2p 2p 2p 2p 0 0 0 0 0 2p" "$pv1 $pv2 $pv3 $pv4 $pv5 $pe7 $pe8 $pe9 $pe10 $pe11 $pe12"
 # fork lines sessions on this machine sent, with a reason word and the field added, as the hook reads them now
 rc1=$(wf $'GENUINE-FORK: unranked: the wide-object regression needs a fix or revert before `bench` can pass, or the user\'s OK to accept it as a trade-off; I recommend profiling `verifyObject` and hoisting the per-key `keyBreadcrumb`/`isProduction` work out of the loop; regression: none')
 rc3=$(wf $'GENUINE-FORK: unranked: keep the ruling\'s tie order (the idle tie uses the reset now; J3 stays as it is) or rank later resets before later swaps (keeps the reset; breaks J3 and 5 other tests, whose expected plans would be rewritten); I recommend keeping the ruling\'s order; regression: none')

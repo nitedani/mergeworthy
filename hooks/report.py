@@ -98,7 +98,7 @@ _COMPOUND = re.compile(r"regressions?\s+(?!(?:of|in|on|at|against|from|for|vs|ve
 _TAKEN = re.compile(rf"\b(?:no|none|nothing|neither|nor|zero|not|never|without|gone|if|unless|whether|repair\w*)\b|n['’]t\b|\b{_UNDONE}"
                     r"|\breplac\w*\s+(?:\S+\s+){0,3}?(?:regress\w*|broken|slow\w*)\b", re.I)
 # another place opening the sentence takes back the costs in its first clause
-_ELSEWHERE = re.compile(r"^\W*(?:(?:on|in)\s+)?(?:(?:the\s+)?(?:(?:origin/)?main(?:\s+branch)?|base)|upstream|issue\s+#\d+|before\s+this\s+(?:PR|change))\b"
+_ELSEWHERE = re.compile(r"^\W*(?:(?:on|in)\s+)?(?:(?:the\s+)?(?:base|(?:origin/)?main\s+branch)|(?:origin/)?main|upstream|issue\s+#\d+|before\s+this\s+(?:PR|change))\b"
                         r"(?:,\s*(?:as\s+of|since|at|after|before|from|in|on)\b[^,:;]*(?=,))?,?[^,:;]*", re.I)  # an aside: `Main, as of 7f3, is broken`
 def _stands(sentence):
     """Whether a sentence states a cost: a cost word and no take-back word ("not yet fixed" keeps it), unless every cost word is a
