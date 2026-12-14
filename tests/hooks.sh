@@ -288,7 +288,10 @@ ps1=$(wf $'p50 is 0.3% slower (within run-to-run spread). I recommend merging it
 ps2=$(wf $'Bench on the head: throughput is 0.5% worse, within run-to-run spread. I recommend merging it.' work)
 ps3=$(wf $'It breaks streaming on Bun (p50 within spread). I recommend shipping it.' work)
 ps4=$(wf $'The login regression remains reproducible for users with passkeys (p50 within run-to-run spread). I recommend shipping it.' work)
-check "BLOCK: prose that ships a breakage, or a loss of no metric, beside a spread remark; a benchmark loss within spread in its sentence passes" "0 0 2p 2p" "$ps1 $ps2 $ps3 $ps4"
+ps5=$(wf $'The head is 0.4% slower (p50 within run-to-run spread). I recommend merging it.' work)
+ps6=$(wf $'On large responses the p99 result shows a regression of 35.5%, while the p50 delta is within run-to-run spread. I recommend shipping it.' work)
+ps7=$(wf $'The head is 0.3% slower than main, within run-to-run spread. I recommend merging it.' work)
+check "BLOCK: prose that ships a breakage or a bare regression beside a spread remark; a metric loss within spread in its sentence passes" "0 0 2p 2p 0 2p 0" "$ps1 $ps2 $ps3 $ps4 $ps5 $ps6 $ps7"
 wc1=$(wf $'GENUINE-FORK: irreversible: ship the worse variant now, or wait; I recommend now; regression: none')
 wc2=$(wf $'The p50 regression is 89% on the head; I am tracing it in src/x.ts.\n\nGENUINE-FORK: irreversible: publish 0.1.0 or 1.0.0; I recommend 0.1.0; regression: none' work)
 wc3=$(wf $'The p50 regression is 89%. I recommend shipping the revert of abc.' work)

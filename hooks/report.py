@@ -84,15 +84,15 @@ _PICK = re.compile(r"\s*I\s+recommend\s+(?:option\s+)?\(?([A-Za-z0-9])\)?\s*", r
 _LABEL = re.compile(r"(?:^|[:;,]|\b(?:or|and)\b)\s*(\(?([A-Za-z0-9])\))\s")  # an option start: `: A) ...`, `, or (B) ...`
 # A cost word: worse whatever the metric; the fork line reads only where it stands, the prose lane (_cost) whether it is taken back
 _METRIC = re.compile(r"\b(?:p\d{2}|latency|throughput|memory|perf(?:ormance)?|benchmark)\b", re.I)
-_COST = re.compile(r"\bregress\w*\b(?!\s+(?:tests?|suite|fixtures?|guards?)\b)|\b(?:slower|slowdown|worse|degrad\w+)\b|(?P<breakage>\bbreaks?(?=\s+[a-z])|\bbroken\b)"
-                   rf"|{_METRIC.pattern}[^,.;\n]{{0,35}}\btrade-?offs?\b", re.I)
+_COST = re.compile(r"\bregress\w*\b(?!\s+(?:tests?|suite|fixtures?|guards?)\b)|\bbreaks?(?=\s+[a-z])|\bbroken\b"
+                   rf"|(?P<metric_loss>\b(?:slower|slowdown|worse|degrad\w+)\b|{_METRIC.pattern}[^,.;\n]{{0,35}}\btrade-?offs?\b)", re.I)
 _UNDONE = r"(?:fix\w*|resolv\w*|revert\w*|restor\w+|avoid\w*|prevent\w*|eliminat\w+|remov\w+)\b"
 _TAKEN_BACK = re.compile(rf"\b(?:no\b|zero\b|not\b|never\b|without\b|{_UNDONE})", re.I)
 _NOT_UNDONE = re.compile(rf"\b(?:not|never)\s+(?:yet\s+)?{_UNDONE}", re.I)  # "not yet fixed" says the cost stands
 def _cost(text):
     """The prose lane's reader: the first cost the text states (no condition before it in its part) and doesn't take back (within
-    3 words before it, or right after it), or None; a metric's cost (the metric in the cost's own part) in a sentence that says
-    `within spread` is none, never a breakage."""
+    3 words before it, or right after it), or None; a metric loss (`slower`, `worse`, a metric trade-off) in a sentence that says
+    `within spread` is none, never a bare regression or a breakage."""
     t = _norm(_unquote(text))
     for m in _COST.finditer(t):
         before, after = re.split(r'[.!?;]\s+|\n', t[:m.start()])[-1], t[m.end():]
@@ -100,8 +100,7 @@ def _cost(text):
         if TAKE_BACK['part'].search(PART.split(before)[-1]): continue  # "if the upgrade breaks streaming" states no cost
         near = ' '.join(_NOT_UNDONE.sub(' ', before).split()[-3:])
         if _TAKEN_BACK.search(near) or re.match(rf"\s+(?:(?:is|was|now|been)\s+)?{_UNDONE}", after, re.I): continue
-        part = re.sub(r'\([^)]*\)', ' ', PART.split(before)[-1] + m[0] + PART.split(after)[0])  # its own clause, asides out
-        if _WITHIN_SPREAD.search(sentence) and _METRIC.search(part) and not m['breakage']: continue
+        if m['metric_loss'] and _WITHIN_SPREAD.search(sentence): continue
         return m
 
 
