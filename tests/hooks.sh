@@ -341,6 +341,23 @@ pq14=$(wf $'This replaces the loop with a library call, which breaks Unicode inp
 pq15=$(wf $'Base vs head: the head breaks streaming. I recommend shipping it.' work)
 pq16=$(wf $'The head breaks streaming on Bun. I recommend marking the draft ready for review.' work)
 check "BLOCK: shipping and tracking a cost, a replacement beside an unrelated breakage, a head cost after an opening place, the draft marked ready" "2p 2p 2p 2p 2p" "$pq12 $pq13 $pq14 $pq15 $pq16"
+# a place opening the sentence with on/in, a comma or a prepositional aside; the head's cost after its clause is still refused
+pe1=$(wf $'On main, the parser is broken for CRLF input. I recommend merging this PR.' work)
+pe2=$(wf $'Main, as of 7f3, is broken for CRLF input. I recommend merging this PR.' work)
+pe3=$(wf $'Upstream, the v5 adapter API breaks old plugins, which is why this PR ports them. I recommend merging it.' work)
+pe4=$(wf $'Before this PR, the cache breaks under load. I recommend merging it.' work)
+pe5=$(wf $'In main the parser is broken for CRLF input. I recommend merging this PR.' work)
+pe6=$(wf $'On main, the parser is fine, but the head breaks streaming. I recommend merging this PR.' work)
+check "BLOCK: the head's cost after a place's clause; on main, in main, main with an aside, upstream and before this PR with a comma pass" "0 0 0 0 0 2p" "$pe1 $pe2 $pe3 $pe4 $pe5 $pe6"
+# regression before a noun is a compound noun; before a function word or a persistence verb it is a cost
+pn1=$(wf $'Added a regression case for CRLF. I recommend merging it.' work)
+pn2=$(wf $'The regression spec covers CRLF. I recommend merging it.' work)
+pn3=$(wf $'Added a regression probe. I recommend merging it.' work)
+pn4=$(wf $'The regression rows are green. I recommend merging it.' work)
+pn5=$(wf $'The regression suite passes. I recommend merging it.' work)
+pn6=$(wf $'p50 shows a regression of 35%. I recommend merging it.' work)
+pn7=$(wf $'The login regression remains reproducible for users with passkeys. I recommend shipping it.' work)
+check "BLOCK: a regression of 35% and a regression that remains; a regression case, spec, probe, rows and suite pass" "0 0 0 0 0 2p 2p" "$pn1 $pn2 $pn3 $pn4 $pn5 $pn6 $pn7"
 # fork lines sessions on this machine sent, with a reason word and the field added, as the hook reads them now
 rc1=$(wf $'GENUINE-FORK: unranked: the wide-object regression needs a fix or revert before `bench` can pass, or the user\'s OK to accept it as a trade-off; I recommend profiling `verifyObject` and hoisting the per-key `keyBreadcrumb`/`isProduction` work out of the loop; regression: none')
 rc3=$(wf $'GENUINE-FORK: unranked: keep the ruling\'s tie order (the idle tie uses the reset now; J3 stays as it is) or rank later resets before later swaps (keeps the reset; breaks J3 and 5 other tests, whose expected plans would be rewritten); I recommend keeping the ruling\'s order; regression: none')

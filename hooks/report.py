@@ -89,17 +89,22 @@ _COST = re.compile(r"\bregress\w*\b(?!\s+(?:test\w*|checks?|coverage|field|suite
                    rf"|(?P<metric_loss>\b(?:slower|slowdown|worse|degrad\w+)\b|{_METRIC.pattern}[^,.;\n]{{0,35}}\btrade-?offs?\b)", re.I)
 _UNDONE = r"(?:fix\w*|resolv\w*|revert\w*|restor\w+|avoid\w*|prevent\w*|eliminat\w+|remov\w+)\b"
 _NOT_UNDONE = re.compile(rf"\b(?:not|never)\s+(?:yet\s+)?{_UNDONE}", re.I)  # "not yet fixed" says the cost stands
+# In prose, "regression" right before a word that isn't a function word is a compound noun (a regression case, spec), not a cost;
+# a verb outside the list ("the regression affects users") is the lane's accepted miss
+_COMPOUND = re.compile(r"regressions?\s+(?!(?:of|in|on|at|against|from|for|vs|versus|since|when|where|that|which|is|was|are|were|has|had"
+                       r"|and|or|but|with|to|here|there|now|again|after|before|this|it|we|remains|stays|persists|still)\b)[a-z]", re.I)
 # A take-back word anywhere in the cost's sentence: a negation, a condition, a remedy, or replacing the cost itself
 _TAKEN = re.compile(rf"\b(?:no|none|nothing|neither|nor|zero|not|never|without|gone|if|unless|whether|repair\w*)\b|n['’]t\b|\b{_UNDONE}"
                     r"|\breplac\w*\s+(?:\S+\s+){0,3}?(?:regress\w*|broken|slow\w*)\b", re.I)
 # another place opening the sentence takes back the costs in its first clause
-_ELSEWHERE = re.compile(r"^\W*(?:main|(?:the\s+)?base|upstream|issue\s+#\d+|before\s+this\s+(?:PR|change))\b[^,:;]*", re.I)
+_ELSEWHERE = re.compile(r"^\W*(?:(?:on|in)\s+)?(?:main|(?:the\s+)?base|upstream|issue\s+#\d+|before\s+this\s+(?:PR|change))\b"
+                        r"(?:,\s*(?:as\s+of|since|at|after|before|from|in|on)\b[^,:;]{0,20}(?=,))?,?[^,:;]*", re.I)  # an aside: `Main, as of 7f3, is broken`
 def _stands(sentence):
     """Whether a sentence states a cost: a cost word and no take-back word ("not yet fixed" keeps it), unless every cost word is a
     metric loss and it says `within spread`."""
     s = _NOT_UNDONE.sub(' ', sentence)
     place = _ELSEWHERE.match(s)
-    costs = [m for m in _COST.finditer(s) if not place or m.start() >= place.end()]
+    costs = [m for m in _COST.finditer(s) if not (place and m.start() < place.end() or _COMPOUND.match(s, m.start()))]
     return bool(costs) and not _TAKEN.search(s) and not (all(m['metric_loss'] for m in costs) and _WITHIN_SPREAD.search(s))
 
 
