@@ -106,14 +106,16 @@ def handback_check():
               f"({', '.join(report.FORK_REASONS)}); then include a line `GENUINE-FORK: <reason>: <options>; I recommend <pick>; regression: none` with that reason word.", file=sys.stderr)
         sys.exit(2)
 # A fork line declares its regression; an option worse than main is a bug to fix, redesign or revert, unless an outside constraint forces it
-REGRESSION = ("If an option is worse than main in a benchmark or breaks what works on main, that is a bug: trace its source lines and fix, "
-              "redesign or revert it (code §No regressions). Only an outside constraint you can cite allows the fork: label the options, close with "
-              "`; regression: <label>, forced by <path:line>` and recommend another option (always-on: Do, don't offer).")
+REGRESSION = ("If an option breaks what works on main, or is worse than main in a benchmark beyond run-to-run spread, that is a bug: trace its source "
+              "lines and fix, redesign or revert it (code §No regressions). Only an outside constraint you can cite allows such an option in a fork: "
+              "label the options `A)`, `B)`, close with `; regression: A, forced by <source path:line> (<the constraint>)` and recommend another label "
+              "(`I recommend B`; always-on: Do, don't offer).")
 FORK_REGRESSION = {
-    'undeclared': "Close the fork line with `; regression: none`",
-    'contradicts': "Your fork line says `regression: none` beside a cost it names",
+    'undeclared': "Close the fork line with `; regression: none` when no option is worse than main, else with the labelled form below",
+    'contradicts': ("Your fork line says `regression: none` beside a cost it names: declare an option worse than main in the labelled form below, "
+                    "and describe any other drawback without cost words (regression, slower, worse, breaks)"),
     'missing_evidence': "Your fork line's regression is forced by no source path:line",
-    'unresolved': "Your fork line's `I recommend` names no option label",
+    'unresolved': "Your fork line's `I recommend` names no option label: write it as `I recommend B`",
     'recommends_regression': "Your fork line recommends the option it declares worse than main",
 }
 def regression_fork_check():
