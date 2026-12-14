@@ -1418,7 +1418,7 @@ def check(t, has_cd):
             if repo_of(to if to != 'origin' else clones.get(made, to)) is None and (to != 'origin' or made in clones):
                 return
             if made in worktrees:
-                block(f"{repo} is made by this command's `git worktree add`, so the push can't be checked before it exists: "
+                block(f"{made} is made by this command's `git worktree add`, so the push can't be checked before it exists: "
                       "add the worktree in one command and push from it in the next")
             block(f"can't tell which checkout this push runs in ({'a cd to ' + repo if repo else 'a dir change it can' + chr(39) + 't follow'}), so what it publishes can't be checked: cd to an absolute path first")
         if sub == 'stash':
@@ -1693,9 +1693,10 @@ for s in where.walk(segs):
     if run_dir is not None and prog(s)[:2] == ['git', 'clone'] and (ops := [where.expand(x) for x in operands(prog(s)[2:]) if not x.startswith('-')]):
         src = ops[0] if repo_of(ops[0]) else os.path.join(run_dir, os.path.expanduser(ops[0]))
         clones[os.path.normpath(os.path.join(run_dir, ops[1] if ops[1:] else re.sub(r'(\.git)?/*$', '', ops[0]).rsplit('/', 1)[-1]))] = src
-    if run_dir is not None and prog(s)[:3] == ['git', 'worktree', 'add'] and (a := operands(prog(s)[3:])) and \
+    if prog(s)[:1] and os.path.basename(prog(s)[0]) == 'git' and (g := git_argv(prog(s), where))[0] is not None and g[2] == 'worktree' \
+            and g[3][:1] == ['add'] and (a := operands(g[3][1:])) and \
             (ops := [where.expand(x) for i, x in enumerate(a) if not x.startswith('-') and a[i - 1:i] not in (['-b'], ['-B'], ['--reason'])]):
-        worktrees.add(os.path.normpath(os.path.join(run_dir, os.path.expanduser(ops[0]))))
+        worktrees.add(os.path.normpath(os.path.join(g[0], os.path.expanduser(ops[0]))))
     # a command named by a variable this command set (`G="git -C x"; $G commit`) is checked as what it runs
     if prog(s)[:1] and (v := re.fullmatch(r'\$\{?(\w+)\}?', prog(s)[0])) and (x := where.vars.get(v[1])) is not None and not isinstance(x, Unseen):
         s = ((segments(where.vars[v[1]]) or [[]])[0]) + prog(s)[1:]
