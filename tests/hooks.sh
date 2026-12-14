@@ -232,18 +232,18 @@ w15=$(wf $'Bisect traced p50 3.60 -> 6.81 ms.\n\nGENUINE-FORK: maintainer: accep
 w16=$(wf $'GENUINE-FORK: unranked: retain this p50 regression, or fix it; I recommend the first option; regression: none')
 w17=$(wf $'GENUINE-FORK: unranked: ship the change that breaks streaming on Bun, or revert; I recommend shipping the change; regression: none')
 check "BLOCK: regression: none on a line that names a p50 trade-off, a regression or a breakage" "2c 2c 2c" "$w15 $w16 $w17"
-# a numeric loss, neutral option nouns and a multiplier under regression: none pass: the benchmark gate owns them (bin/pr-steps gates)
+# a numeric loss, neutral option nouns and a multiplier under regression: none pass: the base-vs-head benchmark shows them (code §No regressions)
 w18=$(wf $'GENUINE-FORK: unranked: ship the head at 6.81 ms p50 vs 3.60 ms on main, or revert; I recommend shipping the head; regression: none')
 w19=$(wf $'p50 is up 40% on the head.\n\nGENUINE-FORK: maintainer: A) the head, or B) the old path; I recommend A; regression: none')
 w20=$(wf $'GENUINE-FORK: unranked: ship with 2x latency, or revert; I recommend shipping; regression: none')
 check "a numeric loss, neutral option nouns and 2x latency under regression: none pass" "0 0 0" "$w18 $w19 $w20"
 # the hook reads the message alone: the same fork after a bench.log whose spread holds the 0.01 ms loss, or doesn't, gets one verdict;
-# a second loss beside the declared one is the benchmark gate's too
+# a second loss beside the declared one is the benchmark's to show too
 cp1=$(wf $'p50 is up 40% on the head.\n\nGENUINE-FORK: maintainer: A) keep the blue icon, or B) switch to green; I recommend A; regression: none')
 cp2=$(wf $'GENUINE-FORK: maintainer: ship at 3.61 ms p50 vs 3.60 ms on main, or revert; I recommend shipping; regression: none')
 cp3=$(wf "$EV"$'\n\nGENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or B) keep logging with a p99 regression, or C) revert both; I recommend C; '"$CITE")
 check "an unrelated fork after a reported loss, a 0.01 ms loss and two losses with one citation pass" "0 0 0" "$cp1 $cp2 $cp3"
-# a loss told only by numbers (p1, p2) is the benchmark gate's
+# a loss told only by numbers (p1, p2) is the benchmark's to show
 p1=$(wf $'p50 is up 12%. We should ship this.' work)
 p2=$(wf $'p50 is up 12%. That is an acceptable trade-off.' work)
 p3=$(wf $'p50 is up 12%. I recommend shipping the unrelated docs update.' work)
