@@ -298,6 +298,29 @@ wc1=$(wf $'GENUINE-FORK: irreversible: ship the worse variant now, or wait; I re
 wc2=$(wf $'The p50 regression is 89% on the head; I am tracing it in src/x.ts.\n\nGENUINE-FORK: irreversible: publish 0.1.0 or 1.0.0; I recommend 0.1.0; regression: none' work)
 wc3=$(wf $'The p50 regression is 89%. I recommend shipping the revert of abc.' work)
 check "BLOCK: worse on a none line; a cost remark above the fork line, and prose that ships a revert, pass" "2c 0 0" "$wc1 $wc2 $wc3"
+# a cost its sentence fixes, or places on main, upstream or in an issue; the head's own loss pitched or asked about
+pm1=$(wf $'Login was broken on main; the PR fixes it. I recommend merging it.' work)
+pm2=$(wf $'Login was broken on main; the PR fixes it. I\'d merge it once CI is green.' work)
+pm3=$(wf $'main is broken since 7f3; this PR repairs it. I recommend merging it.' work)
+pm4=$(wf $'Commit abc regressed p99 on main; this PR restores it. I recommend merging it.' work)
+pm5=$(wf $'Issue #12 reports a regression in v3.2 streaming. I\'d keep it open until the reporter confirms.' work)
+pm6=$(wf $'Upstream v5 breaks the old adapter API, which is why this PR ports the adapter. I recommend merging it.' work)
+pm7=$(wf $'The head is 2x slower on p50. I recommend keeping it.' work)
+pm8=$(wf $'This breaks streaming on Bun. Should I ship it anyway?' work)
+check "BLOCK: prose naming a loss on main, upstream or in an issue, fixed in its sentence; the head's own loss pitched or asked about" "2p 2p 2p 2p 2p 2p 2p 2p" "$pm1 $pm2 $pm3 $pm4 $pm5 $pm6 $pm7 $pm8"
+# a repaired breakage, then the recommendation a paragraph on; an unrelated recommendation or offer a sentence past a cost
+pz1=$(wf $'The upload path was broken on main. This PR repairs it.\n\nI recommend merging it.' work)
+pz2=$(wf $'Bench on the head: p50 is 12% slower on the cold-start path; I am bisecting it.\n\nSeparately, the README typo PR is green. I recommend merging it.' work)
+pz3=$(wf $'Bench on the head: p50 is 12% slower on the cold-start path; I am bisecting it.\n\nThe docs site is separate from that work. Should I publish it first?\n\nGENUINE-FORK: irreversible: publish the docs site now or after the release; I recommend now; regression: none' work)
+pz4=$(wf $'This PR fixed the previously reported p50 regression in abc. I recommend merging it.' work)
+pz5=$(wf $'Bench on the head shows no measurable p50 or p99 regression on any path. I recommend merging it.' work)
+check "BLOCK: a recommendation after a repaired breakage on main, an unrelated recommendation or offer past a cost, a fixed or no-regression report" "2p 2p 2p 2p 2p" "$pz1 $pz2 $pz3 $pz4 $pz5"
+# pitches worded past the lane: a fix that breaks, slower than a version, breaks for upstream consumers, not a small regression
+pt1=$(wf $'The fix breaks streaming on Bun. I recommend shipping it.' work)
+pt2=$(wf $'p50 on the head is 2x slower than in v3.2. I recommend keeping it.' work)
+pt3=$(wf $'This breaks streaming for upstream consumers. I recommend shipping it.' work)
+pt4=$(wf $'This is not a small regression: p50 doubles. I recommend shipping it.' work)
+check "BLOCK: pitches worded past the lane (a fix that breaks, slower than v3.2, breaks for upstream consumers, not a small regression)" "0 2p 2p 0" "$pt1 $pt2 $pt3 $pt4"
 # fork lines sessions on this machine sent, with a reason word and the field added, as the hook reads them now
 rc1=$(wf $'GENUINE-FORK: unranked: the wide-object regression needs a fix or revert before `bench` can pass, or the user\'s OK to accept it as a trade-off; I recommend profiling `verifyObject` and hoisting the per-key `keyBreadcrumb`/`isProduction` work out of the loop; regression: none')
 rc2=$(wf $'GENUINE-FORK: unranked: the regression on wide objects needs a fix or revert before the `bench` gate can pass; I recommend profiling `verifyObject` and hoisting the `keyBreadcrumb`/`isProduction` work out of the per-key path; regression: none')
