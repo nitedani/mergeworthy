@@ -321,6 +321,19 @@ pt2=$(wf $'p50 on the head is 2x slower than in v3.2. I recommend keeping it.' w
 pt3=$(wf $'This breaks streaming for upstream consumers. I recommend shipping it.' work)
 pt4=$(wf $'This is not a small regression: p50 doubles. I recommend shipping it.' work)
 check "BLOCK: pitches worded past the lane pass as its accepted miss (a fix that breaks, not a small regression); slower than v3.2 and a breakage for upstream consumers are refused" "0 2p 2p 0" "$pt1 $pt2 $pt3 $pt4"
+# a place takes a cost back only opening its sentence; a negation lead, a replacement, a draft, tracing, a regression check
+pq1=$(wf $'Done everywhere, that breaks something that works on main. I recommend shipping it.' work)
+pq2=$(wf $'A link click is now about 4-6x slower than on main. I recommend merging it.' work)
+pq3=$(wf $'Nothing new blocks the body, and nothing regressed. I recommend merging it.' work)
+pq4=$(wf $'None is a regression against the base. I recommend merging it.' work)
+pq5=$(wf $'The regression is gone. I recommend merging it.' work)
+pq6=$(wf $'Main is slower than the head by 12%. I recommend merging it.' work)
+pq7=$(wf $'Before this PR the build was broken. I recommend merging it.' work)
+pq8=$(wf $'This replaces the broken parser. I recommend merging it.' work)
+pq9=$(wf $'The head breaks streaming on Bun. I recommend marking it as a draft.' work)
+pq10=$(wf $'The latency regression on the head is real. We should keep tracing it in src/x.ts.' work)
+pq11=$(wf $'Added a regression check for the parser. I recommend merging it.' work)
+check "BLOCK: the head's loss beside main, mid-sentence; none, gone, main or the base opening the sentence, a replacement, a draft, tracing and a regression check pass" "2p 2p 0 0 0 0 0 0 0 0 0" "$pq1 $pq2 $pq3 $pq4 $pq5 $pq6 $pq7 $pq8 $pq9 $pq10 $pq11"
 # fork lines sessions on this machine sent, with a reason word and the field added, as the hook reads them now
 rc1=$(wf $'GENUINE-FORK: unranked: the wide-object regression needs a fix or revert before `bench` can pass, or the user\'s OK to accept it as a trade-off; I recommend profiling `verifyObject` and hoisting the per-key `keyBreadcrumb`/`isProduction` work out of the loop; regression: none')
 rc2=$(wf $'GENUINE-FORK: unranked: the regression on wide objects needs a fix or revert before the `bench` gate can pass; I recommend profiling `verifyObject` and hoisting the `keyBreadcrumb`/`isProduction` work out of the per-key path; regression: none')
