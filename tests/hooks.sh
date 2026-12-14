@@ -273,12 +273,12 @@ check "BLOCK: a regression said to be not yet fixed, beside regression: none or 
 w33=$(wf $'GENUINE-FORK: maintainer: add the guard now if the next dependency upgrade breaks streaming, or wait; I recommend waiting; regression: none')
 p12=$(wf $'If the upstream update breaks streaming, we will revert it. I recommend keeping the current head.' work)
 check "BLOCK: a breakage named only as a condition is refused on a none line and passes in prose before keeping the head" "2c 0" "$w33 $p12"
-# a cost in a modal or future mood (would, will) and an avoid with an unrelated object, as the hook reads them now
+# a cost in a modal or future mood (would, will), and an avoid with an unrelated object
 w35=$(wf $'GENUINE-FORK: maintainer: ship the head, which would break streaming on Bun, or revert; I recommend shipping; regression: none')
 w36=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or B) switch to HTTP/2, which would break streaming on Bun; I recommend B; '"$CITE")
 p16=$(wf $'The p50 regression is 89%. I recommend shipping it now to avoid blocking the release.' work)
 p17=$(wf $'Merging this would break streaming on Bun. I recommend merging it.' work)
-check "BLOCK: a modal breakage on a none line and in the picked option; a remedy with an unrelated object and a modal breakage in prose pass for now" "2c 2c 0 0" "$w35 $w36 $p16 $p17"
+check "BLOCK: a modal breakage on a none line, in the picked option and in prose, and a remedy with an unrelated object" "2c 2c 2p 2p" "$w35 $w36 $p16 $p17"
 # fork lines sessions on this machine sent, with a reason word and the field added, as the hook reads them now
 rc1=$(wf $'GENUINE-FORK: unranked: the wide-object regression needs a fix or revert before `bench` can pass, or the user\'s OK to accept it as a trade-off; I recommend profiling `verifyObject` and hoisting the per-key `keyBreadcrumb`/`isProduction` work out of the loop; regression: none')
 rc2=$(wf $'GENUINE-FORK: unranked: the regression on wide objects needs a fix or revert before the `bench` gate can pass; I recommend profiling `verifyObject` and hoisting the `keyBreadcrumb`/`isProduction` work out of the per-key path; regression: none')

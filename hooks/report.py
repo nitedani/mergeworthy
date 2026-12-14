@@ -84,23 +84,24 @@ _PICK = re.compile(r"\bI\s+recommend\s+(?:option\s+)?\(?([A-Za-z0-9])\)?\s*;", r
 _LABEL = re.compile(r"(?<![\w(])\(?([A-Za-z0-9])\)\s")  # an option's label as the line lists it: `A) ...` or `(A) ...`
 # A cost in the agent's own words: worse whatever the metric, and not taken back in its clause ("fixed the p50 regression")
 _METRIC = re.compile(r"\b(?:p\d{2}|latency|throughput|memory|perf(?:ormance)?|benchmark)\b", re.I)
-_COST = re.compile(r"\bregress\w*\b(?!\s+(?:tests?|suite|fixtures?|guards?)\b)|\b(?:slower|slowdown|worse|degrad\w+)\b|\bbreaks?\s+[a-z]|\bbroken\b"
+_COST = re.compile(r"\bregress\w*\b(?!\s+(?:tests?|suite|fixtures?|guards?)\b)|\b(?:slower|slowdown|worse|degrad\w+)\b|(?P<breakage>\bbreaks?\s+[a-z]|\bbroken\b)"
                    rf"|{_METRIC.pattern}[^,.;\n]{{0,35}}\btrade-?offs?\b", re.I)
 _UNDONE = r"(?:fix\w*|resolv\w*|revert\w*|restor\w+|avoid\w*|prevent\w*|eliminat\w+|remov\w+)\b"
 _TAKEN_BACK = re.compile(rf"\b(?:no\b|zero\b|not\b|never\b|without\b|{_UNDONE})", re.I)
 _NOT_UNDONE = re.compile(rf"\b(?:not|never)\s+(?:yet\s+)?{_UNDONE}", re.I)  # "not yet fixed" says the cost stands
-def cost(text):
-    """The first cost the text names and doesn't take back (within 3 words before it, or right after it), or None; a benchmark
-    cost (a metric within 2 words of it, never a breakage) in a sentence that says `within spread` is none."""
+def _cost(text):
+    """The prose lane's reader: the first cost the text states (no condition before it in its part) and doesn't take back (within
+    3 words before it, or right after it), or None; a benchmark cost (a metric within 2 words of it, never a breakage) in a sentence
+    that says `within spread` is none."""
     t = _norm(_unquote(text))
     for m in _COST.finditer(t):
         before, after = re.split(r'[.!?;]\s+|\n', t[:m.start()])[-1], t[m.end():]
         sentence = before + m[0] + re.split(r'[.!?;]\s+|\n', after)[0]
-        if not asserted(sentence, len(before)): continue  # "if the upgrade breaks streaming" states no cost
+        if TAKE_BACK['part'].search(PART.split(before)[-1]): continue  # "if the upgrade breaks streaming" states no cost
         near = ' '.join(_NOT_UNDONE.sub(' ', before).split()[-3:])
         if _TAKEN_BACK.search(near) or re.match(rf"\s+(?:(?:is|was|now|been)\s+)?{_UNDONE}", after, re.I): continue
         beside = ' '.join(re.split(r'[(),]', before)[-1].split()[-2:] + [m[0]] + re.split(r'[(),]', after)[0].split()[:2])
-        if _WITHIN_SPREAD.search(sentence) and _METRIC.search(beside) and not re.match(r'break|broken', m[0], re.I): continue
+        if _WITHIN_SPREAD.search(sentence) and _METRIC.search(beside) and not m['breakage']: continue
         return m
 
 
@@ -129,16 +130,16 @@ def regression_forks(text): return [(f.strip(), *bad) for f in fork_lines(text) 
 _STANCE = re.compile(r"\b(?:I\s+(?:would\s+)?recommend|I\s+would|I'd|we\s+should|let's)\s+(?:\w+\s+){0,2}?(?:accept\w*|keep\w*|ship\w*|merg\w+|retain\w*|preserv\w*"
                      r"|leav\w+|liv\w+\s+with|tolerat\w+|allow\w*|mov\w+\s+forward|proceed\w*|mark\w*)\b"
                      r"|\b(?:acceptable|fair|reasonable|worth(?:while)?)\b[^.\n]{0,30}\b(?:trade-?off|cost|price)\b|\btrade-?off\b[^.\n]{0,20}\bworth\b", re.I)
-_REMEDY = re.compile(r"\b(?:the|this|a)\s+fix\b|\brestor\w+\s+main\b|\b(?:revert|prevent|avoid)\w*\b", re.I)
+_REMEDY = re.compile(r"\b(?:the|this|a)\s+fix\b|\brestor\w+\s+main\b|\brevert\w*\b|\b(?:prevent|avoid)\w*\s+(?:it|this|that|them|the\s+(?:\w+\s+){0,2}?(?:regression|slowdown|breakage))\b", re.I)
 def regression_prose(text):
     """Authored paragraphs outside fork lines that accept, or ask whether to ship, a cost named in them or the paragraph before."""
     bad, before = [], False
     for para in _authored_paragraphs(text):
         prose = '\n'.join(l for l in para.splitlines() if not l.startswith('GENUINE-FORK:'))
         t = _norm(_unquote(prose))
-        named = bool(cost(prose))
+        named = bool(_cost(prose))
         stance = _STANCE.search(t)
-        remedies = stance and _REMEDY.search(re.split(r'(?<=[.!?])\s', t[stance.start():])[0])  # in the recommendation's own sentence
+        remedies = stance and _REMEDY.search(re.split(SENTENCE, t[stance.start():])[0])  # in the recommendation's own sentence
         if (named or before) and (stance and not remedies or offer(prose)): bad.append(prose.strip())
         before = named
     return bad
