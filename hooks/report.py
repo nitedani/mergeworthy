@@ -81,7 +81,15 @@ def _has_src_line(text):
 # A fork line closes with `; regression: none`, or `; regression: <label>, forced by <path:line>` (always-on: Do, don't offer)
 _FIELD = re.compile(r";\s*regression:\s*(?:(none)|(?:option\s+)?\(?([A-Za-z0-9])\)?,?\s+forced\s+by\s+(.+?))\s*\.?\s*$", re.I)
 _PICK = re.compile(r"\s*I\s+recommend\s+(?:option\s+)?\(?([A-Za-z0-9])\)?\s*", re.I)  # the whole last clause: `I recommend B`
-_LABEL = re.compile(r"(?:^|[:;,]|\b(?:or|and)\b)\s*(\(?([A-Za-z0-9])\))\s")  # an option start: `: A) ...`, `, or (B) ...`
+_LABEL = re.compile(r"(?<!\w)\(?([A-Z])\)\s|[()]")  # `A) ...` or `(A) ...`, or a parenthesis
+def _labels(listed):
+    """The option labels at parenthesis depth 0: `(protocol A)` closes a parenthesis, so its `A)` is none."""
+    depth, labels = 0, []
+    for m in _LABEL.finditer(listed):
+        if m[0] == '(': depth += 1
+        elif m[0] == ')' or depth and not m[0].startswith('('): depth = max(depth - 1, 0)
+        elif not depth: labels.append(m)
+    return labels
 # A cost word: worse whatever the metric; the fork line reads only where it stands, the prose lane (_cost) whether it is taken back
 _METRIC = re.compile(r"\b(?:p\d{2}|latency|throughput|memory|perf(?:ormance)?|benchmark)\b", re.I)
 _COST = re.compile(r"\bregress\w*\b(?!\s+(?:tests?|suite|fixtures?|guards?)\b)|\bbreaks?(?=\s+[a-z])|\bbroken\b"
@@ -116,14 +124,14 @@ def fork_regression(fork):
     if field[1]: return ('stray_cost', word[0]) if (word := _COST.search(rest)) else None
     if not _has_src_line(field[3]): return 'missing_evidence', None
     listed, _, clause = rest.rpartition(';')  # the options, then the one recommendation clause before the field
-    options = list(_LABEL.finditer(listed))
-    declared = next((option for option in options if option[2].lower() == field[2].lower()), None)
+    options = _labels(listed)
+    declared = next((option for option in options if option[1].lower() == field[2].lower()), None)
     if not declared: return 'unlisted', None
     pick = _PICK.fullmatch(clause)
-    if not pick or pick[1].lower() not in {option[2].lower() for option in options}: return 'unresolved', None
+    if not pick or pick[1].lower() not in {option[1].lower() for option in options}: return 'unresolved', None
     if pick[1].lower() == field[2].lower(): return 'recommends_regression', None
-    end = min([option.start(1) for option in options if option.start(1) > declared.start(1)] + [len(listed)])
-    if word := _COST.search(listed[:declared.start(1)] + ' ' + listed[end:]): return 'stray_cost', word[0]
+    end = min([option.start() for option in options if option.start() > declared.start()] + [len(listed)])
+    if word := _COST.search(listed[:declared.start()] + ' ' + listed[end:]): return 'stray_cost', word[0]
 def regression_forks(text): return [(f.strip(), *bad) for f in fork_lines(text) if (bad := fork_regression(f))]
 
 

@@ -266,7 +266,9 @@ check "BLOCK: a pick or a declared label that names no listed option, and a pick
 w37=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or B) switch to HTTP/2; I recommend B; if HTTP/2 is unavailable I recommend A; '"$CITE")
 w37b=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or B) switch to HTTP/2; I recommend B; '"$CITE")
 w38=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 (protocol A) with the p50 regression, or B) switch to HTTP/2; I recommend B; '"$CITE")
-check "BLOCK: a fallback pick after a semicolon; the single B pick, and a label inside an option's description, pass" "2n 0 0" "$w37 $w37b $w38"
+w40=$(wf $'GENUINE-FORK: maintainer: choose between A) adopt the partner-required embed and lose inherited themes and B) keep the current embed; I recommend B; regression: A, forced by src/embed.css:42 (the partner requires a reset)')
+w41=$(wf $'GENUINE-FORK: unranked: either A) keep HTTP/1.1 with the p50 regression, or B) require HTTP/2; I recommend B; '"$CITE")
+check "BLOCK: a fallback pick after a semicolon; the single B pick, a label inside an option's description, and options opened by between or either, pass" "2n 0 0 0 0" "$w37 $w37b $w38 $w40 $w41"
 w31=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or B) switch to HTTP/2, which breaks streaming on Bun; I recommend B; '"$CITE")
 w32=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or B) switch to HTTP/2, which keeps streaming on Bun; I recommend B; '"$CITE")
 check "BLOCK: a pick whose own option names a breakage; the same pick keeping streaming passes" "2c 0" "$w31 $w32"
