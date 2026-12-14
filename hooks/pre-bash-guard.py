@@ -1417,6 +1417,9 @@ def check(t, has_cd):
             to, made = next((x for x in operands(rest) if not x.startswith('-')), 'origin'), repo and os.path.normpath(repo)
             if repo_of(to if to != 'origin' else clones.get(made, to)) is None and (to != 'origin' or made in clones):
                 return
+            if made in worktrees:
+                block(f"{made} is made by this command's `git worktree add`, so the push can't be checked before it exists: "
+                      "add the worktree in one command and push from it in the next")
             block(f"can't tell which checkout this push runs in ({'a cd to ' + repo if repo else 'a dir change it can' + chr(39) + 't follow'}), so what it publishes can't be checked: cd to an absolute path first")
         if sub == 'stash':
             first = rest[0] if rest else ''
@@ -1680,6 +1683,7 @@ if any(prog(x)[:1] and os.path.basename(prog(x)[0]) == 'gate-pass' for x in segs
                                         or prog(x)[1:2] == ['api'] and any(w.startswith('body=') or w in ('--input',) for w in prog(x))) or discussion_post(x) for x in segs):
     block("run gate-pass as its own command and read its exit code, then post in the next command: this check reads the gate record before the command runs (mergeworthy:post step 4)")
 clones = {}  # folder: the repo it was cloned from, for a `git clone` in this command
+worktrees = set()  # the folders a `git worktree add` in this command makes
 launches = []  # the review outputs of the reviewers this command starts (check)
 records = {}  # each `pr-steps approach|preflight ...` walked so far, by its statement (Seg.stmt): the record it writes
 for s in where.walk(segs):
@@ -1689,6 +1693,10 @@ for s in where.walk(segs):
     if run_dir is not None and prog(s)[:2] == ['git', 'clone'] and (ops := [where.expand(x) for x in operands(prog(s)[2:]) if not x.startswith('-')]):
         src = ops[0] if repo_of(ops[0]) else os.path.join(run_dir, os.path.expanduser(ops[0]))
         clones[os.path.normpath(os.path.join(run_dir, ops[1] if ops[1:] else re.sub(r'(\.git)?/*$', '', ops[0]).rsplit('/', 1)[-1]))] = src
+    if prog(s)[:1] and os.path.basename(prog(s)[0]) == 'git' and (g := git_argv(prog(s), where))[0] is not None and g[2] == 'worktree' \
+            and g[3][:1] == ['add'] and (a := operands(g[3][1:])) and \
+            (ops := [where.expand(x) for i, x in enumerate(a) if not x.startswith('-') and a[i - 1:i] not in (['-b'], ['-B'], ['--reason'])]):
+        worktrees.add(os.path.normpath(os.path.join(g[0], os.path.expanduser(ops[0]))))
     # a command named by a variable this command set (`G="git -C x"; $G commit`) is checked as what it runs
     if prog(s)[:1] and (v := re.fullmatch(r'\$\{?(\w+)\}?', prog(s)[0])) and (x := where.vars.get(v[1])) is not None and not isinstance(x, Unseen):
         s = ((segments(where.vars[v[1]]) or [[]])[0]) + prog(s)[1:]
