@@ -270,7 +270,8 @@ w30=$(wf $'GENUINE-FORK: unranked: ship the change with the login regression (p5
 check "BLOCK: regression: none beside a named regression with no metric next to it, though the line says within spread" "2c" "$w30"
 w27=$(wf $'GENUINE-FORK: maintainer: A) adopt the partner-required embed and lose inherited themes, or B) keep the current embed; I recommend B; regression: A, forced by src/embed.css:42 (the partner requires inherited properties to reset)')
 w28=$(wf $'GENUINE-FORK: unranked: A) keep the legacy login shell with its startup regression, or B) port the launcher; I recommend B; regression: A, forced by bin/launcher:42 (the login shell requires it)')
-check "a regression forced by a stylesheet line or an extensionless source file with a directory passes" "0 0" "$w27 $w28"
+w28b=$(wf $'GENUINE-FORK: unranked: A) keep the legacy login shell with its startup regression, or B) port the launcher; I recommend B; regression: A, forced by https://github.com/o/r/blob/main/bin/launcher#L42 (the login shell requires it)')
+check "a regression forced by a stylesheet line or an extensionless source file with a directory, by path or blob link, passes" "0 0 0" "$w27 $w28 $w28b"
 # under T3 a fork counts as sent only from a final message stop-lint let end the turn: T3 folds a text the turn went past into one line
 TF=$'#20 is in review.\n\nGENUINE-FORK: irreversible: publish as 0.1.0, or 1.0.0; I recommend 0.1.0; regression: none'
 forks 'Checking the release.' "$TF"; t1=$(T3CODE_THREAD_ID=th-f SID=t3-fork-a stop "$T"); forks "$TF" 'More work.' "${TF/is in review/is still in review}"; t2=$(T3CODE_THREAD_ID=th-f SID=t3-fork-a stop "$T")

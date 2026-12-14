@@ -70,8 +70,9 @@ def _has_src_line(text):
     # Extract GitHub/GitLab blob permalinks (`.../blob/<ref>/<path>#L<num>`) before discarding generic URLs
     for m in _BLOB_LINK.finditer(text):
         path = m.group(1)
-        ext = path.rsplit('.', 1)[-1].lower() if '.' in path else ''
-        if ext and ext not in _NON_SRC_EXT:
+        name = path.rsplit('/', 1)[-1]
+        ext = name.rsplit('.', 1)[-1].lower() if '.' in name else ''
+        if ext and ext not in _NON_SRC_EXT or not ext and '/' in path:  # an extensionless file counts in a directory, as a local path does
             return True
     scrub = re.sub(r'https?://\S+', ' ', text)
     return any((m.group(1) or '').lower() not in _NON_SRC_EXT for m in _PATH_LINE.finditer(scrub))
