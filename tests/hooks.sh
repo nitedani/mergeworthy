@@ -334,6 +334,13 @@ pq9=$(wf $'The head breaks streaming on Bun. I recommend marking it as a draft.'
 pq10=$(wf $'The latency regression on the head is real. We should keep tracing it in src/x.ts.' work)
 pq11=$(wf $'Added a regression check for the parser. I recommend merging it.' work)
 check "BLOCK: the head's loss beside main, mid-sentence; none, gone, main or the base opening the sentence, a replacement, a draft, tracing and a regression check pass" "2p 2p 0 0 0 0 0 0 0 0 0" "$pq1 $pq2 $pq3 $pq4 $pq5 $pq6 $pq7 $pq8 $pq9 $pq10 $pq11"
+# a tracking promise, the draft shipped, a replacement with an unrelated cost, a head cost after an opening place's clause
+pq12=$(wf $'The head breaks streaming on Bun. I recommend shipping it and tracking it in issue #12.' work)
+pq13=$(wf $'The latency regression on the head is real. I recommend shipping it and tracking the breakage separately.' work)
+pq14=$(wf $'This replaces the loop with a library call, which breaks Unicode input. I recommend merging it.' work)
+pq15=$(wf $'Base vs head: the head breaks streaming. I recommend shipping it.' work)
+pq16=$(wf $'The head breaks streaming on Bun. I recommend marking the draft ready for review.' work)
+check "BLOCK: shipping and tracking a cost, a replacement beside an unrelated breakage, a head cost after an opening place, the draft marked ready" "2p 2p 2p 2p 2p" "$pq12 $pq13 $pq14 $pq15 $pq16"
 # fork lines sessions on this machine sent, with a reason word and the field added, as the hook reads them now
 rc1=$(wf $'GENUINE-FORK: unranked: the wide-object regression needs a fix or revert before `bench` can pass, or the user\'s OK to accept it as a trade-off; I recommend profiling `verifyObject` and hoisting the per-key `keyBreadcrumb`/`isProduction` work out of the loop; regression: none')
 rc3=$(wf $'GENUINE-FORK: unranked: keep the ruling\'s tie order (the idle tie uses the reset now; J3 stays as it is) or rank later resets before later swaps (keeps the reset; breaks J3 and 5 other tests, whose expected plans would be rewritten); I recommend keeping the ruling\'s order; regression: none')

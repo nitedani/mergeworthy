@@ -89,14 +89,17 @@ _COST = re.compile(r"\bregress\w*\b(?!\s+(?:test\w*|checks?|coverage|field|suite
                    rf"|(?P<metric_loss>\b(?:slower|slowdown|worse|degrad\w+)\b|{_METRIC.pattern}[^,.;\n]{{0,35}}\btrade-?offs?\b)", re.I)
 _UNDONE = r"(?:fix\w*|resolv\w*|revert\w*|restor\w+|avoid\w*|prevent\w*|eliminat\w+|remov\w+)\b"
 _NOT_UNDONE = re.compile(rf"\b(?:not|never)\s+(?:yet\s+)?{_UNDONE}", re.I)  # "not yet fixed" says the cost stands
-# A take-back word anywhere in the cost's sentence (a negation, a condition, a remedy), or a place other than the head opening it
-_TAKEN = re.compile(rf"\b(?:no|none|nothing|neither|nor|zero|not|never|without|gone|if|unless|whether|repair\w*|replac\w*)\b|n['’]t\b|\b{_UNDONE}"
-                    r"|^\W*(?:main|(?:the\s+)?base|upstream|issue\s+#\d+|before\s+this\s+(?:PR|change))\b", re.I)
+# A take-back word anywhere in the cost's sentence: a negation, a condition, a remedy, or replacing the cost itself
+_TAKEN = re.compile(rf"\b(?:no|none|nothing|neither|nor|zero|not|never|without|gone|if|unless|whether|repair\w*)\b|n['’]t\b|\b{_UNDONE}"
+                    r"|\breplac\w*\s+(?:\S+\s+){0,3}?(?:regress\w*|broken|slow\w*)\b", re.I)
+# another place opening the sentence takes back the costs in its first clause
+_ELSEWHERE = re.compile(r"^\W*(?:main|(?:the\s+)?base|upstream|issue\s+#\d+|before\s+this\s+(?:PR|change))\b[^,:;]*", re.I)
 def _stands(sentence):
     """Whether a sentence states a cost: a cost word and no take-back word ("not yet fixed" keeps it), unless every cost word is a
     metric loss and it says `within spread`."""
     s = _NOT_UNDONE.sub(' ', sentence)
-    costs = list(_COST.finditer(s))
+    place = _ELSEWHERE.match(s)
+    costs = [m for m in _COST.finditer(s) if not place or m.start() >= place.end()]
     return bool(costs) and not _TAKEN.search(s) and not (all(m['metric_loss'] for m in costs) and _WITHIN_SPREAD.search(s))
 
 
@@ -126,7 +129,7 @@ def regression_forks(text): return [(f.strip(), *bad) for f in fork_lines(text) 
 _STANCE = re.compile(r"\b(?:I\s+(?:would\s+)?recommend|I\s+would|I'd|we\s+should|let's)\s+(?:\w+\s+){0,2}?(?:accept\w*|keep\w*|ship\w*|merg\w+|retain\w*|preserv\w*"
                      r"|leav\w+|liv\w+\s+with|tolerat\w+|allow\w*|mov\w+\s+forward|proceed\w*|mark\w*)\b"
                      r"|\b(?:acceptable|fair|reasonable|worth(?:while)?)\b[^.\n]{0,30}\b(?:trade-?off|cost|price)\b|\btrade-?off\b[^.\n]{0,20}\bworth\b", re.I)
-_REMEDY = re.compile(r"\b(?:the|this|a)\s+fix\b|\bdraft\b|\b(?:trac|bisect)\w*\b|\brestor\w+\s+main\b|\brevert\w*\b|\b(?:prevent|avoid)\w*\s+(?:it|this|that|them|the\s+(?:\w+\s+){0,2}?(?:regression|slowdown|breakage))\b", re.I)
+_REMEDY = re.compile(r"\b(?:the|this|a)\s+fix\b|\b(?:in|as|to|it)\s+(?:a\s+)?draft\b|\btrac(?:e|es|ed|ing)\b|\bbisect\w*\b|\brestor\w+\s+main\b|\brevert\w*\b|\b(?:prevent|avoid)\w*\s+(?:it|this|that|them|the\s+(?:\w+\s+){0,2}?(?:regression|slowdown|breakage))\b", re.I)
 def regression_prose(text):
     """Recommendations or offers outside fork lines, quotes and code whose own sentence, or the one right before it, states a cost;
     each quoted with the sentence that states it first."""
