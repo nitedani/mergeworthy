@@ -255,6 +255,8 @@ w21=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or 
 w22=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or B) require HTTP/2; I recommend A; regression: C, forced by src/transport.ts:42 (HTTP/1.1 requires one RTT)')
 w23=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or B) require HTTP/2; I recommend B, or A if HTTP/2 is unavailable; '"$CITE")
 check "BLOCK: a pick or a declared label that names no listed option, and a pick that falls back to the declared label" "2n 2u 2r" "$w21 $w22 $w23"
+w24=$(wf $'GENUINE-FORK: unranked: publish now (p50 regression fixed in abc) or wait; I recommend publishing; regression: none')
+check "a cost taken back right after it (p50 regression fixed in abc) beside regression: none passes" "0" "$w24"
 # under T3 a fork counts as sent only from a final message stop-lint let end the turn: T3 folds a text the turn went past into one line
 TF=$'#20 is in review.\n\nGENUINE-FORK: irreversible: publish as 0.1.0, or 1.0.0; I recommend 0.1.0; regression: none'
 forks 'Checking the release.' "$TF"; t1=$(T3CODE_THREAD_ID=th-f SID=t3-fork-a stop "$T"); forks "$TF" 'More work.' "${TF/is in review/is still in review}"; t2=$(T3CODE_THREAD_ID=th-f SID=t3-fork-a stop "$T")

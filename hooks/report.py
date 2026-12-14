@@ -88,7 +88,9 @@ def cost(text):
     """The first cost the text names and doesn't take back, or None; none at all beside a `within spread`."""
     t = _norm(_unquote(text))
     if _WITHIN_SPREAD.search(t): return None
-    return next((m for m in _COST.finditer(t) if not _TAKEN_BACK.search(re.split(r'[.!?;]\s+|\n', t[:m.start()])[-1])), None)
+    for m in _COST.finditer(t):
+        before, after = re.split(r'[.!?;]\s+|\n', t[:m.start()])[-1], t[m.end():]
+        if not _TAKEN_BACK.search(before) and not re.match(rf"\s+(?:(?:is|was|now|been)\s+)?{_TAKEN_BACK.pattern}", after, re.I): return m
 
 
 def fork_regression(fork):
