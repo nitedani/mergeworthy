@@ -82,7 +82,7 @@ def _has_src_line(text):
 _FIELD = re.compile(r";\s*regression:\s*(?:(none)|(?:option\s+)?\(?([A-Za-z0-9])\)?,?\s+forced\s+by\s+(.+?))\s*\.?\s*$", re.I)
 _PICK = re.compile(r"\bI\s+recommend\s+(?:option\s+)?\(?([A-Za-z0-9])\)?\s*;", re.I)  # a bare label: `I recommend B;`
 _LABEL = re.compile(r"(?<![\w(])\(?([A-Za-z0-9])\)\s")  # an option's label as the line lists it: `A) ...` or `(A) ...`
-# A cost in the agent's own words: worse whatever the metric, and not taken back in its clause ("fixed the p50 regression")
+# A cost word: worse whatever the metric; the fork line reads only where it stands, the prose lane (_cost) whether it is taken back
 _METRIC = re.compile(r"\b(?:p\d{2}|latency|throughput|memory|perf(?:ormance)?|benchmark)\b", re.I)
 _COST = re.compile(r"\bregress\w*\b(?!\s+(?:tests?|suite|fixtures?|guards?)\b)|\b(?:slower|slowdown|worse|degrad\w+)\b|(?P<breakage>\bbreaks?\s+[a-z]|\bbroken\b)"
                    rf"|{_METRIC.pattern}[^,.;\n]{{0,35}}\btrade-?offs?\b", re.I)

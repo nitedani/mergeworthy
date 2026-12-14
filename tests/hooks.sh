@@ -237,7 +237,7 @@ w18=$(wf $'GENUINE-FORK: unranked: ship the head at 6.81 ms p50 vs 3.60 ms on ma
 w19=$(wf $'p50 is up 40% on the head.\n\nGENUINE-FORK: maintainer: A) the head, or B) the old path; I recommend A; regression: none')
 w20=$(wf $'GENUINE-FORK: unranked: ship with 2x latency, or revert; I recommend shipping; regression: none')
 check "a numeric loss, neutral option nouns and 2x latency under regression: none pass" "0 0 0" "$w18 $w19 $w20"
-# a loss told only by numbers (cp2) and a second loss beside the declared one (cp3) are the benchmark's to show
+# a loss told only by numbers (cp2) is the benchmark's to show; a second loss named outside the declared option (cp3) is refused
 cp1=$(wf $'p50 is up 40% on the head.\n\nGENUINE-FORK: maintainer: A) keep the blue icon, or B) switch to green; I recommend A; regression: none')
 cp2=$(wf $'GENUINE-FORK: maintainer: ship at 3.61 ms p50 vs 3.60 ms on main, or revert; I recommend shipping; regression: none')
 cp3=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or B) keep logging with a p99 regression, or C) revert both; I recommend C; '"$CITE")
