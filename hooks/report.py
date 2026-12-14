@@ -84,7 +84,7 @@ _PICK = re.compile(r"\s*I\s+recommend\s+(?:option\s+)?\(?([A-Za-z0-9])\)?\s*", r
 _LABEL = re.compile(r"(?:^|[:;,]|\b(?:or|and)\b)\s*(\(?([A-Za-z0-9])\))\s")  # an option start: `: A) ...`, `, or (B) ...`
 # A cost word: worse whatever the metric; the fork line reads only where it stands, the prose lane (_cost) whether it is taken back
 _METRIC = re.compile(r"\b(?:p\d{2}|latency|throughput|memory|perf(?:ormance)?|benchmark)\b", re.I)
-_COST = re.compile(r"\bregress\w*\b(?!\s+(?:tests?|suite|fixtures?|guards?)\b)|\b(?:slower|slowdown|worse|degrad\w+)\b|(?P<breakage>\bbreaks?\s+[a-z]|\bbroken\b)"
+_COST = re.compile(r"\bregress\w*\b(?!\s+(?:tests?|suite|fixtures?|guards?)\b)|\b(?:slower|slowdown|worse|degrad\w+)\b|(?P<breakage>\bbreaks?(?=\s+[a-z])|\bbroken\b)"
                    rf"|{_METRIC.pattern}[^,.;\n]{{0,35}}\btrade-?offs?\b", re.I)
 _UNDONE = r"(?:fix\w*|resolv\w*|revert\w*|restor\w+|avoid\w*|prevent\w*|eliminat\w+|remov\w+)\b"
 _TAKEN_BACK = re.compile(rf"\b(?:no\b|zero\b|not\b|never\b|without\b|{_UNDONE})", re.I)
