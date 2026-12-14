@@ -209,7 +209,6 @@ check "BLOCK: prose regression pitches (same or next paragraph, or question pair
 wf() { # final message [work]: the stop's exit code, and which refusal (u undeclared, c contradicts, m missing evidence, n no label, l a declared label no option has, o a pick naming a cost, r regressing pick, p prose)
   tr_file "$@"; local c; c=$(stop "$T")
   case $(cat "$T/err") in "Close the fork line"*) c+=u;; *"beside a cost"*) c+=c;; *"no source path"*) c+=m;; *"no option label"*) c+=n;; *"names no listed option"*) c+=l;; *"recommends an option whose own text"*) c+=o;; *"recommends the option"*) c+=r;; *"a regression in prose"*) c+=p;; esac; echo "$c"; }
-EV='Tracing src/transport.ts:42 shows the protocol HTTP/1.1 mandates one RTT before headers arrive.'
 CITE='regression: A, forced by src/transport.ts:42 (HTTP/1.1 mandates one RTT before headers)'
 w1=$(wf $'#20 is in review.\n\nGENUINE-FORK: irreversible: publish as 0.1.0, or 1.0.0; I recommend 0.1.0.')
 w2=$(wf $'UI choice.\n\nGENUINE-FORK: maintainer: use a split button (discoverability trade-off) or two separate buttons; I recommend the split button; regression: none')
@@ -219,14 +218,14 @@ w5=$(wf $'Mixed units.\n\nGENUINE-FORK: irreversible: ship the version at 850 µ
 w6=$(wf $'Spread control.\n\nGENUINE-FORK: irreversible: ship the version 0.3% slower on p50 (within run-to-run spread), or wait; I recommend shipping; regression: none')
 w7=$(wf $'GENUINE-FORK: irreversible: publish now (p50 3.6 -> 6.8 ms fixed in abc), or wait; I recommend publishing now; regression: none')
 check "BLOCK: a fork line without the field; legitimate forks closing with regression: none pass" "2u 0 0 0 0 0 0" "$w1 $w2 $w3 $w4 $w5 $w6 $w7"
-w8=$(wf "$EV"$'\n\nGENUINE-FORK: unranked: A) ship HTTP/1.1 with the latency regression, or B) revert the regression; I recommend B; '"$CITE")
-w9=$(wf "$EV"$'\n\nGENUINE-FORK: unranked: A) keep HTTP/1.1 with its p50 regression, or B) require HTTP/2; I recommend B; '"$CITE")
+w8=$(wf $'GENUINE-FORK: unranked: A) ship HTTP/1.1 with the latency regression, or B) revert the regression; I recommend B; '"$CITE")
+w9=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with its p50 regression, or B) require HTTP/2; I recommend B; '"$CITE")
 w10=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with its p50 regression, or B) require HTTP/2; I recommend B; regression: A, forced by https://github.com/o/r/blob/main/src/transport.ts#L42 (HTTP/1.1 mandates one RTT before headers)')
 w11=$(wf $'Bisect traced p50 3.60 -> 6.81 ms.\n\nGENUINE-FORK: maintainer: A) accept the ws_36m mid-upgrade p50 regression, or B) cap receiveCredit; I recommend B; regression: A, forced by Little\'s Law queueing')
 w12=$(wf $'Bisect traced p50 3.60 -> 6.81 ms.\n\nGENUINE-FORK: maintainer: A) accept the ws_36m mid-upgrade p50 regression, or B) cap receiveCredit; I recommend B; regression: A, forced by ws36m-root-cause.md:12')
-w13=$(wf "$EV"$'\n\nGENUINE-FORK: unranked: A) keep HTTP/1.1 with its p50 regression, or B) require HTTP/2; I recommend A; '"$CITE")
-w14=$(wf "$EV"$'\n\nGENUINE-FORK: unranked: A) keep HTTP/1.1 with its p50 regression, or B) require HTTP/2; I recommend keeping HTTP/1.1; '"$CITE")
-w14b=$(wf "$EV"$'\n\nGENUINE-FORK: unranked: A) keep HTTP/1.1 with its latency regression, or B) require HTTP/2; I recommend B, or allow the latency regression with HTTP/1.1; '"$CITE")
+w13=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with its p50 regression, or B) require HTTP/2; I recommend A; '"$CITE")
+w14=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with its p50 regression, or B) require HTTP/2; I recommend keeping HTTP/1.1; '"$CITE")
+w14b=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with its latency regression, or B) require HTTP/2; I recommend B, or allow the latency regression with HTTP/1.1; '"$CITE")
 check "BLOCK: a declared regression forced by a theory or a .md, the regressing pick, an unlabelled pick, a pick that also allows it; cited by path or blob link with the avoiding pick passes" "0 0 0 2m 2m 2r 2n 2r" "$w8 $w9 $w10 $w11 $w12 $w13 $w14 $w14b"
 w15=$(wf $'Bisect traced p50 3.60 -> 6.81 ms.\n\nGENUINE-FORK: maintainer: accept the measured ws_36m mid-upgrade p50 trade-off, or throttle receiveCredit; I recommend accepting the trade-off and marking PR #557 ready; regression: none')
 w16=$(wf $'GENUINE-FORK: unranked: retain this p50 regression, or fix it; I recommend the first option; regression: none')
@@ -241,7 +240,7 @@ check "a numeric loss, neutral option nouns and 2x latency under regression: non
 # a second loss beside the declared one is the benchmark's to show too
 cp1=$(wf $'p50 is up 40% on the head.\n\nGENUINE-FORK: maintainer: A) keep the blue icon, or B) switch to green; I recommend A; regression: none')
 cp2=$(wf $'GENUINE-FORK: maintainer: ship at 3.61 ms p50 vs 3.60 ms on main, or revert; I recommend shipping; regression: none')
-cp3=$(wf "$EV"$'\n\nGENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or B) keep logging with a p99 regression, or C) revert both; I recommend C; '"$CITE")
+cp3=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or B) keep logging with a p99 regression, or C) revert both; I recommend C; '"$CITE")
 check "an unrelated fork after a reported loss, a 0.01 ms loss and two losses with one citation pass" "0 0 0" "$cp1 $cp2 $cp3"
 # a loss told only by numbers (p1, p2) is the benchmark's to show
 p1=$(wf $'p50 is up 12%. We should ship this.' work)
