@@ -96,8 +96,8 @@ _COST = re.compile(r"\bregress\w*\b(?!\s+(?:tests?|suite|fixtures?|guards?)\b)|\
                    rf"|(?P<metric_loss>\b(?:slower|slowdown|worse|degrad\w+)\b|{_METRIC.pattern}[^,.;\n]{{0,35}}\btrade-?offs?\b)", re.I)
 _UNDONE = r"(?:fix\w*|resolv\w*|revert\w*|restor\w+|avoid\w*|prevent\w*|eliminat\w+|remov\w+)\b"
 _NOT_UNDONE = re.compile(rf"\b(?:not|never)\s+(?:yet\s+)?{_UNDONE}", re.I)  # "not yet fixed" says the cost stands
-# A take-back word anywhere in the cost's sentence: a negation, a condition, a remedy, or a place other than the head
-_TAKEN = re.compile(rf"\b(?:no|zero|not|never|without|if|unless|whether|repair\w*|upstream|(?:on|in)\s+main|issue\s+#\d+)\b|n['’]t\b|\b{_UNDONE}", re.I)
+# A take-back word anywhere in the cost's sentence: a negation, a condition, a remedy, or a place other than the head (upstream only opening it)
+_TAKEN = re.compile(rf"\b(?:no|zero|not|never|without|if|unless|whether|repair\w*|(?:on|in)\s+main|issue\s+#\d+)\b|^\W*upstream\b|n['’]t\b|\b{_UNDONE}", re.I)
 def _stands(sentence):
     """Whether a sentence states a cost: a cost word and no take-back word ("not yet fixed" keeps it), unless every cost word is a
     metric loss and it says `within spread`."""

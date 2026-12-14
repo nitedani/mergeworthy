@@ -320,7 +320,7 @@ pt1=$(wf $'The fix breaks streaming on Bun. I recommend shipping it.' work)
 pt2=$(wf $'p50 on the head is 2x slower than in v3.2. I recommend keeping it.' work)
 pt3=$(wf $'This breaks streaming for upstream consumers. I recommend shipping it.' work)
 pt4=$(wf $'This is not a small regression: p50 doubles. I recommend shipping it.' work)
-check "BLOCK: pitches worded past the lane pass as its accepted miss (a fix that breaks, upstream consumers, not a small regression); slower than v3.2 is refused" "0 2p 0 0" "$pt1 $pt2 $pt3 $pt4"
+check "BLOCK: pitches worded past the lane pass as its accepted miss (a fix that breaks, not a small regression); slower than v3.2 and a breakage for upstream consumers are refused" "0 2p 2p 0" "$pt1 $pt2 $pt3 $pt4"
 # fork lines sessions on this machine sent, with a reason word and the field added, as the hook reads them now
 rc1=$(wf $'GENUINE-FORK: unranked: the wide-object regression needs a fix or revert before `bench` can pass, or the user\'s OK to accept it as a trade-off; I recommend profiling `verifyObject` and hoisting the per-key `keyBreadcrumb`/`isProduction` work out of the loop; regression: none')
 rc2=$(wf $'GENUINE-FORK: unranked: the regression on wide objects needs a fix or revert before the `bench` gate can pass; I recommend profiling `verifyObject` and hoisting the `keyBreadcrumb`/`isProduction` work out of the per-key path; regression: none')
