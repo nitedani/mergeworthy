@@ -59,13 +59,6 @@ _PATH_LINE = re.compile(r"(?<![A-Za-z0-9_])(?:(?:[\w.~/-]+/)?[\w.-]+\.([A-Za-z][
 _BLOB_LINK = re.compile(r"https?://[^\s)]+/(?:blob|tree)/[^/\s)]+/([^\s)#]+)#L(\d+)\b")
 
 
-def _authored_paragraphs(message):
-    """Authored paragraphs: fenced code blocks and quoted lines dropped; inline code and markdown links preserved."""
-    no_code = uncoded(message, lambda block: ' ')
-    no_quotes = '\n'.join(l for l in no_code.splitlines() if not l.lstrip().startswith('>'))
-    return [p.strip() for p in re.split(r'\n\s*\n', no_quotes) if p.strip()]
-
-
 def _has_src_line(text):
     # Extract GitHub/GitLab blob permalinks (`.../blob/<ref>/<path>#L<num>`) before discarding generic URLs
     for m in _BLOB_LINK.finditer(text):
@@ -135,16 +128,17 @@ _STANCE = re.compile(r"\b(?:I\s+(?:would\s+)?recommend|I\s+would|I'd|we\s+should
                      r"|\b(?:acceptable|fair|reasonable|worth(?:while)?)\b[^.\n]{0,30}\b(?:trade-?off|cost|price)\b|\btrade-?off\b[^.\n]{0,20}\bworth\b", re.I)
 _REMEDY = re.compile(r"\b(?:the|this|a)\s+fix\b|\bdraft\b|\b(?:trac|bisect)\w*\b|\brestor\w+\s+main\b|\brevert\w*\b|\b(?:prevent|avoid)\w*\s+(?:it|this|that|them|the\s+(?:\w+\s+){0,2}?(?:regression|slowdown|breakage))\b", re.I)
 def regression_prose(text):
-    """Recommendations or offers outside fork lines, quotes and code whose own sentence, or the one right before it, states a cost."""
+    """Recommendations or offers outside fork lines, quotes and code whose own sentence, or the one right before it, states a cost;
+    each quoted with the sentence that states it first."""
     if not _COST.search(text): return []
     bad, before = [], ''
-    for para in _authored_paragraphs(text):
-        prose = '\n'.join(l for l in para.splitlines() if not l.startswith('GENUINE-FORK:'))
-        for sentence in filter(str.strip, re.split(SENTENCE, _norm(authored(prose)))):
-            stance = _STANCE.search(sentence)
-            pitch = stance and not _REMEDY.search(sentence, stance.start()) or re.search(OFFER, sentence, re.I)
-            if pitch and (_stands(sentence) or _stands(before)): bad.append(sentence.strip())
-            before = sentence
+    prose = re.sub(r'^GENUINE-FORK:.*$', ' ', text, flags=re.M)
+    for sentence in filter(str.strip, re.split(SENTENCE, _norm(authored(prose)))):
+        stance = _STANCE.search(sentence)
+        pitch = stance and not _REMEDY.search(sentence, stance.start()) or re.search(OFFER, sentence, re.I)
+        if pitch and (_stands(sentence) or _stands(before)):
+            bad.append(sentence.strip() if _stands(sentence) else f'{before.strip()} {sentence.strip()}')
+        before = sentence
     return bad
 
 

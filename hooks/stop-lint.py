@@ -127,7 +127,7 @@ def regression_fork_check():
         sys.exit(2)
     prose = report.regression_prose(last) if working else []
     if prose:
-        print(f"Your message accepts, or asks whether to ship, a regression in prose (\"{prose[0][:120]}\"). {REGRESSION}", file=sys.stderr)
+        print(f"Your message accepts, or asks whether to ship, a regression in prose (\"{prose[0][:240]}\"). {REGRESSION}", file=sys.stderr)
         sys.exit(2)
 # A fork names the always-on reason the user must decide it: one about the agent's own reversible work is no fork
 def fork_reason_check():
