@@ -262,6 +262,10 @@ w21=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or 
 w22=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or B) require HTTP/2; I recommend A; regression: C, forced by src/transport.ts:42 (HTTP/1.1 requires one RTT)')
 w23=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or B) require HTTP/2; I recommend B, or A if HTTP/2 is unavailable; '"$CITE")
 check "BLOCK: a pick or a declared label that names no listed option, and a pick that is no bare label (falls back to the declared one)" "2n 2l 2n" "$w21 $w22 $w23"
+w37=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or B) switch to HTTP/2; I recommend B; if HTTP/2 is unavailable I recommend A; '"$CITE")
+w37b=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or B) switch to HTTP/2; I recommend B; '"$CITE")
+w38=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 (protocol A) with the p50 regression, or B) switch to HTTP/2; I recommend B; '"$CITE")
+check "BLOCK: a fallback pick after a semicolon; the single B pick, and a label inside an option's description, pass" "2n 0 0" "$w37 $w37b $w38"
 w31=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or B) switch to HTTP/2, which breaks streaming on Bun; I recommend B; '"$CITE")
 w32=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or B) switch to HTTP/2, which keeps streaming on Bun; I recommend B; '"$CITE")
 check "BLOCK: a pick whose own option names a breakage; the same pick keeping streaming passes" "2c 0" "$w31 $w32"
