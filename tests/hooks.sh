@@ -286,7 +286,8 @@ check "BLOCK: a modal breakage on a none line, in the picked option and in prose
 ps1=$(wf $'p50 is 0.3% slower (within run-to-run spread). I recommend merging it.' work)
 ps2=$(wf $'Bench on the head: throughput is 0.5% worse, within run-to-run spread. I recommend merging it.' work)
 ps3=$(wf $'It breaks streaming on Bun (p50 within spread). I recommend shipping it.' work)
-check "BLOCK: prose that ships a breakage beside a spread remark; a benchmark loss within spread in its sentence passes" "0 0 2p" "$ps1 $ps2 $ps3"
+ps4=$(wf $'The login regression remains reproducible for users with passkeys (p50 within run-to-run spread). I recommend shipping it.' work)
+check "BLOCK: prose that ships a breakage, or a loss of no metric, beside a spread remark; a benchmark loss within spread in its sentence passes" "0 0 2p 2p" "$ps1 $ps2 $ps3 $ps4"
 wc1=$(wf $'GENUINE-FORK: irreversible: ship the worse variant now, or wait; I recommend now; regression: none')
 wc2=$(wf $'The p50 regression is 89% on the head; I am tracing it in src/x.ts.\n\nGENUINE-FORK: irreversible: publish 0.1.0 or 1.0.0; I recommend 0.1.0; regression: none' work)
 wc3=$(wf $'The p50 regression is 89%. I recommend shipping the revert of abc.' work)
