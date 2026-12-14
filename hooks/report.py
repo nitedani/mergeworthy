@@ -85,12 +85,15 @@ _COST = re.compile(r"\bregress\w*\b(?!\s+(?:tests?|suite|fixtures?|guards?)\b)|\
                    r"|\b(?:p\d{2}|latency|throughput|memory|perf(?:ormance)?|benchmark)\b[^,.;\n]{0,35}\btrade-?offs?\b", re.I)
 _TAKEN_BACK = re.compile(r"\b(?:no|zero|not|never|without|fix\w*|resolv\w*|revert\w*|restor\w+|avoid\w*|prevent\w*|eliminat\w+|remov\w+)\b", re.I)
 def cost(text):
-    """The first cost the text names and doesn't take back, or None; none at all beside a `within spread`."""
+    """The first cost the text names and doesn't take back (within 3 words before it, or right after it), or None; a benchmark
+    cost in a sentence that says `within spread` is none, a breakage always is one."""
     t = _norm(_unquote(text))
-    if _WITHIN_SPREAD.search(t): return None
     for m in _COST.finditer(t):
         before, after = re.split(r'[.!?;]\s+|\n', t[:m.start()])[-1], t[m.end():]
-        if not _TAKEN_BACK.search(before) and not re.match(rf"\s+(?:(?:is|was|now|been)\s+)?{_TAKEN_BACK.pattern}", after, re.I): return m
+        if _TAKEN_BACK.search(' '.join(before.split()[-3:])) or re.match(rf"\s+(?:(?:is|was|now|been)\s+)?{_TAKEN_BACK.pattern}", after, re.I): continue
+        sentence = before + re.split(r'[.!?;]\s+|\n', after)[0]
+        if _WITHIN_SPREAD.search(sentence) and not re.match(r'break|broken', m[0], re.I): continue
+        return m
 
 
 def fork_regression(fork):
