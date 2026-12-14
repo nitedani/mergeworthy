@@ -358,6 +358,18 @@ pn5=$(wf $'The regression suite passes. I recommend merging it.' work)
 pn6=$(wf $'p50 shows a regression of 35%. I recommend merging it.' work)
 pn7=$(wf $'The login regression remains reproducible for users with passkeys. I recommend shipping it.' work)
 check "BLOCK: a regression of 35% and a regression that remains; a regression case, spec, probe, rows and suite pass" "0 0 0 0 0 2p 2p" "$pn1 $pn2 $pn3 $pn4 $pn5 $pn6 $pn7"
+# a modal or adverb after regression keeps it a cost; a backticked main, the main branch, origin/main and a long aside are places
+pv1=$(wf $'The regression should be acceptable. I recommend shipping it.' work)
+pv2=$(wf $'The regression only shows on Bun. I recommend shipping it.' work)
+pv3=$(wf $'The regression will go away once the cache warms. I recommend shipping it.' work)
+pv4=$(wf $'The regression would hit few users. I recommend shipping it.' work)
+pv5=$(wf $'The regression appears on Bun alone. I recommend shipping it.' work)
+pe7=$(wf $'On `main`, the parser is broken. I recommend merging this PR.' work)
+pe8=$(wf $'`main` is broken for CRLF input. I recommend merging this PR.' work)
+pe9=$(wf $'On the main branch, the parser is broken. I recommend merging this PR.' work)
+pe10=$(wf $'On origin/main, the parser is broken. I recommend merging this PR.' work)
+pe11=$(wf $'Main, since the 3.2 release last week, is broken for CRLF input. I recommend merging this PR.' work)
+check "BLOCK: regression before should, only, will, would or appears; a backticked main, the main branch, origin/main and a long aside pass" "2p 2p 2p 2p 2p 0 0 0 0 0" "$pv1 $pv2 $pv3 $pv4 $pv5 $pe7 $pe8 $pe9 $pe10 $pe11"
 # fork lines sessions on this machine sent, with a reason word and the field added, as the hook reads them now
 rc1=$(wf $'GENUINE-FORK: unranked: the wide-object regression needs a fix or revert before `bench` can pass, or the user\'s OK to accept it as a trade-off; I recommend profiling `verifyObject` and hoisting the per-key `keyBreadcrumb`/`isProduction` work out of the loop; regression: none')
 rc3=$(wf $'GENUINE-FORK: unranked: keep the ruling\'s tie order (the idle tie uses the reset now; J3 stays as it is) or rank later resets before later swaps (keeps the reset; breaks J3 and 5 other tests, whose expected plans would be rewritten); I recommend keeping the ruling\'s order; regression: none')

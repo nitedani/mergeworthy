@@ -92,13 +92,14 @@ _NOT_UNDONE = re.compile(rf"\b(?:not|never)\s+(?:yet\s+)?{_UNDONE}", re.I)  # "n
 # In prose, "regression" right before a word that isn't a function word is a compound noun (a regression case, spec), not a cost;
 # a verb outside the list ("the regression affects users") is the lane's accepted miss
 _COMPOUND = re.compile(r"regressions?\s+(?!(?:of|in|on|at|against|from|for|vs|versus|since|when|where|that|which|is|was|are|were|has|had"
-                       r"|and|or|but|with|to|here|there|now|again|after|before|this|it|we|remains|stays|persists|still)\b)[a-z]", re.I)
+                       r"|and|or|but|with|to|here|there|now|again|after|before|this|it|we|remains|stays|persists|still|will|would|should|can|could"
+                       r"|may|might|must|only|also|just|seems?|appears?)\b)[a-z]", re.I)
 # A take-back word anywhere in the cost's sentence: a negation, a condition, a remedy, or replacing the cost itself
 _TAKEN = re.compile(rf"\b(?:no|none|nothing|neither|nor|zero|not|never|without|gone|if|unless|whether|repair\w*)\b|n['’]t\b|\b{_UNDONE}"
                     r"|\breplac\w*\s+(?:\S+\s+){0,3}?(?:regress\w*|broken|slow\w*)\b", re.I)
 # another place opening the sentence takes back the costs in its first clause
-_ELSEWHERE = re.compile(r"^\W*(?:(?:on|in)\s+)?(?:main|(?:the\s+)?base|upstream|issue\s+#\d+|before\s+this\s+(?:PR|change))\b"
-                        r"(?:,\s*(?:as\s+of|since|at|after|before|from|in|on)\b[^,:;]{0,20}(?=,))?,?[^,:;]*", re.I)  # an aside: `Main, as of 7f3, is broken`
+_ELSEWHERE = re.compile(r"^\W*(?:(?:on|in)\s+)?(?:(?:the\s+)?(?:(?:origin/)?main(?:\s+branch)?|base)|upstream|issue\s+#\d+|before\s+this\s+(?:PR|change))\b"
+                        r"(?:,\s*(?:as\s+of|since|at|after|before|from|in|on)\b[^,:;]*(?=,))?,?[^,:;]*", re.I)  # an aside: `Main, as of 7f3, is broken`
 def _stands(sentence):
     """Whether a sentence states a cost: a cost word and no take-back word ("not yet fixed" keeps it), unless every cost word is a
     metric loss and it says `within spread`."""
@@ -141,6 +142,7 @@ def regression_prose(text):
     if not _COST.search(text): return []
     bad, before = [], ''
     prose = re.sub(r'^GENUINE-FORK:.*$', ' ', text, flags=re.M)
+    prose = re.sub(r'`((?:origin/)?(?:main|base|upstream))`', r'\1', prose)  # a backticked place is still a place
     for sentence in filter(str.strip, re.split(SENTENCE, _norm(authored(prose)))):
         stance = _STANCE.search(sentence)
         pitch = stance and not _REMEDY.search(sentence, stance.start()) or re.search(OFFER, sentence, re.I)
