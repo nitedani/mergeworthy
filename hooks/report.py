@@ -82,21 +82,23 @@ _FIELD = re.compile(r";\s*regression:\s*(?:(none)|(?:option\s+)?\(?([A-Za-z0-9])
 _PICK = re.compile(r"\bI\s+recommend\s+(?:option\s+)?\(?([A-Za-z0-9])\)?(?=\s*[;.,(])", re.I)
 _LABEL = re.compile(r"(?<![\w(])\(?([A-Za-z0-9])\)\s")  # an option's label as the line lists it: `A) ...` or `(A) ...`
 # A cost in the agent's own words: worse whatever the metric, and not taken back in its clause ("fixed the p50 regression")
+_METRIC = re.compile(r"\b(?:p\d{2}|latency|throughput|memory|perf(?:ormance)?|benchmark)\b", re.I)
 _COST = re.compile(r"\bregress\w*\b(?!\s+(?:tests?|suite|fixtures?|guards?)\b)|\b(?:slower|slowdown|worse|degrad\w+)\b|\bbreaks?\s+[a-z]|\bbroken\b"
-                   r"|\b(?:p\d{2}|latency|throughput|memory|perf(?:ormance)?|benchmark)\b[^,.;\n]{0,35}\btrade-?offs?\b", re.I)
+                   rf"|{_METRIC.pattern}[^,.;\n]{{0,35}}\btrade-?offs?\b", re.I)
 _UNDONE = r"(?:fix\w*|resolv\w*|revert\w*|restor\w+|avoid\w*|prevent\w*|eliminat\w+|remov\w+)\b"
 _TAKEN_BACK = re.compile(rf"\b(?:no\b|zero\b|not\b|never\b|without\b|{_UNDONE})", re.I)
 _NOT_UNDONE = re.compile(rf"\b(?:not|never)\s+(?:yet\s+)?{_UNDONE}", re.I)  # "not yet fixed" says the cost stands
 def cost(text):
     """The first cost the text names and doesn't take back (within 3 words before it, or right after it), or None; a benchmark
-    cost in a sentence that says `within spread` is none, a breakage always is one."""
+    cost (a metric within 2 words of it) in a sentence that says `within spread` is none."""
     t = _norm(_unquote(text))
     for m in _COST.finditer(t):
         before, after = re.split(r'[.!?;]\s+|\n', t[:m.start()])[-1], t[m.end():]
         near = ' '.join(_NOT_UNDONE.sub(' ', before).split()[-3:])
         if _TAKEN_BACK.search(near) or re.match(rf"\s+(?:(?:is|was|now|been)\s+)?{_UNDONE}", after, re.I): continue
         sentence = before + re.split(r'[.!?;]\s+|\n', after)[0]
-        if _WITHIN_SPREAD.search(sentence) and not re.match(r'break|broken', m[0], re.I): continue
+        beside = ' '.join(re.split(r'[(),]', before)[-1].split()[-2:] + [m[0]] + re.split(r'[(),]', after)[0].split()[:2])
+        if _WITHIN_SPREAD.search(sentence) and _METRIC.search(beside): continue
         return m
 
 
