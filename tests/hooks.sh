@@ -260,6 +260,9 @@ check "a cost taken back right after it (p50 regression fixed in abc) beside reg
 w25=$(wf $'GENUINE-FORK: unranked: ship the change that breaks streaming on Bun (p50 stays within spread), or revert; I recommend shipping; regression: none')
 w26=$(wf $'GENUINE-FORK: unranked: ship the fix for headers that breaks streaming on Bun, or wait; I recommend shipping; regression: none')
 check "BLOCK: regression: none beside a breakage, with a spread or a remedy word about something else in the line" "2c 2c" "$w25 $w26"
+w27=$(wf $'GENUINE-FORK: maintainer: A) adopt the partner-required embed and lose inherited themes, or B) keep the current embed; I recommend B; regression: A, forced by src/embed.css:42 (the partner requires inherited properties to reset)')
+w28=$(wf $'GENUINE-FORK: unranked: A) keep the legacy login shell with its startup regression, or B) port the launcher; I recommend B; regression: A, forced by bin/launcher:42 (the login shell requires it)')
+check "a regression forced by a stylesheet line or an extensionless source file with a directory passes" "0 0" "$w27 $w28"
 # under T3 a fork counts as sent only from a final message stop-lint let end the turn: T3 folds a text the turn went past into one line
 TF=$'#20 is in review.\n\nGENUINE-FORK: irreversible: publish as 0.1.0, or 1.0.0; I recommend 0.1.0; regression: none'
 forks 'Checking the release.' "$TF"; t1=$(T3CODE_THREAD_ID=th-f SID=t3-fork-a stop "$T"); forks "$TF" 'More work.' "${TF/is in review/is still in review}"; t2=$(T3CODE_THREAD_ID=th-f SID=t3-fork-a stop "$T")

@@ -53,8 +53,9 @@ def _unquote(text):
 
 _WITHIN_SPREAD = re.compile(r"\bwithin\s+(?:run-to-run\s+)?(?:spread|noise)\b", re.I)
 _NON_SRC_EXT = {'md', 'markdown', 'txt', 'log', 'json', 'yaml', 'yml', 'toml', 'csv', 'svg', 'png', 'jpg', 'jpeg', 'webp',
-                'html', 'css', 'com', 'org', 'net', 'io', 'dev', 'app', 'gov', 'edu'}
-_PATH_LINE = re.compile(r"(?<![A-Za-z0-9_])(?:[\w.~/-]+/)?[\w.-]+\.([A-Za-z][A-Za-z0-9]{0,5})(?::\d+|#L\d+)\b")
+                'html', 'com', 'org', 'net', 'io', 'dev', 'app', 'gov', 'edu'}
+# a file:line by its extension, or an extensionless file in a directory (`bin/launcher:42`)
+_PATH_LINE = re.compile(r"(?<![A-Za-z0-9_])(?:(?:[\w.~/-]+/)?[\w.-]+\.([A-Za-z][A-Za-z0-9]{0,5})|(?:[\w.~-]+/)+[\w-]+)(?::\d+|#L\d+)\b")
 _BLOB_LINK = re.compile(r"https?://[^\s)]+/(?:blob|tree)/[^/\s)]+/([^\s)#]+)#L(\d+)\b")
 
 
@@ -73,7 +74,7 @@ def _has_src_line(text):
         if ext and ext not in _NON_SRC_EXT:
             return True
     scrub = re.sub(r'https?://\S+', ' ', text)
-    return any(m.group(1).lower() not in _NON_SRC_EXT for m in _PATH_LINE.finditer(scrub))
+    return any((m.group(1) or '').lower() not in _NON_SRC_EXT for m in _PATH_LINE.finditer(scrub))
 
 
 # A fork line closes with `; regression: none`, or `; regression: <label>, forced by <path:line>` (always-on: Do, don't offer)
