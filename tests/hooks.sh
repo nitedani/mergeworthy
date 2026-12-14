@@ -279,6 +279,10 @@ w36=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or 
 p16=$(wf $'The p50 regression is 89%. I recommend shipping it now to avoid blocking the release.' work)
 p17=$(wf $'Merging this would break streaming on Bun. I recommend merging it.' work)
 check "BLOCK: a modal breakage on a none line, in the picked option and in prose, and a remedy with an unrelated object" "2c 2c 2p 2p" "$w35 $w36 $p16 $p17"
+ps1=$(wf $'p50 is 0.3% slower (within run-to-run spread). I recommend merging it.' work)
+ps2=$(wf $'Bench on the head: throughput is 0.5% worse, within run-to-run spread. I recommend merging it.' work)
+ps3=$(wf $'It breaks streaming on Bun (p50 within spread). I recommend shipping it.' work)
+check "BLOCK: prose that ships a breakage beside a spread remark; a benchmark loss within spread in its sentence passes" "0 0 2p" "$ps1 $ps2 $ps3"
 # fork lines sessions on this machine sent, with a reason word and the field added, as the hook reads them now
 rc1=$(wf $'GENUINE-FORK: unranked: the wide-object regression needs a fix or revert before `bench` can pass, or the user\'s OK to accept it as a trade-off; I recommend profiling `verifyObject` and hoisting the per-key `keyBreadcrumb`/`isProduction` work out of the loop; regression: none')
 rc2=$(wf $'GENUINE-FORK: unranked: the regression on wide objects needs a fix or revert before the `bench` gate can pass; I recommend profiling `verifyObject` and hoisting the `keyBreadcrumb`/`isProduction` work out of the per-key path; regression: none')

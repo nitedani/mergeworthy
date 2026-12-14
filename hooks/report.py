@@ -91,8 +91,8 @@ _TAKEN_BACK = re.compile(rf"\b(?:no\b|zero\b|not\b|never\b|without\b|{_UNDONE})"
 _NOT_UNDONE = re.compile(rf"\b(?:not|never)\s+(?:yet\s+)?{_UNDONE}", re.I)  # "not yet fixed" says the cost stands
 def _cost(text):
     """The prose lane's reader: the first cost the text states (no condition before it in its part) and doesn't take back (within
-    3 words before it, or right after it), or None; a benchmark cost (a metric within 2 words of it, never a breakage) in a sentence
-    that says `within spread` is none."""
+    3 words before it, or right after it), or None; a cost in a sentence that says `within spread` is none, unless it is a
+    breakage."""
     t = _norm(_unquote(text))
     for m in _COST.finditer(t):
         before, after = re.split(r'[.!?;]\s+|\n', t[:m.start()])[-1], t[m.end():]
@@ -100,8 +100,7 @@ def _cost(text):
         if TAKE_BACK['part'].search(PART.split(before)[-1]): continue  # "if the upgrade breaks streaming" states no cost
         near = ' '.join(_NOT_UNDONE.sub(' ', before).split()[-3:])
         if _TAKEN_BACK.search(near) or re.match(rf"\s+(?:(?:is|was|now|been)\s+)?{_UNDONE}", after, re.I): continue
-        beside = ' '.join(re.split(r'[(),]', before)[-1].split()[-2:] + [m[0]] + re.split(r'[(),]', after)[0].split()[:2])
-        if _WITHIN_SPREAD.search(sentence) and _METRIC.search(beside) and not m['breakage']: continue
+        if _WITHIN_SPREAD.search(sentence) and not m['breakage']: continue
         return m
 
 
