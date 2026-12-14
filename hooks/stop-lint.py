@@ -116,9 +116,8 @@ FORK_REGRESSION = {
                    "option, or declare the option that carries it in the labelled form below; a remark that is no option's cost goes above the fork line"),
     'unlisted': "Your fork line's `regression:` label names no listed option: label the options `A)`, `B)` and declare the one that regresses",
     'missing_evidence': "Your fork line's regression is forced by no source path:line",
-    'unresolved': "Your fork line's `I recommend` names no option label: write it as `I recommend <the label of an option that avoids it>`, e.g. `I recommend B` when A regresses",
+    'unresolved': "Your fork line's `I recommend` is no bare option label: write it as `I recommend <the label of an option that avoids it>;`, e.g. `I recommend B;` when A regresses",
     'recommends_regression': "Your fork line recommends the option it declares worse than main",
-    'recommends_cost': "Your fork line recommends an option whose own text names a cost (a regression, slowdown or breakage)",
 }
 def regression_fork_check():
     bad = report.regression_forks(last)

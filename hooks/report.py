@@ -80,7 +80,7 @@ def _has_src_line(text):
 
 # A fork line closes with `; regression: none`, or `; regression: <label>, forced by <path:line>` (always-on: Do, don't offer)
 _FIELD = re.compile(r";\s*regression:\s*(?:(none)|(?:option\s+)?\(?([A-Za-z0-9])\)?,?\s+forced\s+by\s+(.+?))\s*\.?\s*$", re.I)
-_PICK = re.compile(r"\bI\s+recommend\s+(?:option\s+)?\(?([A-Za-z0-9])\)?(?=\s*[;.,(])", re.I)
+_PICK = re.compile(r"\bI\s+recommend\s+(?:option\s+)?\(?([A-Za-z0-9])\)?\s*;", re.I)  # a bare label: `I recommend B;`
 _LABEL = re.compile(r"(?<![\w(])\(?([A-Za-z0-9])\)\s")  # an option's label as the line lists it: `A) ...` or `(A) ...`
 # A cost in the agent's own words: worse whatever the metric, and not taken back in its clause ("fixed the p50 regression")
 _METRIC = re.compile(r"\b(?:p\d{2}|latency|throughput|memory|perf(?:ormance)?|benchmark)\b", re.I)
@@ -105,26 +105,24 @@ def cost(text):
 
 
 def fork_regression(fork):
-    """(why, the cost word it names) when a fork line's regression field fails, or None: 'undeclared' (no field), 'unlisted' (a
-    declared label no option has), 'stray_cost' (a cost word outside the declared option; a `none` line declares none),
-    'missing_evidence' (forced by no source path:line), 'unresolved' (a pick that is no option's label), 'recommends_regression'
-    (the declared label, or a pick that also names it or a cost) or 'recommends_cost' (the picked option's own text names a cost)."""
-    f = _norm(fork)
+    """(why, the cost word it names) when a fork line's regression field fails, or None: 'undeclared' (no field),
+    'missing_evidence' (forced by no source path:line), 'unlisted' (a declared label no option has), 'unresolved' (no bare
+    `I recommend <label>;` naming a listed option), 'recommends_regression' (it picks the declared label) or 'stray_cost' (a cost
+    word outside the declared option; a `none` line declares none)."""
+    f = _unquote(_norm(fork))
     field = _FIELD.search(f)
     if not field: return 'undeclared', None
     rest = f[:field.start()]
-    if field[1]: return ('stray_cost', word[0]) if (word := _COST.search(_unquote(rest))) else None
+    if field[1]: return ('stray_cost', word[0]) if (word := _COST.search(rest)) else None
     if not _has_src_line(field[3]): return 'missing_evidence', None
     options = list(_LABEL.finditer(rest))
-    labels = {option[1].lower() for option in options}
-    if field[2].lower() not in labels: return 'unlisted', None
+    declared = next((option for option in options if option[1].lower() == field[2].lower()), None)
+    if not declared: return 'unlisted', None
     pick = _PICK.search(rest + ';')
-    if not pick or pick[1].lower() not in labels: return 'unresolved', None
-    after = rest[pick.end():]
-    if pick[1].lower() == field[2].lower() or cost(after) or re.search(rf"\b{field[2]}\b", after): return 'recommends_regression', None
-    chosen = next(option for option in options if option[1].lower() == pick[1].lower())
-    end = min([option.start() for option in options if option.start() > chosen.start()] + [pick.start()])
-    if cost(rest[chosen.end():end]): return 'recommends_cost', None
+    if not pick or pick[1].lower() not in {option[1].lower() for option in options}: return 'unresolved', None
+    if pick[1].lower() == field[2].lower(): return 'recommends_regression', None
+    end = min([option.start() for option in options if option.start() > declared.start()] + [pick.start()])
+    if word := _COST.search(rest[:declared.start()] + ' ' + rest[end:]): return 'stray_cost', word[0]
 def regression_forks(text): return [(f.strip(), *bad) for f in fork_lines(text) if (bad := fork_regression(f))]
 
 
