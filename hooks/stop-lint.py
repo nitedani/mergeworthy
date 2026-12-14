@@ -112,8 +112,8 @@ REGRESSION = ("If an option breaks what works on main, or is worse than main in 
               "(`I recommend B`; always-on: Do, don't offer).")
 FORK_REGRESSION = {
     'undeclared': "Close the fork line with `; regression: none` when no option is worse than main, else with the labelled form below",
-    'contradicts': ("Your fork line says `regression: none` beside a cost it names: declare an option worse than main in the labelled form below, "
-                    "and describe any other drawback without cost words (regression, slower, worse, breaks)"),
+    'stray_cost': ("Your fork line names a cost (\"{word}\") outside the option its `regression:` field declares: move the cost into the declared "
+                   "option, or declare the option that carries it in the labelled form below; a remark that is no option's cost goes above the fork line"),
     'unlisted': "Your fork line's `regression:` label names no listed option: label the options `A)`, `B)` and declare the one that regresses",
     'missing_evidence': "Your fork line's regression is forced by no source path:line",
     'unresolved': "Your fork line's `I recommend` names no option label: write it as `I recommend <the label of an option that avoids it>`, e.g. `I recommend B` when A regresses",
@@ -123,8 +123,8 @@ FORK_REGRESSION = {
 def regression_fork_check():
     bad = report.regression_forks(last)
     if bad:
-        line, why = bad[0]
-        print(f"{FORK_REGRESSION[why]} (\"{line[:120]}\"). {REGRESSION}", file=sys.stderr)
+        line, why, word = bad[0]
+        print(f"{FORK_REGRESSION[why].format(word=word)} (\"{line[:120]}\"). {REGRESSION}", file=sys.stderr)
         sys.exit(2)
     prose = report.regression_prose(last) if working else []
     if prose:

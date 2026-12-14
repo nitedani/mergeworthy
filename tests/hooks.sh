@@ -206,9 +206,9 @@ tr_file $'The old note said "The p50 regression is 89%. I recommend accepting it
 tr_file $'The p50 regression is 89%. I recommend keeping the fix that restores main latency.' work; rp5=$(stop "$T")
 check "BLOCK: prose regression pitches (same or next paragraph, or question paired with unrelated fork); fixed report, quoted pitch, and keeping the fix pass" "2 1 2 1 2 1 0 0 0" "$rp1 $rp1e $rp1b $rp1be $rp2 $rp2e $rp3 $rp4 $rp5"
 # A fork line closes with its regression field: `; regression: none`, or `; regression: <label>, forced by <path:line>`
-wf() { # final message [work]: the stop's exit code, and which refusal (u undeclared, c contradicts, m missing evidence, n no label, l a declared label no option has, o a pick naming a cost, r regressing pick, p prose)
+wf() { # final message [work]: the stop's exit code, and which refusal (u undeclared, c a cost word outside the declared option, m missing evidence, n no label, l a declared label no option has, o a pick naming a cost, r regressing pick, p prose)
   tr_file "$@"; local c; c=$(stop "$T")
-  case $(cat "$T/err") in "Close the fork line"*) c+=u;; *"beside a cost"*) c+=c;; *"no source path"*) c+=m;; *"no option label"*) c+=n;; *"names no listed option"*) c+=l;; *"recommends an option whose own text"*) c+=o;; *"recommends the option"*) c+=r;; *"a regression in prose"*) c+=p;; esac; echo "$c"; }
+  case $(cat "$T/err") in "Close the fork line"*) c+=u;; *"outside the option its"*) c+=c;; *"no source path"*) c+=m;; *"no option label"*) c+=n;; *"names no listed option"*) c+=l;; *"recommends an option whose own text"*) c+=o;; *"recommends the option"*) c+=r;; *"a regression in prose"*) c+=p;; esac; echo "$c"; }
 CITE='regression: A, forced by src/transport.ts:42 (HTTP/1.1 mandates one RTT before headers)'
 w1=$(wf $'#20 is in review.\n\nGENUINE-FORK: irreversible: publish as 0.1.0, or 1.0.0; I recommend 0.1.0.')
 w2=$(wf $'UI choice.\n\nGENUINE-FORK: maintainer: use a split button (discoverability trade-off) or two separate buttons; I recommend the split button; regression: none')
@@ -217,7 +217,7 @@ w4=$(wf $'Schedule choice.\n\nGENUINE-FORK: irreversible: ship on Friday with no
 w5=$(wf $'Mixed units.\n\nGENUINE-FORK: irreversible: ship the version at 850 µs p50 vs 1.10 ms on main, or wait; I recommend shipping; regression: none')
 w6=$(wf $'Spread control.\n\nGENUINE-FORK: irreversible: ship the version 0.3% slower on p50 (within run-to-run spread), or wait; I recommend shipping; regression: none')
 w7=$(wf $'GENUINE-FORK: irreversible: publish now (p50 3.6 -> 6.8 ms fixed in abc), or wait; I recommend publishing now; regression: none')
-check "BLOCK: a fork line without the field; legitimate forks closing with regression: none pass" "2u 0 0 0 0 0 0" "$w1 $w2 $w3 $w4 $w5 $w6 $w7"
+check "BLOCK: a fork line without the field, and a none line naming a cost word (zero regressions, slower within spread); other none lines pass" "2u 0 2c 0 0 2c 0" "$w1 $w2 $w3 $w4 $w5 $w6 $w7"
 w8=$(wf $'GENUINE-FORK: unranked: A) ship HTTP/1.1 with the latency regression, or B) revert the regression; I recommend B; '"$CITE")
 w9=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with its p50 regression, or B) require HTTP/2; I recommend B; '"$CITE")
 w10=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with its p50 regression, or B) require HTTP/2; I recommend B; regression: A, forced by https://github.com/o/r/blob/main/src/transport.ts#L42 (HTTP/1.1 mandates one RTT before headers)')
@@ -264,19 +264,19 @@ w31=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or 
 w32=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or B) switch to HTTP/2, which keeps streaming on Bun; I recommend B; '"$CITE")
 check "BLOCK: a pick whose own option names a breakage; the same pick keeping streaming passes" "2o 0" "$w31 $w32"
 w24=$(wf $'GENUINE-FORK: unranked: publish now (p50 regression fixed in abc) or wait; I recommend publishing; regression: none')
-check "a cost taken back right after it (p50 regression fixed in abc) beside regression: none passes" "0" "$w24"
+check "BLOCK: a cost word on a none line, even taken back right after it (p50 regression fixed in abc)" "2c" "$w24"
 w29=$(wf $'GENUINE-FORK: unranked: publish now (the latency regression not yet fixed) or wait; I recommend publishing; regression: none')
 p9=$(wf $'The latency regression is not fixed. I recommend keeping the current head.' work)
 check "BLOCK: a regression said to be not yet fixed, beside regression: none or before a recommendation to keep the head" "2c 2p" "$w29 $p9"
 w33=$(wf $'GENUINE-FORK: maintainer: add the guard now if the next dependency upgrade breaks streaming, or wait; I recommend waiting; regression: none')
 p12=$(wf $'If the upstream update breaks streaming, we will revert it. I recommend keeping the current head.' work)
-check "a breakage named only as a condition, in a fork beside regression: none or in prose before keeping the head, passes (w17 and rp1 are the stated ones)" "0 0" "$w33 $p12"
+check "BLOCK: a breakage named only as a condition is refused on a none line and passes in prose before keeping the head" "2c 0" "$w33 $p12"
 # a cost in a modal or future mood (would, will) and an avoid with an unrelated object, as the hook reads them now
 w35=$(wf $'GENUINE-FORK: maintainer: ship the head, which would break streaming on Bun, or revert; I recommend shipping; regression: none')
 w36=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or B) switch to HTTP/2, which would break streaming on Bun; I recommend B; '"$CITE")
 p16=$(wf $'The p50 regression is 89%. I recommend shipping it now to avoid blocking the release.' work)
 p17=$(wf $'Merging this would break streaming on Bun. I recommend merging it.' work)
-check "a modal breakage beside regression: none or in the picked option, a remedy with an unrelated object, and a modal breakage in prose pass" "0 0 0 0" "$w35 $w36 $p16 $p17"
+check "BLOCK: a modal breakage on a none line; in the picked option, a remedy with an unrelated object, and a modal breakage in prose pass for now" "2c 0 0 0" "$w35 $w36 $p16 $p17"
 # fork lines sessions on this machine sent, with a reason word and the field added, as the hook reads them now
 rc1=$(wf $'GENUINE-FORK: unranked: the wide-object regression needs a fix or revert before `bench` can pass, or the user\'s OK to accept it as a trade-off; I recommend profiling `verifyObject` and hoisting the per-key `keyBreadcrumb`/`isProduction` work out of the loop; regression: none')
 rc2=$(wf $'GENUINE-FORK: unranked: the regression on wide objects needs a fix or revert before the `bench` gate can pass; I recommend profiling `verifyObject` and hoisting the `keyBreadcrumb`/`isProduction` work out of the per-key path; regression: none')
@@ -284,7 +284,7 @@ rc3=$(wf $'GENUINE-FORK: unranked: keep the ruling\'s tie order (the idle tie us
 rc4=$(wf $'GENUINE-FORK: unranked: fix #24\'s slower creation path (`mergeUrlState` and the rest of its URL read at creation) in this PR, or file it and ship; I recommend fixing it in this PR, since it\'s #24\'s own code; regression: none')
 rc5=$(wf $'GENUINE-FORK: maintainer: commit the briefed `useSuspenseQueries` (photos wait for the slower call) or keep `usePrefetchQuery` (same parallel fetch, photos start with the item); I recommend keeping `usePrefetchQuery`; regression: none')
 rc6=$(wf $'GENUINE-FORK: unranked: merge test in a throwaway in-memory clone on each machine (40 MB, deleted after each check) / make nitedani-agent a collaborator on nitedani/t3-carry so the test runs on GitHub (about 10–20 s slower per check, and opensource\'s login gets write access to the build recipe) ; I recommend the in-memory clone; regression: none')
-check "sent fork lines that name a cost: a trade-off pitch, a fix the agent owes, a rejected option that breaks tests, and three slower-path remarks" "2c 2c 2c 0 0 0" "$rc1 $rc2 $rc3 $rc4 $rc5 $rc6"
+check "BLOCK: sent fork lines that name a cost word on a none line: a trade-off pitch, a fix the agent owes, a rejected option that breaks tests, three slower-path remarks" "2c 2c 2c 2c 2c 2c" "$rc1 $rc2 $rc3 $rc4 $rc5 $rc6"
 w25=$(wf $'GENUINE-FORK: unranked: ship the change that breaks streaming on Bun (p50 stays within spread), or revert; I recommend shipping; regression: none')
 w26=$(wf $'GENUINE-FORK: unranked: ship the fix for headers that breaks streaming on Bun, or wait; I recommend shipping; regression: none')
 check "BLOCK: regression: none beside a breakage, with a spread or a remedy word about something else in the line" "2c 2c" "$w25 $w26"
