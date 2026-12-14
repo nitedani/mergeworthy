@@ -106,19 +106,24 @@ def cost(text):
 def fork_regression(fork):
     """Why a fork line's regression field fails, or None: 'undeclared' (no field, or a label no option has), 'contradicts' (a `none`
     beside a cost the line names), 'missing_evidence' (forced by no source path:line), 'unresolved' (a pick that is no option's
-    label) or 'recommends_regression' (the declared label, or a pick that also names it or a cost)."""
+    label), 'recommends_regression' (the declared label, or a pick that also names it or a cost) or 'recommends_cost' (the picked
+    option's own text names a cost)."""
     f = _norm(fork)
     field = _FIELD.search(f)
     if not field: return 'undeclared'
     rest = f[:field.start()]
     if field[1]: return 'contradicts' if cost(rest) else None
     if not _has_src_line(field[3]): return 'missing_evidence'
-    labels = {label.lower() for label in _LABEL.findall(rest)}
+    options = list(_LABEL.finditer(rest))
+    labels = {option[1].lower() for option in options}
     if field[2].lower() not in labels: return 'undeclared'
     pick = _PICK.search(rest + ';')
     if not pick or pick[1].lower() not in labels: return 'unresolved'
     after = rest[pick.end():]
     if pick[1].lower() == field[2].lower() or cost(after) or re.search(rf"\b{field[2]}\b", after): return 'recommends_regression'
+    chosen = next(option for option in options if option[1].lower() == pick[1].lower())
+    end = min([option.start() for option in options if option.start() > chosen.start()] + [pick.start()])
+    if cost(rest[chosen.end():end]): return 'recommends_cost'
 def regression_forks(text): return [(f.strip(), why) for f in fork_lines(text) if (why := fork_regression(f))]
 
 
