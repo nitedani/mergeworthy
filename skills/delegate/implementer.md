@@ -12,7 +12,7 @@ Setup: git worktree add -b impl/<name> <dir> <head SHA> (in T3's `isolation: "wo
 Work only there; never stash; stage files by name.
 
 Implement exactly: <the plan, or these finding IDs from <report>>.
-Keep: <the user's stated goals and decisions, quoted from the project file and scope.md>.
+Keep: <the user's goals, standing orders and decisions, quoted from the project file or scope.md>.
 Not these: <exclusions>.
 
 For every item:
