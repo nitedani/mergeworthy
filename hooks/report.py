@@ -79,6 +79,7 @@ def _has_src_line(text):
 # A fork line closes with `; regression: none`, or `; regression: <label>, forced by <path:line>` (always-on: Do, don't offer)
 _FIELD = re.compile(r";\s*regression:\s*(?:(none)|(?:option\s+)?\(?([A-Za-z0-9])\)?,?\s+forced\s+by\s+(.+?))\s*\.?\s*$", re.I)
 _PICK = re.compile(r"\bI\s+recommend\s+(?:option\s+)?\(?([A-Za-z0-9])\)?(?=\s*[;.,(])", re.I)
+_LABEL = re.compile(r"(?<![\w(])\(?([A-Za-z0-9])\)\s")  # an option's label as the line lists it: `A) ...` or `(A) ...`
 # A cost in the agent's own words: worse whatever the metric, and not taken back in its clause ("fixed the p50 regression")
 _COST = re.compile(r"\bregress\w*\b(?!\s+(?:tests?|suite|fixtures?|guards?)\b)|\b(?:slower|slowdown|worse|degrad\w+)\b|\bbreaks?\s+[a-z]|\bbroken\b"
                    r"|\b(?:p\d{2}|latency|throughput|memory|perf(?:ormance)?|benchmark)\b[^,.;\n]{0,35}\btrade-?offs?\b", re.I)
@@ -91,17 +92,21 @@ def cost(text):
 
 
 def fork_regression(fork):
-    """Why a fork line's regression field fails, or None: 'undeclared', 'contradicts' (a `none` beside a cost the line names),
-    'missing_evidence' (forced by no source path:line), 'unresolved' (a pick that is no label) or 'recommends_regression'."""
+    """Why a fork line's regression field fails, or None: 'undeclared' (no field, or a label no option has), 'contradicts' (a `none`
+    beside a cost the line names), 'missing_evidence' (forced by no source path:line), 'unresolved' (a pick that is no option's
+    label) or 'recommends_regression' (the declared label, or a pick that also names it or a cost)."""
     f = _norm(fork)
     field = _FIELD.search(f)
     if not field: return 'undeclared'
     rest = f[:field.start()]
     if field[1]: return 'contradicts' if cost(rest) else None
     if not _has_src_line(field[3]): return 'missing_evidence'
+    labels = {label.lower() for label in _LABEL.findall(rest)}
+    if field[2].lower() not in labels: return 'undeclared'
     pick = _PICK.search(rest + ';')
-    if not pick: return 'unresolved'
-    if pick[1].lower() == field[2].lower() or cost(rest[pick.end():]): return 'recommends_regression'
+    if not pick or pick[1].lower() not in labels: return 'unresolved'
+    after = rest[pick.end():]
+    if pick[1].lower() == field[2].lower() or cost(after) or re.search(rf"\b{field[2]}\b", after): return 'recommends_regression'
 def regression_forks(text): return [(f.strip(), why) for f in fork_lines(text) if (why := fork_regression(f))]
 
 

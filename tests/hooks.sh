@@ -251,6 +251,10 @@ p4=$(wf $'Added a regression test for the parser. I recommend shipping it.' work
 p5=$(wf $'The p50 regression is 89%. I would ship it.' work)
 p6=$(wf $'The p50 regression is 89%. That is an acceptable trade-off.' work)
 check "BLOCK: prose that would ship or accept a named regression; a loss told by numbers, an unrelated recommendation and a regression test pass" "0 0 0 0 2p 2p" "$p1 $p2 $p3 $p4 $p5 $p6"
+w21=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or B) require HTTP/2; I recommend C; '"$CITE")
+w22=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or B) require HTTP/2; I recommend A; regression: C, forced by src/transport.ts:42 (HTTP/1.1 requires one RTT)')
+w23=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or B) require HTTP/2; I recommend B, or A if HTTP/2 is unavailable; '"$CITE")
+check "BLOCK: a pick or a declared label that names no listed option, and a pick that falls back to the declared label" "2n 2u 2r" "$w21 $w22 $w23"
 # under T3 a fork counts as sent only from a final message stop-lint let end the turn: T3 folds a text the turn went past into one line
 TF=$'#20 is in review.\n\nGENUINE-FORK: irreversible: publish as 0.1.0, or 1.0.0; I recommend 0.1.0; regression: none'
 forks 'Checking the release.' "$TF"; t1=$(T3CODE_THREAD_ID=th-f SID=t3-fork-a stop "$T"); forks "$TF" 'More work.' "${TF/is in review/is still in review}"; t2=$(T3CODE_THREAD_ID=th-f SID=t3-fork-a stop "$T")
