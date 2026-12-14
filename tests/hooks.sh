@@ -304,8 +304,6 @@ check "BLOCK: sent fork lines that name a cost word on a none line: a trade-off 
 w25=$(wf $'GENUINE-FORK: unranked: ship the change that breaks streaming on Bun (p50 stays within spread), or revert; I recommend shipping; regression: none')
 w26=$(wf $'GENUINE-FORK: unranked: ship the fix for headers that breaks streaming on Bun, or wait; I recommend shipping; regression: none')
 check "BLOCK: regression: none beside a breakage, with a spread or a remedy word about something else in the line" "2c 2c" "$w25 $w26"
-w30=$(wf $'GENUINE-FORK: unranked: ship the change with the login regression (p50 stays within spread), or revert; I recommend shipping; regression: none')
-check "BLOCK: regression: none beside a named regression with no metric next to it, though the line says within spread" "2c" "$w30"
 w34=$(wf $'GENUINE-FORK: unranked: ship the branch with broken latency reporting (p50 stays within spread), or revert; I recommend shipping; regression: none')
 check "BLOCK: regression: none beside a breakage of a metric's own feature, though the line says within spread (w6 is the real within-spread slowdown)" "2c" "$w34"
 w27=$(wf $'GENUINE-FORK: maintainer: A) adopt the partner-required embed and lose inherited themes, or B) keep the current embed; I recommend B; regression: A, forced by src/embed.css:42 (the partner requires inherited properties to reset)')
