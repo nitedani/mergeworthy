@@ -84,14 +84,17 @@ _LABEL = re.compile(r"(?<![\w(])\(?([A-Za-z0-9])\)\s")  # an option's label as t
 # A cost in the agent's own words: worse whatever the metric, and not taken back in its clause ("fixed the p50 regression")
 _COST = re.compile(r"\bregress\w*\b(?!\s+(?:tests?|suite|fixtures?|guards?)\b)|\b(?:slower|slowdown|worse|degrad\w+)\b|\bbreaks?\s+[a-z]|\bbroken\b"
                    r"|\b(?:p\d{2}|latency|throughput|memory|perf(?:ormance)?|benchmark)\b[^,.;\n]{0,35}\btrade-?offs?\b", re.I)
-_TAKEN_BACK = re.compile(r"\b(?:no|zero|not|never|without|fix\w*|resolv\w*|revert\w*|restor\w+|avoid\w*|prevent\w*|eliminat\w+|remov\w+)\b", re.I)
+_UNDONE = r"(?:fix\w*|resolv\w*|revert\w*|restor\w+|avoid\w*|prevent\w*|eliminat\w+|remov\w+)\b"
+_TAKEN_BACK = re.compile(rf"\b(?:no\b|zero\b|not\b|never\b|without\b|{_UNDONE})", re.I)
+_NOT_UNDONE = re.compile(rf"\b(?:not|never)\s+(?:yet\s+)?{_UNDONE}", re.I)  # "not yet fixed" says the cost stands
 def cost(text):
     """The first cost the text names and doesn't take back (within 3 words before it, or right after it), or None; a benchmark
     cost in a sentence that says `within spread` is none, a breakage always is one."""
     t = _norm(_unquote(text))
     for m in _COST.finditer(t):
         before, after = re.split(r'[.!?;]\s+|\n', t[:m.start()])[-1], t[m.end():]
-        if _TAKEN_BACK.search(' '.join(before.split()[-3:])) or re.match(rf"\s+(?:(?:is|was|now|been)\s+)?{_TAKEN_BACK.pattern}", after, re.I): continue
+        near = ' '.join(_NOT_UNDONE.sub(' ', before).split()[-3:])
+        if _TAKEN_BACK.search(near) or re.match(rf"\s+(?:(?:is|was|now|been)\s+)?{_UNDONE}", after, re.I): continue
         sentence = before + re.split(r'[.!?;]\s+|\n', after)[0]
         if _WITHIN_SPREAD.search(sentence) and not re.match(r'break|broken', m[0], re.I): continue
         return m

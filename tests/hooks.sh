@@ -260,6 +260,9 @@ w23=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or 
 check "BLOCK: a pick or a declared label that names no listed option, and a pick that falls back to the declared label" "2n 2u 2r" "$w21 $w22 $w23"
 w24=$(wf $'GENUINE-FORK: unranked: publish now (p50 regression fixed in abc) or wait; I recommend publishing; regression: none')
 check "a cost taken back right after it (p50 regression fixed in abc) beside regression: none passes" "0" "$w24"
+w29=$(wf $'GENUINE-FORK: unranked: publish now (the latency regression not yet fixed) or wait; I recommend publishing; regression: none')
+p9=$(wf $'The latency regression is not fixed. I recommend keeping the current head.' work)
+check "BLOCK: a regression said to be not yet fixed, beside regression: none or before a recommendation to keep the head" "2c 2p" "$w29 $p9"
 w25=$(wf $'GENUINE-FORK: unranked: ship the change that breaks streaming on Bun (p50 stays within spread), or revert; I recommend shipping; regression: none')
 w26=$(wf $'GENUINE-FORK: unranked: ship the fix for headers that breaks streaming on Bun, or wait; I recommend shipping; regression: none')
 check "BLOCK: regression: none beside a breakage, with a spread or a remedy word about something else in the line" "2c 2c" "$w25 $w26"
