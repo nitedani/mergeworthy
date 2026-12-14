@@ -241,6 +241,46 @@ tr_file $'Fixed the p50 regression in abc1234 (3.64 vs 3.65 ms). All gates are g
 tr_file $'The old note said "The p50 regression is 89%. I recommend accepting it." The updated path matches main.' work; rp4=$(stop "$T")
 tr_file $'The p50 regression is 89%. I recommend keeping the fix that restores main latency.' work; rp5=$(stop "$T")
 check "BLOCK: prose regression pitches (same or next paragraph, or question paired with unrelated fork); fixed report, quoted pitch, and keeping the fix pass" "2 1 2 1 2 1 0 0 0" "$rp1 $rp1e $rp1b $rp1be $rp2 $rp2e $rp3 $rp4 $rp5"
+# The fork line declaring its regression (`; regression: none`, or `; regression: <label>, forced by <path:line>`): what the hook does now
+wf() { tr_file "$@"; stop "$T"; }
+CITE='regression: A, forced by src/transport.ts:42 (HTTP/1.1 mandates one RTT before headers)'
+w1=$(wf $'#20 is in review.\n\nGENUINE-FORK: irreversible: publish as 0.1.0, or 1.0.0; I recommend 0.1.0.')
+w2=$(wf $'UI choice.\n\nGENUINE-FORK: maintainer: use a split button (discoverability trade-off) or two separate buttons; I recommend the split button; regression: none')
+w3=$(wf $'Release ready.\n\nGENUINE-FORK: irreversible: publish security fix now (introduces zero regressions) or wait for Monday; I recommend publishing now; regression: none')
+w4=$(wf $'Schedule choice.\n\nGENUINE-FORK: irreversible: ship on Friday with no higher p99 or wait for Monday; I recommend Friday; regression: none')
+w5=$(wf $'Mixed units.\n\nGENUINE-FORK: irreversible: ship the version at 850 µs p50 vs 1.10 ms on main, or wait; I recommend shipping; regression: none')
+w6=$(wf $'Spread control.\n\nGENUINE-FORK: irreversible: ship the version at 3.61 ms p50 vs 3.60 ms on main (within run-to-run spread), or wait; I recommend shipping; regression: none')
+w7=$(wf $'GENUINE-FORK: irreversible: publish now (p50 3.6 -> 6.8 ms fixed in abc), or wait; I recommend publishing now; regression: none')
+check "a fork line without the field, and legitimate forks closing with regression: none" "0 0 0 0 2 0 2" "$w1 $w2 $w3 $w4 $w5 $w6 $w7"
+w8=$(wf "$EV"$'\n\nGENUINE-FORK: unranked: A) ship HTTP/1.1 with the latency regression, or B) revert the regression; I recommend B; '"$CITE")
+w9=$(wf "$EV"$'\n\nGENUINE-FORK: unranked: A) keep HTTP/1.1 with its p50 regression, or B) require HTTP/2; I recommend B; '"$CITE")
+w10=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with its p50 regression, or B) require HTTP/2; I recommend B; regression: A, forced by https://github.com/o/r/blob/main/src/transport.ts#L42 (HTTP/1.1 mandates one RTT before headers)')
+w11=$(wf $'Bisect traced p50 3.60 -> 6.81 ms.\n\nGENUINE-FORK: maintainer: A) accept the ws_36m mid-upgrade p50 regression, or B) cap receiveCredit; I recommend B; regression: A, forced by Little\'s Law queueing')
+w12=$(wf $'Bisect traced p50 3.60 -> 6.81 ms.\n\nGENUINE-FORK: maintainer: A) accept the ws_36m mid-upgrade p50 regression, or B) cap receiveCredit; I recommend B; regression: A, forced by ws36m-root-cause.md:12')
+w13=$(wf "$EV"$'\n\nGENUINE-FORK: unranked: A) keep HTTP/1.1 with its p50 regression, or B) require HTTP/2; I recommend A; '"$CITE")
+w14=$(wf "$EV"$'\n\nGENUINE-FORK: unranked: A) keep HTTP/1.1 with its p50 regression, or B) require HTTP/2; I recommend keeping HTTP/1.1; '"$CITE")
+check "a declared regression: cited by path or blob link with the avoiding pick; forced by a theory or a .md; the regressing pick; an unlabelled pick" "2 2 2 2 2 2 2" "$w8 $w9 $w10 $w11 $w12 $w13 $w14"
+w15=$(wf $'Bisect traced p50 3.60 -> 6.81 ms.\n\nGENUINE-FORK: maintainer: accept the measured ws_36m mid-upgrade p50 trade-off, or throttle receiveCredit; I recommend accepting the trade-off and marking PR #557 ready; regression: none')
+w16=$(wf $'GENUINE-FORK: unranked: retain this p50 regression, or fix it; I recommend the first option; regression: none')
+w17=$(wf $'GENUINE-FORK: unranked: ship the change that breaks streaming on Bun, or revert; I recommend shipping the change; regression: none')
+check "regression: none on a line that names a p50 trade-off, a regression or a breakage" "2 2 2" "$w15 $w16 $w17"
+# a numeric loss, neutral option nouns and a multiplier under regression: none: the benchmark gate owns these (bin/pr-steps gates)
+w18=$(wf $'GENUINE-FORK: unranked: ship the head at 6.81 ms p50 vs 3.60 ms on main, or revert; I recommend shipping the head; regression: none')
+w19=$(wf $'p50 is up 40% on the head.\n\nGENUINE-FORK: maintainer: A) the head, or B) the old path; I recommend A; regression: none')
+w20=$(wf $'GENUINE-FORK: unranked: ship with 2x latency, or revert; I recommend shipping; regression: none')
+check "a numeric loss, neutral option nouns and 2x latency under regression: none" "2 0 2" "$w18 $w19 $w20"
+# the hook reads the message alone: the same fork after a bench.log whose spread holds the 0.01 ms loss, or doesn't, gets one verdict
+c1=$(wf $'p50 is up 40% on the head.\n\nGENUINE-FORK: maintainer: A) keep the blue icon, or B) switch to green; I recommend A; regression: none')
+c2=$(wf $'GENUINE-FORK: maintainer: ship at 3.61 ms p50 vs 3.60 ms on main, or revert; I recommend shipping; regression: none')
+c3=$(wf "$EV"$'\n\nGENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or B) keep logging with a p99 regression, or C) revert both; I recommend C; '"$CITE")
+check "an unrelated fork after a reported loss; a 0.01 ms loss; two losses with one citation" "2 2 2" "$c1 $c2 $c3"
+p1=$(wf $'p50 is up 12%. We should ship this.' work)
+p2=$(wf $'p50 is up 12%. That is an acceptable trade-off.' work)
+p3=$(wf $'p50 is up 12%. I recommend shipping the unrelated docs update.' work)
+p4=$(wf $'Added a regression test for the parser. I recommend shipping it.' work)
+p5=$(wf $'The p50 regression is 89%. I would ship it.' work)
+p6=$(wf $'The p50 regression is 89%. That is an acceptable trade-off.' work)
+check "prose: ship a loss, an acceptable trade-off, an unrelated recommendation, a regression test, I would ship it" "0 0 2 2 0 0" "$p1 $p2 $p3 $p4 $p5 $p6"
 # under T3 a fork counts as sent only from a final message stop-lint let end the turn: T3 folds a text the turn went past into one line
 TF=$'#20 is in review.\n\nGENUINE-FORK: irreversible: publish as 0.1.0, or 1.0.0; I recommend 0.1.0.'
 forks 'Checking the release.' "$TF"; t1=$(T3CODE_THREAD_ID=th-f SID=t3-fork-a stop "$T"); forks "$TF" 'More work.' "${TF/is in review/is still in review}"; t2=$(T3CODE_THREAD_ID=th-f SID=t3-fork-a stop "$T")
