@@ -90,26 +90,20 @@ def _labels(listed):
         elif m[0] == ')' or depth and not m[0].startswith('('): depth = max(depth - 1, 0)
         elif not depth: labels.append(m)
     return labels
-# A cost word: worse whatever the metric; the fork line reads only where it stands, the prose lane (_cost) whether it is taken back
+# A cost word: worse whatever the metric; the fork line reads only where it stands, the prose lane (_stands) whether its sentence takes it back
 _METRIC = re.compile(r"\b(?:p\d{2}|latency|throughput|memory|perf(?:ormance)?|benchmark)\b", re.I)
 _COST = re.compile(r"\bregress\w*\b(?!\s+(?:tests?|suite|fixtures?|guards?)\b)|\bbreaks?(?=\s+[a-z])|\bbroken\b"
                    rf"|(?P<metric_loss>\b(?:slower|slowdown|worse|degrad\w+)\b|{_METRIC.pattern}[^,.;\n]{{0,35}}\btrade-?offs?\b)", re.I)
 _UNDONE = r"(?:fix\w*|resolv\w*|revert\w*|restor\w+|avoid\w*|prevent\w*|eliminat\w+|remov\w+)\b"
-_TAKEN_BACK = re.compile(rf"\b(?:no\b|zero\b|not\b|never\b|without\b|{_UNDONE})", re.I)
 _NOT_UNDONE = re.compile(rf"\b(?:not|never)\s+(?:yet\s+)?{_UNDONE}", re.I)  # "not yet fixed" says the cost stands
-def _cost(text):
-    """The prose lane's reader: the first cost the text states (no condition before it in its part) and doesn't take back (within
-    3 words before it, or right after it), or None; a metric loss (`slower`, `worse`, a metric trade-off) in a sentence that says
-    `within spread` is none, never a bare regression or a breakage."""
-    t = _norm(_unquote(text))
-    for m in _COST.finditer(t):
-        before, after = re.split(r'[.!?;]\s+|\n', t[:m.start()])[-1], t[m.end():]
-        sentence = before + m[0] + re.split(r'[.!?;]\s+|\n', after)[0]
-        if TAKE_BACK['part'].search(PART.split(before)[-1]): continue  # "if the upgrade breaks streaming" states no cost
-        near = ' '.join(_NOT_UNDONE.sub(' ', before).split()[-3:])
-        if _TAKEN_BACK.search(near) or re.match(rf"\s+(?:(?:is|was|now|been)\s+)?{_UNDONE}", after, re.I): continue
-        if m['metric_loss'] and _WITHIN_SPREAD.search(sentence): continue
-        return m
+# A take-back word anywhere in the cost's sentence: a negation, a condition, a remedy, or a place other than the head
+_TAKEN = re.compile(rf"\b(?:no|zero|not|never|without|if|unless|whether|repair\w*|upstream|(?:on|in)\s+main|issue\s+#\d+)\b|n['’]t\b|\b{_UNDONE}", re.I)
+def _stands(sentence):
+    """Whether a sentence states a cost: a cost word and no take-back word ("not yet fixed" keeps it), unless every cost word is a
+    metric loss and it says `within spread`."""
+    s = _NOT_UNDONE.sub(' ', sentence)
+    costs = list(_COST.finditer(s))
+    return bool(costs) and not _TAKEN.search(s) and not (all(m['metric_loss'] for m in costs) and _WITHIN_SPREAD.search(s))
 
 
 def fork_regression(fork):
@@ -140,16 +134,16 @@ _STANCE = re.compile(r"\b(?:I\s+(?:would\s+)?recommend|I\s+would|I'd|we\s+should
                      r"|\b(?:acceptable|fair|reasonable|worth(?:while)?)\b[^.\n]{0,30}\b(?:trade-?off|cost|price)\b|\btrade-?off\b[^.\n]{0,20}\bworth\b", re.I)
 _REMEDY = re.compile(r"\b(?:the|this|a)\s+fix\b|\brestor\w+\s+main\b|\brevert\w*\b|\b(?:prevent|avoid)\w*\s+(?:it|this|that|them|the\s+(?:\w+\s+){0,2}?(?:regression|slowdown|breakage))\b", re.I)
 def regression_prose(text):
-    """Authored paragraphs outside fork lines that accept, or ask whether to ship, a cost named in them or the paragraph before."""
-    bad, before = [], False
+    """Recommendations or offers outside fork lines, quotes and code whose own sentence, or the one right before it, states a cost."""
+    if not _COST.search(text): return []
+    bad, before = [], ''
     for para in _authored_paragraphs(text):
         prose = '\n'.join(l for l in para.splitlines() if not l.startswith('GENUINE-FORK:'))
-        t = _norm(_unquote(prose))
-        named = bool(_cost(prose))
-        stance = _STANCE.search(t)
-        remedies = stance and _REMEDY.search(re.split(SENTENCE, t[stance.start():])[0])  # in the recommendation's own sentence
-        if (named or before) and (stance and not remedies or offer(prose)): bad.append(prose.strip())
-        before = named
+        for sentence in filter(str.strip, re.split(SENTENCE, _norm(authored(prose)))):
+            stance = _STANCE.search(sentence)
+            pitch = stance and not _REMEDY.search(sentence, stance.start()) or re.search(OFFER, sentence, re.I)
+            if pitch and (_stands(sentence) or _stands(before)): bad.append(sentence.strip())
+            before = sentence
     return bad
 
 
