@@ -271,6 +271,20 @@ check "BLOCK: a regression said to be not yet fixed, beside regression: none or 
 w33=$(wf $'GENUINE-FORK: maintainer: add the guard now if the next dependency upgrade breaks streaming, or wait; I recommend waiting; regression: none')
 p12=$(wf $'If the upstream update breaks streaming, we will revert it. I recommend keeping the current head.' work)
 check "a breakage named only as a condition, in a fork beside regression: none or in prose before keeping the head, passes (w17 and rp1 are the stated ones)" "0 0" "$w33 $p12"
+# a cost in a modal or future mood (would, will) and an avoid with an unrelated object, as the hook reads them now
+w35=$(wf $'GENUINE-FORK: maintainer: ship the head, which would break streaming on Bun, or revert; I recommend shipping; regression: none')
+w36=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or B) switch to HTTP/2, which would break streaming on Bun; I recommend B; '"$CITE")
+p16=$(wf $'The p50 regression is 89%. I recommend shipping it now to avoid blocking the release.' work)
+p17=$(wf $'Merging this would break streaming on Bun. I recommend merging it.' work)
+check "a modal breakage beside regression: none or in the picked option, a remedy with an unrelated object, and a modal breakage in prose pass" "0 0 0 0" "$w35 $w36 $p16 $p17"
+# fork lines sessions on this machine sent, with a reason word and the field added, as the hook reads them now
+rc1=$(wf $'GENUINE-FORK: unranked: the wide-object regression needs a fix or revert before `bench` can pass, or the user\'s OK to accept it as a trade-off; I recommend profiling `verifyObject` and hoisting the per-key `keyBreadcrumb`/`isProduction` work out of the loop; regression: none')
+rc2=$(wf $'GENUINE-FORK: unranked: the regression on wide objects needs a fix or revert before the `bench` gate can pass; I recommend profiling `verifyObject` and hoisting the `keyBreadcrumb`/`isProduction` work out of the per-key path; regression: none')
+rc3=$(wf $'GENUINE-FORK: unranked: keep the ruling\'s tie order (the idle tie uses the reset now; J3 stays as it is) or rank later resets before later swaps (keeps the reset; breaks J3 and 5 other tests, whose expected plans would be rewritten); I recommend keeping the ruling\'s order; regression: none')
+rc4=$(wf $'GENUINE-FORK: unranked: fix #24\'s slower creation path (`mergeUrlState` and the rest of its URL read at creation) in this PR, or file it and ship; I recommend fixing it in this PR, since it\'s #24\'s own code; regression: none')
+rc5=$(wf $'GENUINE-FORK: maintainer: commit the briefed `useSuspenseQueries` (photos wait for the slower call) or keep `usePrefetchQuery` (same parallel fetch, photos start with the item); I recommend keeping `usePrefetchQuery`; regression: none')
+rc6=$(wf $'GENUINE-FORK: unranked: merge test in a throwaway in-memory clone on each machine (40 MB, deleted after each check) / make nitedani-agent a collaborator on nitedani/t3-carry so the test runs on GitHub (about 10–20 s slower per check, and opensource\'s login gets write access to the build recipe) ; I recommend the in-memory clone; regression: none')
+check "sent fork lines that name a cost: a trade-off pitch, a fix the agent owes, a rejected option that breaks tests, and three slower-path remarks" "2c 2c 2c 0 0 0" "$rc1 $rc2 $rc3 $rc4 $rc5 $rc6"
 w25=$(wf $'GENUINE-FORK: unranked: ship the change that breaks streaming on Bun (p50 stays within spread), or revert; I recommend shipping; regression: none')
 w26=$(wf $'GENUINE-FORK: unranked: ship the fix for headers that breaks streaming on Bun, or wait; I recommend shipping; regression: none')
 check "BLOCK: regression: none beside a breakage, with a spread or a remedy word about something else in the line" "2c 2c" "$w25 $w26"
