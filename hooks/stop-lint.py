@@ -115,7 +115,7 @@ FORK_REGRESSION = {
     'contradicts': ("Your fork line says `regression: none` beside a cost it names: declare an option worse than main in the labelled form below, "
                     "and describe any other drawback without cost words (regression, slower, worse, breaks)"),
     'missing_evidence': "Your fork line's regression is forced by no source path:line",
-    'unresolved': "Your fork line's `I recommend` names no option label: write it as `I recommend B`",
+    'unresolved': "Your fork line's `I recommend` names no option label: write it as `I recommend <the label of an option that avoids it>`, e.g. `I recommend B` when A regresses",
     'recommends_regression': "Your fork line recommends the option it declares worse than main",
 }
 def regression_fork_check():
