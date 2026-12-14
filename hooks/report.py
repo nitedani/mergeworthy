@@ -131,7 +131,7 @@ def regression_forks(text): return [(f.strip(), why) for f in fork_lines(text) i
 _STANCE = re.compile(r"\b(?:I\s+(?:would\s+)?recommend|I\s+would|I'd|we\s+should|let's)\s+(?:\w+\s+){0,2}?(?:accept\w*|keep\w*|ship\w*|merg\w+|retain\w*|preserv\w*"
                      r"|leav\w+|liv\w+\s+with|tolerat\w+|allow\w*|mov\w+\s+forward|proceed\w*|mark\w*)\b"
                      r"|\b(?:acceptable|fair|reasonable|worth(?:while)?)\b[^.\n]{0,30}\b(?:trade-?off|cost|price)\b|\btrade-?off\b[^.\n]{0,20}\bworth\b", re.I)
-_REMEDY = re.compile(r"\b(?:the|this|a)\s+fix\b|\brestor\w+\s+main\b|\brevert\w*\b", re.I)
+_REMEDY = re.compile(r"\b(?:the|this|a)\s+fix\b|\brestor\w+\s+main\b|\b(?:revert|prevent|avoid)\w*\b", re.I)
 def regression_prose(text):
     """Authored paragraphs outside fork lines that accept, or ask whether to ship, a cost named in them or the paragraph before."""
     bad, before = [], False
@@ -140,7 +140,8 @@ def regression_prose(text):
         t = _norm(_unquote(prose))
         named = bool(cost(prose))
         stance = _STANCE.search(t)
-        if (named or before) and (stance and not _REMEDY.search(t[stance.start():]) or offer(prose)): bad.append(prose.strip())
+        remedies = stance and _REMEDY.search(re.split(r'(?<=[.!?])\s', t[stance.start():])[0])  # in the recommendation's own sentence
+        if (named or before) and (stance and not remedies or offer(prose)): bad.append(prose.strip())
         before = named
     return bad
 
