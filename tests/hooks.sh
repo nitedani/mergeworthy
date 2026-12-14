@@ -266,6 +266,9 @@ check "a cost taken back right after it (p50 regression fixed in abc) beside reg
 w29=$(wf $'GENUINE-FORK: unranked: publish now (the latency regression not yet fixed) or wait; I recommend publishing; regression: none')
 p9=$(wf $'The latency regression is not fixed. I recommend keeping the current head.' work)
 check "BLOCK: a regression said to be not yet fixed, beside regression: none or before a recommendation to keep the head" "2c 2p" "$w29 $p9"
+w33=$(wf $'GENUINE-FORK: maintainer: add the guard now if the next dependency upgrade breaks streaming, or wait; I recommend waiting; regression: none')
+p12=$(wf $'If the upstream update breaks streaming, we will revert it. I recommend keeping the current head.' work)
+check "a breakage named only as a condition, in a fork beside regression: none or in prose before keeping the head, passes (w17 and rp1 are the stated ones)" "0 0" "$w33 $p12"
 w25=$(wf $'GENUINE-FORK: unranked: ship the change that breaks streaming on Bun (p50 stays within spread), or revert; I recommend shipping; regression: none')
 w26=$(wf $'GENUINE-FORK: unranked: ship the fix for headers that breaks streaming on Bun, or wait; I recommend shipping; regression: none')
 check "BLOCK: regression: none beside a breakage, with a spread or a remedy word about something else in the line" "2c 2c" "$w25 $w26"

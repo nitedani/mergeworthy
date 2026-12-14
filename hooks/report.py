@@ -95,9 +95,10 @@ def cost(text):
     t = _norm(_unquote(text))
     for m in _COST.finditer(t):
         before, after = re.split(r'[.!?;]\s+|\n', t[:m.start()])[-1], t[m.end():]
+        sentence = before + m[0] + re.split(r'[.!?;]\s+|\n', after)[0]
+        if not asserted(sentence, len(before)): continue  # "if the upgrade breaks streaming" states no cost
         near = ' '.join(_NOT_UNDONE.sub(' ', before).split()[-3:])
         if _TAKEN_BACK.search(near) or re.match(rf"\s+(?:(?:is|was|now|been)\s+)?{_UNDONE}", after, re.I): continue
-        sentence = before + re.split(r'[.!?;]\s+|\n', after)[0]
         beside = ' '.join(re.split(r'[(),]', before)[-1].split()[-2:] + [m[0]] + re.split(r'[(),]', after)[0].split()[:2])
         if _WITHIN_SPREAD.search(sentence) and _METRIC.search(beside): continue
         return m
