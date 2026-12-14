@@ -283,6 +283,10 @@ ps1=$(wf $'p50 is 0.3% slower (within run-to-run spread). I recommend merging it
 ps2=$(wf $'Bench on the head: throughput is 0.5% worse, within run-to-run spread. I recommend merging it.' work)
 ps3=$(wf $'It breaks streaming on Bun (p50 within spread). I recommend shipping it.' work)
 check "BLOCK: prose that ships a breakage beside a spread remark; a benchmark loss within spread in its sentence passes" "0 0 2p" "$ps1 $ps2 $ps3"
+wc1=$(wf $'GENUINE-FORK: irreversible: ship the worse variant now, or wait; I recommend now; regression: none')
+wc2=$(wf $'The p50 regression is 89% on the head; I am tracing it in src/x.ts.\n\nGENUINE-FORK: irreversible: publish 0.1.0 or 1.0.0; I recommend 0.1.0; regression: none' work)
+wc3=$(wf $'The p50 regression is 89%. I recommend shipping the revert of abc.' work)
+check "BLOCK: worse on a none line; a cost remark above the fork line, and prose that ships a revert, pass" "2c 0 0" "$wc1 $wc2 $wc3"
 # fork lines sessions on this machine sent, with a reason word and the field added, as the hook reads them now
 rc1=$(wf $'GENUINE-FORK: unranked: the wide-object regression needs a fix or revert before `bench` can pass, or the user\'s OK to accept it as a trade-off; I recommend profiling `verifyObject` and hoisting the per-key `keyBreadcrumb`/`isProduction` work out of the loop; regression: none')
 rc2=$(wf $'GENUINE-FORK: unranked: the regression on wide objects needs a fix or revert before the `bench` gate can pass; I recommend profiling `verifyObject` and hoisting the `keyBreadcrumb`/`isProduction` work out of the per-key path; regression: none')
