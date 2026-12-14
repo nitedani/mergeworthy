@@ -258,60 +258,49 @@ def _has_bound_evidence(para, opts, reg_idxs):
     return False
 
 
-def regression_forks(text):
-    """(fork_line, reason) for GENUINE-FORK lines pitching a regression/trade-off without valid evidence or recommending the regressing option."""
-    paras = _authored_paragraphs(text)
-    bad = []
-    for pi, para in enumerate(paras):
-        prev_para = paras[pi - 1] if pi > 0 and not paras[pi - 1].lstrip().startswith('GENUINE-FORK:') else ''
-        for line in para.splitlines():
-            m = re.match(r'^GENUINE-FORK:(.*)$', line)
-            if not m: continue
-            f = m.group(1).strip()
-            opts, rec = _split_fork(f)
-            fork_has_reg = _asserted_regression(f)
-            prev_has_reg = bool(prev_para and _asserted_regression(prev_para))
-            if not fork_has_reg and not (prev_has_reg and (_REG_ACCEPT.search(_norm(f)) or 'trade-off' in _norm(f).lower() or 'tradeoff' in _norm(f).lower())):
-                continue
-            reg_idxs = [i for i, o in enumerate(opts) if _asserted_regression(o) or (not fork_has_reg and prev_has_reg and _REG_ACCEPT.search(o) and not _AVOID_VERBS.search(o))]
-            if not reg_idxs:
-                reg_idxs = [i for i, o in enumerate(opts) if _REG_ACCEPT.search(o) and not _AVOID_VERBS.search(o)]
-            if not reg_idxs:
-                continue
-            rec_idx = _resolve_rec(opts, rec)
-            if rec_idx is None:
-                bad.append((f, 'unresolved'))
-                continue
-            if rec_idx in reg_idxs:
-                bad.append((f, 'recommends_regression'))
-                continue
-            ctx = para + ('\n' + prev_para if prev_para else '')
-            if not _has_bound_evidence(ctx, opts, reg_idxs):
-                bad.append((f, 'missing_evidence'))
-    return bad
+# A fork line closes with `; regression: none`, or `; regression: <label>, forced by <path:line>` (always-on: Do, don't offer)
+_FIELD = re.compile(r";\s*regression:\s*(?:(none)|(?:option\s+)?\(?([A-Za-z0-9])\)?,?\s+forced\s+by\s+(.+?))\s*\.?\s*$", re.I)
+_PICK = re.compile(r"\bI\s+recommend\s+(?:option\s+)?\(?([A-Za-z0-9])\)?(?=\s*[;.,(])", re.I)
+# A cost in the agent's own words: worse whatever the metric, and not taken back in its clause ("fixed the p50 regression")
+_COST = re.compile(r"\bregress\w*\b(?!\s+(?:tests?|suite|fixtures?|guards?)\b)|\b(?:slower|slowdown|worse|degrad\w+)\b|\bbreaks?\s+[a-z]|\bbroken\b"
+                   r"|\b(?:p\d{2}|latency|throughput|memory|perf(?:ormance)?|benchmark)\b[^,.;\n]{0,35}\btrade-?offs?\b", re.I)
+_TAKEN_BACK = re.compile(r"\b(?:no|zero|not|never|without|fix\w*|resolv\w*|revert\w*|restor\w+|avoid\w*|prevent\w*|eliminat\w+|remov\w+)\b", re.I)
+def cost(text):
+    """The first cost the text names and doesn't take back, or None; none at all beside a `within spread`."""
+    t = _norm(_unquote(text))
+    if _WITHIN_SPREAD.search(t): return None
+    return next((m for m in _COST.finditer(t) if not _TAKEN_BACK.search(re.split(r'[.!?;]\s+|\n', t[:m.start()])[-1])), None)
 
 
+def fork_regression(fork):
+    """Why a fork line's regression field fails, or None: 'undeclared', 'contradicts' (a `none` beside a cost the line names),
+    'missing_evidence' (forced by no source path:line), 'unresolved' (a pick that is no label) or 'recommends_regression'."""
+    f = _norm(fork)
+    field = _FIELD.search(f)
+    if not field: return 'undeclared'
+    rest = f[:field.start()]
+    if field[1]: return 'contradicts' if cost(rest) else None
+    if not _has_src_line(field[3]): return 'missing_evidence'
+    pick = _PICK.search(rest + ';')
+    if not pick: return 'unresolved'
+    if pick[1].lower() == field[2].lower() or cost(rest[pick.end():]): return 'recommends_regression'
+def regression_forks(text): return [(f.strip(), why) for f in fork_lines(text) if (why := fork_regression(f))]
+
+
+_STANCE = re.compile(r"\b(?:I\s+(?:would\s+)?recommend|I\s+would|I'd|we\s+should|let's)\s+(?:\w+\s+){0,2}?(?:accept\w*|keep\w*|ship\w*|merg\w+|retain\w*"
+                     r"|leav\w+|liv\w+\s+with|tolerat\w+|allow\w*|mov\w+\s+forward|proceed\w*|mark\w*)\b"
+                     r"|\b(?:acceptable|fair|reasonable|worth(?:while)?)\b[^.\n]{0,30}\b(?:trade-?off|cost|price)\b|\btrade-?off\b[^.\n]{0,20}\bworth\b", re.I)
+_REMEDY = re.compile(r"\b(?:the|this|a)\s+fix\b|\brestor\w+\s+main\b|\brevert\w*\b", re.I)
 def regression_prose(text):
-    """Authored non-fork paragraphs that recommend accepting or ask whether to ship an asserted regression."""
-    paras = _authored_paragraphs(text)
-    bad = []
-    prev_reg = False
-    for para in paras:
-        non_fork = '\n'.join(l for l in para.splitlines() if not l.lstrip().startswith('GENUINE-FORK:'))
-        if not non_fork.strip():
-            prev_reg = False
-            continue
-        unq = _unquote(non_fork)
-        clean = _norm(unq)
-        has_reg = _asserted_regression(unq)
-        rec_m = _PROSE_REC_ACCEPT.search(clean)
-        is_remedial = bool(rec_m and _REMEDIAL_REC.search(clean[rec_m.start():]))
-        asks = bool(offer(unq))
-        if has_reg and ((rec_m and not is_remedial) or asks):
-            bad.append(non_fork.strip())
-        elif prev_reg and ((rec_m and not is_remedial and _ANAPHORA.search(clean[rec_m.start():])) or (asks and _ANAPHORA.search(clean))):
-            bad.append(non_fork.strip())
-        prev_reg = has_reg
+    """Authored paragraphs outside fork lines that accept, or ask whether to ship, a cost named in them or the paragraph before."""
+    bad, before = [], False
+    for para in _authored_paragraphs(text):
+        prose = '\n'.join(l for l in para.splitlines() if not l.startswith('GENUINE-FORK:'))
+        t = _norm(_unquote(prose))
+        named = bool(cost(prose))
+        stance = _STANCE.search(t)
+        if (named or before) and (stance and not _REMEDY.search(t[stance.start():]) or offer(prose)): bad.append(prose.strip())
+        before = named
     return bad
 
 

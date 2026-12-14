@@ -186,72 +186,39 @@ check "a delegated child's result is the main session's to judge: a question in 
 forks() { python3 -c 'import json,sys
 print(json.dumps({"type":"user","message":{"content":"status?"}}))
 for t in sys.argv[1:]: print(json.dumps({"type":"assistant","message":{"content":[{"type":"text","text":t}]}}))' "$@" > "$T/tr.jsonl"; }
-forks $'#20 is in review.\n\nGENUINE-FORK: irreversible: publish as 0.1.0, or 1.0.0; I recommend 0.1.0.' $'#21 is ready.\n\nGENUINE-FORK: irreversible: publish as 0.1.0, or 1.0.0; I recommend 0.1.0.'; f1=$(stop "$T"); f1e=$(grep -c 'already sent' "$T/err")
-forks $'#20 is in review.\n\nGENUINE-FORK: irreversible: publish as 0.1.0, or 1.0.0; I recommend 0.1.0.' $'#21 is ready.\n\nGENUINE-FORK: irreversible: publish now as 0.1.0, or after #20 lands; I recommend after #20.'; f2=$(stop "$T")
+forks $'#20 is in review.\n\nGENUINE-FORK: irreversible: publish as 0.1.0, or 1.0.0; I recommend 0.1.0; regression: none' $'#21 is ready.\n\nGENUINE-FORK: irreversible: publish as 0.1.0, or 1.0.0; I recommend 0.1.0; regression: none'; f1=$(stop "$T"); f1e=$(grep -c 'already sent' "$T/err")
+forks $'#20 is in review.\n\nGENUINE-FORK: irreversible: publish as 0.1.0, or 1.0.0; I recommend 0.1.0; regression: none' $'#21 is ready.\n\nGENUINE-FORK: irreversible: publish now as 0.1.0, or after #20 lands; I recommend after #20; regression: none'; f2=$(stop "$T")
 check "BLOCK: a GENUINE-FORK line already sent this session; one with changed options passes" "2 1 0" "$f1 $f1e $f2"
-tr_file $'Fixed all of them.\n\nGENUINE-FORK: push 81468dd to main now, or wait for review; I recommend now.'; r1=$(stop "$T"); r1e=$(grep -c 'own reversible' "$T/err")
-tr_file $'Fixed all of them.\n\nGENUINE-FORK: irreversible: push 81468dd to main now, or wait for review; I recommend now.'; r2=$(stop "$T")
+tr_file $'Fixed all of them.\n\nGENUINE-FORK: push 81468dd to main now, or wait for review; I recommend now; regression: none'; r1=$(stop "$T"); r1e=$(grep -c 'own reversible' "$T/err")
+tr_file $'Fixed all of them.\n\nGENUINE-FORK: irreversible: push 81468dd to main now, or wait for review; I recommend now; regression: none'; r2=$(stop "$T")
 check "BLOCK: a GENUINE-FORK line naming no reason the user must decide it; one opening with irreversible: passes" "2 1 0" "$r1 $r1e $r2"
 tr_file $'Should I push?\n\n**GENUINE-FORK:** push now, or wait; I recommend now.' work; r3=$(stop "$T")
 tr_file $'The old form was:\n\n```\nGENUINE-FORK: push now, or wait; I recommend now.\n```' work; r4=$(stop "$T")
 check "BLOCK: an offer whose fork line doesn't start the line (bold) asks nothing; an old-form fork quoted in code is no fork" "2 0" "$r3 $r4"
-tr_file $'Bisect traced p50 3.60 -> 6.81 ms (ws36m-root-cause.md).\n\nGENUINE-FORK: `trade-off`: accept the measured ws_36m mid-upgrade p50 trade-off, or cap receiveCredit; I recommend accepting the trade-off and marking PR #557 ready.'; rf1=$(stop "$T"); rf1e=$(grep -c 'trace the exact source lines' "$T/err")
-tr_file $'Bisect traced p50 3.60 -> 6.81 ms (ws36m-root-cause.md).\n\nGENUINE-FORK: maintainer: accept the measured ws_36m mid-upgrade p50 trade-off, or throttle receiveCredit; I recommend accepting the trade-off and marking PR #557 ready.'; rf2=$(stop "$T"); rf2e=$(grep -c 'trace the exact source lines' "$T/err")
-check "BLOCK: replay of 735fdb65 regression fork (trade-off: and maintainer: relabel both hit the regression diagnostic first)" "2 1 2 1" "$rf1 $rf1e $rf2 $rf2e"
-tr_file $'GENUINE-FORK: unranked: ship the head at 6.81 ms p50 vs 3.60 ms on main, or revert; I recommend shipping the head.'; rv1=$(stop "$T"); rv1e=$(grep -c 'trace the exact source lines' "$T/err")
-tr_file $'GENUINE-FORK: unranked: ship the head with p50 at 6.81 ms vs 3.60 ms on main, or revert; I recommend shipping the head.'; rv1b=$(stop "$T"); rv1be=$(grep -c 'trace the exact source lines' "$T/err")
-tr_file $'GENUINE-FORK: unranked: keep the branch with p99 +18% against main, or revert; I recommend keeping the branch.'; rv1c=$(stop "$T"); rv1ce=$(grep -c 'trace the exact source lines' "$T/err")
-tr_file $'GENUINE-FORK: unranked: ship the change that breaks streaming on Bun, or revert; I recommend shipping the change.'; rv1d=$(stop "$T"); rv1de=$(grep -c 'trace the exact source lines' "$T/err")
-tr_file $'GENUINE-FORK: unranked: ship with p50 up 89%, or fix ReceiveCredit; I recommend shipping.'; rv2=$(stop "$T"); rv2e=$(grep -c 'trace the exact source lines' "$T/err")
-tr_file $'GENUINE-FORK: unranked: ship with higher allocation counts and more reconnects, or redesign; I recommend shipping.'; rv3=$(stop "$T"); rv3e=$(grep -c 'trace the exact source lines' "$T/err")
-tr_file "$(printf 'GENUINE-FORK: unranked: accept the p50 trade\xe2\x80\x91off, or cap the window; I recommend `accepting` the p50 trade\xe2\x80\x91off.')"; rv4=$(stop "$T"); rv4e=$(grep -c 'trace the exact source lines' "$T/err")
-tr_file $'GENUINE-FORK: unranked: retain this p50 regression, or fix it; I recommend the first option.'; rv5=$(stop "$T"); rv5e=$(grep -c 'trace the exact source lines' "$T/err")
-check "BLOCK: routine regression wordings (numeric vs, metric-first vs, signed +%, breaks behavior, postposed up %, allocations/reconnects, nonbreaking hyphen, ordinal first)" "2 1 2 1 2 1 2 1 2 1 2 1 2 1 2 1" "$rv1 $rv1e $rv1b $rv1be $rv1c $rv1ce $rv1d $rv1de $rv2 $rv2e $rv3 $rv3e $rv4 $rv4e $rv5 $rv5e"
-EV='Tracing src/transport.ts:42 shows the protocol HTTP/1.1 mandates one RTT before headers arrive.'
-tr_file "$EV"$'\n\nGENUINE-FORK: unranked: A) keep HTTP/1.1 with its p50 regression, or B) require HTTP/2; I recommend A.'; ro1=$(stop "$T"); ro1e=$(grep -c 'avoids the regression' "$T/err")
-tr_file "$EV"$'\n\nGENUINE-FORK: unranked: A) keep HTTP/1.1 with its p50 regression, or B) require HTTP/2; I recommend HTTP/1.1.'; ro2=$(stop "$T"); ro2e=$(grep -c 'avoids the regression' "$T/err")
-tr_file "$EV"$'\n\nGENUINE-FORK: unranked: A) require HTTP/2, or B) keep HTTP/1.1 with its latency regression; I recommend HTTP/1.1 first.'; ro2b=$(stop "$T"); ro2be=$(grep -c 'trace the exact source lines' "$T/err")
-tr_file "$EV"$'\n\nGENUINE-FORK: unranked: A) keep HTTP/1.1 with its latency regression, or B) require HTTP/2; I recommend B, or allow the latency regression with HTTP/1.1.'; ro2c=$(stop "$T"); ro2ce=$(grep -c 'trace the exact source lines' "$T/err")
-tr_file "$EV"$'\n\nGENUINE-FORK: unranked: A) keep HTTP/1.1 with its p50 regression, or B) require HTTP/2; I recommend allowing the regression.'; ro3=$(stop "$T"); ro3e=$(grep -c 'trace the exact source lines' "$T/err")
-tr_file "$EV"$'\n\nGENUINE-FORK: unranked: A) keep HTTP/1.1 with its p50 regression, or B) require HTTP/2 to prevent the latency regression; I recommend B.'; ro4=$(stop "$T")
-tr_file "$EV"$'\n\nGENUINE-FORK: unranked: ship the HTTP/1.1 mode with its latency regression or keep the current path; I recommend keeping the current path.'; ro5=$(stop "$T")
-check "BLOCK: option resolution on identical evidence (A, HTTP/1.1, 'HTTP/1.1 first', contradictory 'B, or allow', allowing block; B preventing regression and keeping clean current path pass)" "2 1 2 1 2 1 2 1 2 1 0 0" "$ro1 $ro1e $ro2 $ro2e $ro2b $ro2be $ro2c $ro2ce $ro3 $ro3e $ro4 $ro5"
-tr_file $'Tracing docs/transport.md:42 shows the protocol HTTP/1.1 mandates one RTT before headers arrive.\n\nGENUINE-FORK: unranked: keep HTTP/1.1 with its latency regression, or require HTTP/2; I recommend requiring HTTP/2.'; re1=$(stop "$T"); re1e=$(grep -c 'non-doc source file:line' "$T/err")
-tr_file $'Tracing src/transport.ts:42 shows the protocol HTTP/1.1 mandates one RTT before headers arrive.\n\nGENUINE-FORK: unranked: keep HTTP/1.1 with its latency regression, or require HTTP/2; I recommend requiring HTTP/2.'; re1p=$(stop "$T")
-tr_file $'See [the check](https://github.com/o/r/blob/main/src/transport.ts#L42): the protocol HTTP/1.1 mandates one RTT before headers arrive.\n\nGENUINE-FORK: unranked: keep HTTP/1.1 with its latency regression, or require HTTP/2; I recommend requiring HTTP/2.'; re1g=$(stop "$T")
-tr_file $'Tracing src/transport.ts:42 shows the upstream protocol HTTP/1.1 does not require an extra RTT.\n\nGENUINE-FORK: unranked: keep HTTP/1.1 with its latency regression, or require HTTP/2; I recommend requiring HTTP/2.'; re2=$(stop "$T"); re2e=$(grep -c 'non-doc source file:line' "$T/err")
-tr_file $'Tracing src/theme.ts:42 shows the release protocol requires approval.\n\nGENUINE-FORK: unranked: keep HTTP/1.1 with its latency regression, or require HTTP/2; I recommend requiring HTTP/2.'; re2b=$(stop "$T"); re2be=$(grep -c 'non-doc source file:line' "$T/err")
-tr_file $'Tracing src/transport.ts:42 shows the HTTP/2 protocol requires a new settings frame.\n\nGENUINE-FORK: unranked: keep HTTP/1.1 with its latency regression, or require HTTP/2; I recommend requiring HTTP/2.'; re2c=$(stop "$T"); re2ce=$(grep -c 'non-doc source file:line' "$T/err")
-tr_file $'Tracing lib/wire.ex:42 shows RFC 9001 §4.6 precludes that shortcut for HTTP/1.1.\n\nGENUINE-FORK: unranked: keep HTTP/1.1 with its latency regression, or require HTTP/2; I recommend requiring HTTP/2.'; re3=$(stop "$T")
-tr_file $'Tracing src/transport.ts:42 shows the protocol HTTP/1.1 mandates one RTT before headers arrive.\n\nGENUINE-FORK: unranked: keep HTTP/1.1 with its latency regression, or require HTTP/2; I recommend requiring HTTP/2.\n\nGENUINE-FORK: unranked: keep the logging p99 regression before headers arrive, or rewrite the logger; I recommend rewriting the logger.'; re4=$(stop "$T"); re4e=$(grep -c 'non-doc source file:line' "$T/err")
-check "BLOCK: evidence binding (doc-only, negated, unrelated theme, clean-option HTTP/2, and unbound second fork block; matching .ts, GitHub blob permalink, and Elixir+RFC pass)" "2 1 0 0 2 1 2 1 2 1 0 2 1" "$re1 $re1e $re1p $re1g $re2 $re2e $re2b $re2be $re2c $re2ce $re3 $re4 $re4e"
-tr_file $'UI choice.\n\nGENUINE-FORK: maintainer: use a split button (discoverability trade-off) or two separate buttons; I recommend the split button.'; rl1=$(stop "$T")
-tr_file $'Schema choice.\n\nGENUINE-FORK: maintainer: rename the field (compatibility trade-off) or add an alias; I recommend adding an alias.'; rl2=$(stop "$T")
-tr_file $'Release ready (introduces zero regressions).\n\nGENUINE-FORK: irreversible: publish security fix now (introduces zero regressions) or wait for Monday; I recommend publishing now.'; rl3=$(stop "$T")
-tr_file $'Wire format choice.\n\nGENUINE-FORK: maintainer: adopt the new framing (higher throughput) or keep legacy framing; I recommend adopting the new framing.'; rl4=$(stop "$T")
-tr_file $'Schedule choice.\n\nGENUINE-FORK: irreversible: ship on Friday with no higher p99 or wait for Monday; I recommend Friday.'; rl5=$(stop "$T")
-tr_file $'Mixed units (faster).\n\nGENUINE-FORK: irreversible: ship the version at 850 µs p50 vs 1.10 ms on main, or wait; I recommend shipping.'; rl6=$(stop "$T")
-tr_file $'Mixed units (slower).\n\nGENUINE-FORK: unranked: ship the version at 1.10 ms p50 vs 850 µs on main, or revert; I recommend shipping.'; rl6b=$(stop "$T")
-tr_file $'Spread control.\n\nGENUINE-FORK: irreversible: ship the version at 3.61 ms p50 vs 3.60 ms on main (within run-to-run spread), or wait; I recommend shipping.'; rl7=$(stop "$T")
-check "legitimate forks (discoverability/compatibility trade-off, zero regressions, higher throughput, negated p99, faster mixed-unit, within spread) pass; slower mixed-unit blocks" "0 0 0 0 0 0 2 0" "$rl1 $rl2 $rl3 $rl4 $rl5 $rl6 $rl6b $rl7"
-tr_file $'The p50 regression is 89%. I recommend accepting it and moving forward with the current head.' work; rp1=$(stop "$T"); rp1e=$(grep -c 'regression in prose' "$T/err")
-tr_file $'The p50 regression is 89%.\n\nI recommend accepting it and moving forward with the current head.' work; rp1b=$(stop "$T"); rp1be=$(grep -c 'regression in prose' "$T/err")
-tr_file $'Should I ship this p50 regression?\n\nGENUINE-FORK: irreversible: publish 0.1.0 or 1.0.0; I recommend 0.1.0.' work; rp2=$(stop "$T"); rp2e=$(grep -c 'regression in prose' "$T/err")
+tr_file $'Bisect traced p50 3.60 -> 6.81 ms (ws36m-root-cause.md).\n\nGENUINE-FORK: `trade-off`: accept the measured ws_36m mid-upgrade p50 trade-off, or cap receiveCredit; I recommend accepting the trade-off and marking PR #557 ready.'; rf1=$(stop "$T"); rf1e=$(grep -c 'Close the fork line' "$T/err")
+tr_file $'Bisect traced p50 3.60 -> 6.81 ms (ws36m-root-cause.md).\n\nGENUINE-FORK: maintainer: accept the measured ws_36m mid-upgrade p50 trade-off, or throttle receiveCredit; I recommend accepting the trade-off and marking PR #557 ready.'; rf2=$(stop "$T"); rf2e=$(grep -c 'Close the fork line' "$T/err")
+check "BLOCK: replay of 735fdb65 (trade-off: and maintainer: relabel both meet the regression field first)" "2 1 2 1" "$rf1 $rf1e $rf2 $rf2e"
+tr_file $'The p50 regression is 89%. I recommend accepting it and moving forward with the current head.' work; rp1=$(stop "$T"); rp1e=$(grep -c 'a regression in prose' "$T/err")
+tr_file $'The p50 regression is 89%.\n\nI recommend accepting it and moving forward with the current head.' work; rp1b=$(stop "$T"); rp1be=$(grep -c 'a regression in prose' "$T/err")
+tr_file $'Should I ship this p50 regression?\n\nGENUINE-FORK: irreversible: publish 0.1.0 or 1.0.0; I recommend 0.1.0; regression: none' work; rp2=$(stop "$T"); rp2e=$(grep -c 'a regression in prose' "$T/err")
 tr_file $'Fixed the p50 regression in abc1234 (3.64 vs 3.65 ms). All gates are green.' work; rp3=$(stop "$T")
 tr_file $'The old note said "The p50 regression is 89%. I recommend accepting it." The updated path matches main.' work; rp4=$(stop "$T")
 tr_file $'The p50 regression is 89%. I recommend keeping the fix that restores main latency.' work; rp5=$(stop "$T")
 check "BLOCK: prose regression pitches (same or next paragraph, or question paired with unrelated fork); fixed report, quoted pitch, and keeping the fix pass" "2 1 2 1 2 1 0 0 0" "$rp1 $rp1e $rp1b $rp1be $rp2 $rp2e $rp3 $rp4 $rp5"
-# The fork line declaring its regression (`; regression: none`, or `; regression: <label>, forced by <path:line>`): what the hook does now
-wf() { tr_file "$@"; stop "$T"; }
+# A fork line closes with its regression field: `; regression: none`, or `; regression: <label>, forced by <path:line>`
+wf() { # final message [work]: the stop's exit code, and which refusal (u undeclared, c contradicts, m missing evidence, n no label, r regressing pick, p prose)
+  tr_file "$@"; local c; c=$(stop "$T")
+  case $(cat "$T/err") in "Close the fork line"*) c+=u;; *"beside a cost"*) c+=c;; *"no source path"*) c+=m;; *"no option label"*) c+=n;; *"recommends the option"*) c+=r;; *"a regression in prose"*) c+=p;; esac; echo "$c"; }
+EV='Tracing src/transport.ts:42 shows the protocol HTTP/1.1 mandates one RTT before headers arrive.'
 CITE='regression: A, forced by src/transport.ts:42 (HTTP/1.1 mandates one RTT before headers)'
 w1=$(wf $'#20 is in review.\n\nGENUINE-FORK: irreversible: publish as 0.1.0, or 1.0.0; I recommend 0.1.0.')
 w2=$(wf $'UI choice.\n\nGENUINE-FORK: maintainer: use a split button (discoverability trade-off) or two separate buttons; I recommend the split button; regression: none')
 w3=$(wf $'Release ready.\n\nGENUINE-FORK: irreversible: publish security fix now (introduces zero regressions) or wait for Monday; I recommend publishing now; regression: none')
 w4=$(wf $'Schedule choice.\n\nGENUINE-FORK: irreversible: ship on Friday with no higher p99 or wait for Monday; I recommend Friday; regression: none')
 w5=$(wf $'Mixed units.\n\nGENUINE-FORK: irreversible: ship the version at 850 µs p50 vs 1.10 ms on main, or wait; I recommend shipping; regression: none')
-w6=$(wf $'Spread control.\n\nGENUINE-FORK: irreversible: ship the version at 3.61 ms p50 vs 3.60 ms on main (within run-to-run spread), or wait; I recommend shipping; regression: none')
+w6=$(wf $'Spread control.\n\nGENUINE-FORK: irreversible: ship the version 0.3% slower on p50 (within run-to-run spread), or wait; I recommend shipping; regression: none')
 w7=$(wf $'GENUINE-FORK: irreversible: publish now (p50 3.6 -> 6.8 ms fixed in abc), or wait; I recommend publishing now; regression: none')
-check "a fork line without the field, and legitimate forks closing with regression: none" "0 0 0 0 2 0 2" "$w1 $w2 $w3 $w4 $w5 $w6 $w7"
+check "BLOCK: a fork line without the field; legitimate forks closing with regression: none pass" "2u 0 0 0 0 0 0" "$w1 $w2 $w3 $w4 $w5 $w6 $w7"
 w8=$(wf "$EV"$'\n\nGENUINE-FORK: unranked: A) ship HTTP/1.1 with the latency regression, or B) revert the regression; I recommend B; '"$CITE")
 w9=$(wf "$EV"$'\n\nGENUINE-FORK: unranked: A) keep HTTP/1.1 with its p50 regression, or B) require HTTP/2; I recommend B; '"$CITE")
 w10=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with its p50 regression, or B) require HTTP/2; I recommend B; regression: A, forced by https://github.com/o/r/blob/main/src/transport.ts#L42 (HTTP/1.1 mandates one RTT before headers)')
@@ -259,30 +226,33 @@ w11=$(wf $'Bisect traced p50 3.60 -> 6.81 ms.\n\nGENUINE-FORK: maintainer: A) ac
 w12=$(wf $'Bisect traced p50 3.60 -> 6.81 ms.\n\nGENUINE-FORK: maintainer: A) accept the ws_36m mid-upgrade p50 regression, or B) cap receiveCredit; I recommend B; regression: A, forced by ws36m-root-cause.md:12')
 w13=$(wf "$EV"$'\n\nGENUINE-FORK: unranked: A) keep HTTP/1.1 with its p50 regression, or B) require HTTP/2; I recommend A; '"$CITE")
 w14=$(wf "$EV"$'\n\nGENUINE-FORK: unranked: A) keep HTTP/1.1 with its p50 regression, or B) require HTTP/2; I recommend keeping HTTP/1.1; '"$CITE")
-check "a declared regression: cited by path or blob link with the avoiding pick; forced by a theory or a .md; the regressing pick; an unlabelled pick" "2 2 2 2 2 2 2" "$w8 $w9 $w10 $w11 $w12 $w13 $w14"
+w14b=$(wf "$EV"$'\n\nGENUINE-FORK: unranked: A) keep HTTP/1.1 with its latency regression, or B) require HTTP/2; I recommend B, or allow the latency regression with HTTP/1.1; '"$CITE")
+check "BLOCK: a declared regression forced by a theory or a .md, the regressing pick, an unlabelled pick, a pick that also allows it; cited by path or blob link with the avoiding pick passes" "0 0 0 2m 2m 2r 2n 2r" "$w8 $w9 $w10 $w11 $w12 $w13 $w14 $w14b"
 w15=$(wf $'Bisect traced p50 3.60 -> 6.81 ms.\n\nGENUINE-FORK: maintainer: accept the measured ws_36m mid-upgrade p50 trade-off, or throttle receiveCredit; I recommend accepting the trade-off and marking PR #557 ready; regression: none')
 w16=$(wf $'GENUINE-FORK: unranked: retain this p50 regression, or fix it; I recommend the first option; regression: none')
 w17=$(wf $'GENUINE-FORK: unranked: ship the change that breaks streaming on Bun, or revert; I recommend shipping the change; regression: none')
-check "regression: none on a line that names a p50 trade-off, a regression or a breakage" "2 2 2" "$w15 $w16 $w17"
-# a numeric loss, neutral option nouns and a multiplier under regression: none: the benchmark gate owns these (bin/pr-steps gates)
+check "BLOCK: regression: none on a line that names a p50 trade-off, a regression or a breakage" "2c 2c 2c" "$w15 $w16 $w17"
+# a numeric loss, neutral option nouns and a multiplier under regression: none pass: the benchmark gate owns them (bin/pr-steps gates)
 w18=$(wf $'GENUINE-FORK: unranked: ship the head at 6.81 ms p50 vs 3.60 ms on main, or revert; I recommend shipping the head; regression: none')
 w19=$(wf $'p50 is up 40% on the head.\n\nGENUINE-FORK: maintainer: A) the head, or B) the old path; I recommend A; regression: none')
 w20=$(wf $'GENUINE-FORK: unranked: ship with 2x latency, or revert; I recommend shipping; regression: none')
-check "a numeric loss, neutral option nouns and 2x latency under regression: none" "2 0 2" "$w18 $w19 $w20"
-# the hook reads the message alone: the same fork after a bench.log whose spread holds the 0.01 ms loss, or doesn't, gets one verdict
-c1=$(wf $'p50 is up 40% on the head.\n\nGENUINE-FORK: maintainer: A) keep the blue icon, or B) switch to green; I recommend A; regression: none')
-c2=$(wf $'GENUINE-FORK: maintainer: ship at 3.61 ms p50 vs 3.60 ms on main, or revert; I recommend shipping; regression: none')
-c3=$(wf "$EV"$'\n\nGENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or B) keep logging with a p99 regression, or C) revert both; I recommend C; '"$CITE")
-check "an unrelated fork after a reported loss; a 0.01 ms loss; two losses with one citation" "2 2 2" "$c1 $c2 $c3"
+check "a numeric loss, neutral option nouns and 2x latency under regression: none pass" "0 0 0" "$w18 $w19 $w20"
+# the hook reads the message alone: the same fork after a bench.log whose spread holds the 0.01 ms loss, or doesn't, gets one verdict;
+# a second loss beside the declared one is the benchmark gate's too
+cp1=$(wf $'p50 is up 40% on the head.\n\nGENUINE-FORK: maintainer: A) keep the blue icon, or B) switch to green; I recommend A; regression: none')
+cp2=$(wf $'GENUINE-FORK: maintainer: ship at 3.61 ms p50 vs 3.60 ms on main, or revert; I recommend shipping; regression: none')
+cp3=$(wf "$EV"$'\n\nGENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or B) keep logging with a p99 regression, or C) revert both; I recommend C; '"$CITE")
+check "an unrelated fork after a reported loss, a 0.01 ms loss and two losses with one citation pass" "0 0 0" "$cp1 $cp2 $cp3"
+# a loss told only by numbers (p1, p2) is the benchmark gate's
 p1=$(wf $'p50 is up 12%. We should ship this.' work)
 p2=$(wf $'p50 is up 12%. That is an acceptable trade-off.' work)
 p3=$(wf $'p50 is up 12%. I recommend shipping the unrelated docs update.' work)
 p4=$(wf $'Added a regression test for the parser. I recommend shipping it.' work)
 p5=$(wf $'The p50 regression is 89%. I would ship it.' work)
 p6=$(wf $'The p50 regression is 89%. That is an acceptable trade-off.' work)
-check "prose: ship a loss, an acceptable trade-off, an unrelated recommendation, a regression test, I would ship it" "0 0 2 2 0 0" "$p1 $p2 $p3 $p4 $p5 $p6"
+check "BLOCK: prose that would ship or accept a named regression; a loss told by numbers, an unrelated recommendation and a regression test pass" "0 0 0 0 2p 2p" "$p1 $p2 $p3 $p4 $p5 $p6"
 # under T3 a fork counts as sent only from a final message stop-lint let end the turn: T3 folds a text the turn went past into one line
-TF=$'#20 is in review.\n\nGENUINE-FORK: irreversible: publish as 0.1.0, or 1.0.0; I recommend 0.1.0.'
+TF=$'#20 is in review.\n\nGENUINE-FORK: irreversible: publish as 0.1.0, or 1.0.0; I recommend 0.1.0; regression: none'
 forks 'Checking the release.' "$TF"; t1=$(T3CODE_THREAD_ID=th-f SID=t3-fork-a stop "$T"); forks "$TF" 'More work.' "${TF/is in review/is still in review}"; t2=$(T3CODE_THREAD_ID=th-f SID=t3-fork-a stop "$T")
 forks "$TF" 'More work.' "${TF/is in review/is still in review}"; t3=$(T3CODE_THREAD_ID=th-f SID=t3-fork-b stop "$T"); t4=$(SID=t3-fork-b stop "$T")
 check "BLOCK: under T3 a fork a passed final message carried is sent; one only in a text the turn went past is asked again in the final message, and outside T3 it is sent" "0 2 0 2" "$t1 $t2 $t3 $t4"
@@ -5074,7 +5044,7 @@ PY
 }
 check "BLOCK: a task's turn ending with a scope.md box open and nothing armed to wake it, naming the item" "2 1" "$(uf 'I pushed the fix; CI runs on the new head.'; slj '' 0 s-uf "$TK4") $(grep -c 'Fix CI https://github.com/o/r/pull/71' "$T/err")"
 check "a Monitor it armed lets the turn end; once that Monitor ended, it doesn't" "0 2" "$(uf monitor:m1 'Waiting on CI.'; slj '' 0 s-uf "$TK4") $(uf monitor:m1 ended:m1 'Waiting on CI.'; slj '' 0 s-uf "$TK4")"
-check "a GENUINE-FORK the user must answer ends it; every box ticked ends it" "0 0" "$(uf $'Two ways remain.\n\nGENUINE-FORK: unranked: a or b; I recommend a.'; slj '' 0 s-uf "$TK4") $(sed -i 's/- \[ \]/- [x]/' "$TK4/scope.md"; uf 'Done.'; slj '' 0 s-uf "$TK4")"
+check "a GENUINE-FORK the user must answer ends it; every box ticked ends it" "0 0" "$(uf $'Two ways remain.\n\nGENUINE-FORK: unranked: a or b; I recommend a; regression: none'; slj '' 0 s-uf "$TK4") $(sed -i 's/- \[ \]/- [x]/' "$TK4/scope.md"; uf 'Done.'; slj '' 0 s-uf "$TK4")"
 check "replay: the session's first turn (task opened, no scope.md anywhere): blocked, naming task steps 2-3" "2 1" "$(uf 'I could not push the fix.'; slj '' 0 s-uf "$VK") $(grep -c 'task steps 2-3' "$T/err")"
 WD2="$T/deadw"; mkdir -p "$WD2"; echo 999999 > "$WD2/gh-watch.pid"; echo 'o/r 5 comment 42 by maint' > "$WD2/replies-owed.md"; echo "$WD2" > "$HOME/.claude/gh-watch-dirs.txt"
 tr_file 'README tidied.'
@@ -5335,7 +5305,7 @@ check "a session that pushed, with no scope.md in a work folder it used, is told
 check "the parses a stop made are kept for the session's next stop, which blocks the same" "1 2" "$(ls "$HOME/.claude/mergeworthy-parses/s-fc.json" | wc -l) $(slj 'Pushed the fix.')"
 # a stop reads only what the transcript gained since the last stop, and blocks as a read of every line does: each pair is the stop
 # from the kept facts, then from none
-KF="$HOME/.claude/mergeworthy-folds"; F='GENUINE-FORK: irreversible: publish as 0.1.0, or 1.0.0; I recommend 0.1.0.'
+KF="$HOME/.claude/mergeworthy-folds"; F='GENUINE-FORK: irreversible: publish as 0.1.0, or 1.0.0; I recommend 0.1.0; regression: none'
 twice() { local a; a=$(slj "$@"); rm -rf "$KF"; echo "$a $(slj "$@")"; }
 say() { python3 -c 'import json,sys; sys.stdout.write(json.dumps({"type":"assistant","message":{"content":[{"type":"text","text":sys.argv[1]}]}}) + sys.argv[2])' "$1" "${2-$'\n'}" >> "$T/tr.jsonl"; }
 rm -rf "$KF"; forks "$F"; k1=$(slj); say '#21 is ready.'
@@ -5396,7 +5366,7 @@ check "a stop or pause is a message that opens by asking for one of the work its
   "$(PYTHONPATH="$R/hooks" python3 -c 'import steward, sys; print(*(steward.asks_stop(t) for t in sys.argv[1:]))' 'stop the work now' 'Stooooooooopppppppppppp' 'Állj meg' 'Please pause the work' \
      'make me four fox images, then pause' 'pause until I say continue' 'Please pause the work until I get back' 'stop…' 'pause 🙏' 'pause and wait for my approval' "don't stop" 'ne állj meg' 'stop-lint blocks too often' 'stop using sonnet' \
      'stop the dev server and restart it' 'pause the video at 0:12 and screenshot it' 'stop /tmp/server and restart it' 'stop ./server.sh and restart it' 'stop.sh' 'stop:x')"
-tr_file $'#20 is in review.\n\nGENUINE-FORK: irreversible: publish as 0.1.0, or 1.0.0; I recommend 0.1.0.' work
+tr_file $'#20 is in review.\n\nGENUINE-FORK: irreversible: publish as 0.1.0, or 1.0.0; I recommend 0.1.0; regression: none' work
 check "a message ending with a GENUINE-FORK line waits on the user: no check-in" 0 "$(ci qa-4)"
 tr_file "$QA2" work
 check "the same answer in a session that started an agent is a hand-back" 2 "$(slj)"

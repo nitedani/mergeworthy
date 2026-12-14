@@ -103,28 +103,28 @@ def handback_check():
         print(f"Your last message hands the next step back (\"{offer.group(0)}\"). If it is your own recommendation or in scope, "
               "do it now; if it waits on something (CI, an agent, a reply), arm a Monitor or a background command that wakes you when it lands, "
               "and continue then. Ask only for one of the reasons in always-on.md's \"Do, don't offer\" "
-              f"({', '.join(report.FORK_REASONS)}); then include a line `GENUINE-FORK: <reason>: <options>; I recommend <pick>` with that reason word.", file=sys.stderr)
+              f"({', '.join(report.FORK_REASONS)}); then include a line `GENUINE-FORK: <reason>: <options>; I recommend <pick>; regression: none` with that reason word.", file=sys.stderr)
         sys.exit(2)
-# A fork or prose pitch proposing to accept/ship a regression is a bug to trace in code and fix, redesign or revert
+# A fork line declares its regression; an option worse than main is a bug to fix, redesign or revert, unless an outside constraint forces it
+REGRESSION = ("If an option is worse than main in a benchmark or breaks what works on main, that is a bug: trace its source lines and fix, "
+              "redesign or revert it (code §No regressions). Only an outside constraint you can cite allows the fork: label the options, close with "
+              "`; regression: <label>, forced by <path:line>` and recommend another option (always-on: Do, don't offer).")
+FORK_REGRESSION = {
+    'undeclared': "Close the fork line with `; regression: none`",
+    'contradicts': "Your fork line says `regression: none` beside a cost it names",
+    'missing_evidence': "Your fork line's regression is forced by no source path:line",
+    'unresolved': "Your fork line's `I recommend` names no option label",
+    'recommends_regression': "Your fork line recommends the option it declares worse than main",
+}
 def regression_fork_check():
     bad = report.regression_forks(last)
     if bad:
         line, why = bad[0]
-        extra = (" Name the full selected option in `I recommend ...` so it unambiguously picks an option that avoids the regression."
-                 if why == 'unresolved' else
-                 " Recommend an option that avoids the regression, never the regressing one."
-                 if why == 'recommends_regression' else
-                 " Raise a fork only if an authored statement bound to it cites the traced non-doc source file:line and an asserted external constraint showing why an option cannot match main.")
-        print(f"Your GENUINE-FORK pitches a regression or performance 'trade-off' (\"{line[:120]}\"). "
-              "Treat any breakage against main or benchmark cell worse than main beyond run-to-run spread as a regression: "
-              "trace the exact source lines driving it (never stop at a commit bisect or aggregate theory like Little's Law) and fix, redesign or revert "
-              f"(code §No regressions; always-on: Do, don't offer).{extra}", file=sys.stderr)
+        print(f"{FORK_REGRESSION[why]} (\"{line[:120]}\"). {REGRESSION}", file=sys.stderr)
         sys.exit(2)
     prose = report.regression_prose(last) if working else []
     if prose:
-        print(f"Your message pitches or asks to accept/ship a regression in prose (\"{prose[0][:120]}\"). "
-              "Trace the exact source lines driving it and fix, redesign or revert (code §No regressions; always-on: Do, don't offer). "
-              "Only if those lines and a cited external constraint prove why an option cannot match main may you raise a GENUINE-FORK recommending an option that avoids the regression.", file=sys.stderr)
+        print(f"Your message accepts, or asks whether to ship, a regression in prose (\"{prose[0][:120]}\"). {REGRESSION}", file=sys.stderr)
         sys.exit(2)
 # A fork names the always-on reason the user must decide it: one about the agent's own reversible work is no fork
 def fork_reason_check():
@@ -132,7 +132,7 @@ def fork_reason_check():
     if bare:
         print(f"Your GENUINE-FORK line names no reason the user must decide it (\"{bare[0][:100]}\"). A fork about your own reversible "
               "work is none: do your pick now. Otherwise open the line with the reason and a colon, one of "
-              f"{', '.join(report.FORK_REASONS)} (`GENUINE-FORK: irreversible: <options>; I recommend <pick>`; always-on: Do, don't offer).", file=sys.stderr)
+              f"{', '.join(report.FORK_REASONS)} (`GENUINE-FORK: irreversible: <options>; I recommend <pick>; regression: none`; always-on: Do, don't offer).", file=sys.stderr)
         sys.exit(2)
 # A "best solution?" asked about work whose ratings this session's work folder holds is answered from them
 BEST = re.compile(r"\b(best|better|ideal|optimal|right|cleanest|pinnacle)\b[^.?!\n]{0,40}\b(solution|approach|design|way|fix|option|code)s?\b[^.!\n]*\?"
