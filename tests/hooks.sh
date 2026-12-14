@@ -5070,6 +5070,9 @@ check "gh can't answer: a push to its own repo passes from a checkout of no one 
 rm "$FX/login"
 check "a cd this hook can't follow doesn't block a local commit or a read; a push from there blocks, saying why" "0 0 2 1" \
   "$(bg 'cd "$(mktemp -d)" && git init -q && git commit -q --allow-empty -m x' "$T") $(bg 'cd "$W" && gh pr view 5 -R o/r' "$T") $(bg 'cd "$W" && git push origin HEAD' "$T") $(grep -c "can't tell which checkout this push runs in" "$T/err")"
+check "BLOCK: a push from a worktree the same command adds, at an absolute or relative path, says to push in the next command" "2 1 2 1" \
+  "$(bg "git worktree add $T/nwt HEAD && cd $T/nwt && git push origin HEAD:main" "$OWN") $(grep -c "$T/nwt is made by this command's \`git worktree add\`" "$T/err") \
+$(bg 'git worktree add -b nwt2 ../nwt2 HEAD && cd ../nwt2 && git push origin HEAD:main' "$OWN") $(grep -c "add the worktree in one command and push from it in the next" "$T/err")"
 PD="$T/pydeps"; mkdir -p "$PD"; echo 'its install failed (offline)' > "$PD/$(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest()[:16])' "$R/hooks/requirements.txt").failed"
 check "the parser can't be installed: a push blocks, saying why; a command with no guarded verb passes" "2 1 0" \
   "$(MERGEWORTHY_PYDEPS=$PD bg 'git push origin HEAD' "$OWN") $(grep -c "shell parser.*its install failed (offline)" "$T/err") $(MERGEWORTHY_PYDEPS=$PD bg 'ls -la' "$OWN")"
