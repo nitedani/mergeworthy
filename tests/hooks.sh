@@ -251,6 +251,9 @@ p4=$(wf $'Added a regression test for the parser. I recommend shipping it.' work
 p5=$(wf $'The p50 regression is 89%. I would ship it.' work)
 p6=$(wf $'The p50 regression is 89%. That is an acceptable trade-off.' work)
 check "BLOCK: prose that would ship or accept a named regression; a loss told by numbers, an unrelated recommendation and a regression test pass" "0 0 0 0 2p 2p" "$p1 $p2 $p3 $p4 $p5 $p6"
+p7=$(wf $'The p50 regression is 89%.\n\nI recommend preserving the current head.' work)
+p8=$(wf $'The p50 regression is 89%. I recommend preserving this branch and marking it ready.' work)
+check "BLOCK: prose that recommends preserving a head after a named regression" "2p 2p" "$p7 $p8"
 w21=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or B) require HTTP/2; I recommend C; '"$CITE")
 w22=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or B) require HTTP/2; I recommend A; regression: C, forced by src/transport.ts:42 (HTTP/1.1 requires one RTT)')
 w23=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or B) require HTTP/2; I recommend B, or A if HTTP/2 is unavailable; '"$CITE")
