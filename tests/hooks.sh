@@ -217,7 +217,8 @@ w4=$(wf $'Schedule choice.\n\nGENUINE-FORK: irreversible: ship on Friday with no
 w5=$(wf $'Mixed units.\n\nGENUINE-FORK: irreversible: ship the version at 850 µs p50 vs 1.10 ms on main, or wait; I recommend shipping; regression: none')
 w6=$(wf $'Spread control.\n\nGENUINE-FORK: irreversible: ship the version 0.3% slower on p50 (within run-to-run spread), or wait; I recommend shipping; regression: none')
 w7=$(wf $'GENUINE-FORK: irreversible: publish now (p50 3.6 -> 6.8 ms fixed in abc), or wait; I recommend publishing now; regression: none')
-check "BLOCK: a fork line without the field, and a none line naming a cost word (zero regressions, slower within spread); other none lines pass" "2u 0 2c 0 0 2c 0" "$w1 $w2 $w3 $w4 $w5 $w6 $w7"
+w39=$(wf $'Two asks.\n\nGENUINE-FORK: irreversible: publish as 0.1.0, or 1.0.0; I recommend 0.1.0; regression: none\nGENUINE-FORK: irreversible: publish now, or after #20 lands; I recommend now.')
+check "BLOCK: a fork line without the field, also after a valid one, and a none line naming a cost word (zero regressions, slower within spread); other none lines pass" "2u 0 2c 0 0 2c 0 2u" "$w1 $w2 $w3 $w4 $w5 $w6 $w7 $w39"
 w8=$(wf $'GENUINE-FORK: unranked: A) ship HTTP/1.1 with the latency regression, or B) revert the regression; I recommend B; '"$CITE")
 w8b=$(wf $'GENUINE-FORK: unranked: A) ship HTTP/1.1 with the latency regression, or B) revert it; I recommend B; '"$CITE")
 w9=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with its p50 regression, or B) require HTTP/2; I recommend B; '"$CITE")
