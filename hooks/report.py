@@ -105,7 +105,7 @@ def cost(text):
 
 
 def fork_regression(fork):
-    """Why a fork line's regression field fails, or None: 'undeclared' (no field, or a label no option has), 'contradicts' (a `none`
+    """Why a fork line's regression field fails, or None: 'undeclared' (no field), 'unlisted' (a declared label no option has), 'contradicts' (a `none`
     beside a cost the line names), 'missing_evidence' (forced by no source path:line), 'unresolved' (a pick that is no option's
     label), 'recommends_regression' (the declared label, or a pick that also names it or a cost) or 'recommends_cost' (the picked
     option's own text names a cost)."""
@@ -117,7 +117,7 @@ def fork_regression(fork):
     if not _has_src_line(field[3]): return 'missing_evidence'
     options = list(_LABEL.finditer(rest))
     labels = {option[1].lower() for option in options}
-    if field[2].lower() not in labels: return 'undeclared'
+    if field[2].lower() not in labels: return 'unlisted'
     pick = _PICK.search(rest + ';')
     if not pick or pick[1].lower() not in labels: return 'unresolved'
     after = rest[pick.end():]

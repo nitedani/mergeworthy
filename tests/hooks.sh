@@ -206,9 +206,9 @@ tr_file $'The old note said "The p50 regression is 89%. I recommend accepting it
 tr_file $'The p50 regression is 89%. I recommend keeping the fix that restores main latency.' work; rp5=$(stop "$T")
 check "BLOCK: prose regression pitches (same or next paragraph, or question paired with unrelated fork); fixed report, quoted pitch, and keeping the fix pass" "2 1 2 1 2 1 0 0 0" "$rp1 $rp1e $rp1b $rp1be $rp2 $rp2e $rp3 $rp4 $rp5"
 # A fork line closes with its regression field: `; regression: none`, or `; regression: <label>, forced by <path:line>`
-wf() { # final message [work]: the stop's exit code, and which refusal (u undeclared, c contradicts, m missing evidence, n no label, o a pick naming a cost, r regressing pick, p prose)
+wf() { # final message [work]: the stop's exit code, and which refusal (u undeclared, c contradicts, m missing evidence, n no label, l a declared label no option has, o a pick naming a cost, r regressing pick, p prose)
   tr_file "$@"; local c; c=$(stop "$T")
-  case $(cat "$T/err") in "Close the fork line"*) c+=u;; *"beside a cost"*) c+=c;; *"no source path"*) c+=m;; *"no option label"*) c+=n;; *"recommends an option whose own text"*) c+=o;; *"recommends the option"*) c+=r;; *"a regression in prose"*) c+=p;; esac; echo "$c"; }
+  case $(cat "$T/err") in "Close the fork line"*) c+=u;; *"beside a cost"*) c+=c;; *"no source path"*) c+=m;; *"no option label"*) c+=n;; *"names no listed option"*) c+=l;; *"recommends an option whose own text"*) c+=o;; *"recommends the option"*) c+=r;; *"a regression in prose"*) c+=p;; esac; echo "$c"; }
 EV='Tracing src/transport.ts:42 shows the protocol HTTP/1.1 mandates one RTT before headers arrive.'
 CITE='regression: A, forced by src/transport.ts:42 (HTTP/1.1 mandates one RTT before headers)'
 w1=$(wf $'#20 is in review.\n\nGENUINE-FORK: irreversible: publish as 0.1.0, or 1.0.0; I recommend 0.1.0.')
@@ -261,7 +261,7 @@ check "BLOCK: a recommendation to ship what prevents a named regression passes; 
 w21=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or B) require HTTP/2; I recommend C; '"$CITE")
 w22=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or B) require HTTP/2; I recommend A; regression: C, forced by src/transport.ts:42 (HTTP/1.1 requires one RTT)')
 w23=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or B) require HTTP/2; I recommend B, or A if HTTP/2 is unavailable; '"$CITE")
-check "BLOCK: a pick or a declared label that names no listed option, and a pick that falls back to the declared label" "2n 2u 2r" "$w21 $w22 $w23"
+check "BLOCK: a pick or a declared label that names no listed option, and a pick that falls back to the declared label" "2n 2l 2r" "$w21 $w22 $w23"
 w31=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or B) switch to HTTP/2, which breaks streaming on Bun; I recommend B; '"$CITE")
 w32=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or B) switch to HTTP/2, which keeps streaming on Bun; I recommend B; '"$CITE")
 check "BLOCK: a pick whose own option names a breakage; the same pick keeping streaming passes" "2o 0" "$w31 $w32"
