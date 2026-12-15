@@ -3086,6 +3086,9 @@ printf 'Review %s, reading the earlier verdicts %s and %s; write exactly CLEAN o
 check "a review whose task names its output (output to <out>) and whose brief cites earlier verdicts launches, recording only that output and leaving the cited files" "0 launch none none R1.1 should: old CLEAN" "$(launch "Execute $CT/ticket.md; output to $CT/title.review.out") $([ -e "$CT/title.review.out.launch" ] && echo launch || echo none) $(ls "$CT"/title.review-small-r1.out.* "$CT"/title.review-r3.out.* 2>/dev/null | wc -l | sed 's/^0$/none/') $([ -e "$CT/title.review-r3.out.prev" ] && echo prev || echo none) $(cat "$CT/title.review-small-r1.out") $(cat "$CT/title.review-r3.out")"
 python3 "$R/bin/agent-job" done "$CT/ticket.md" >/dev/null
 check "BLOCK: a review whose task names a drafts/ output not named after its draft (output to drafts/title.out), naming the rename" "2 1" "$(launch_in "Execute $CT/ticket.md; output to $CT/title.out" | python3 "$R/hooks/pre-agent-dedupe.py" 2>"$T/err"; echo $?) $(grep -c 'name it <name>.review.out' "$T/err")"
+HT="$HOME/drafts/tilde"; mkdir -p "$HT"; printf 'A title\n' > "$HT/title.md"; sha256sum "$HT/title.md" | cut -d' ' -f1 | tr -d '\n' > "$HT/title.md.lint.sha"; printf 'Review %s; write exactly CLEAN or the findings.\n' "$HT/title.md" > "$HT/ticket.md"
+check "a review whose task names its output under ~/ (output to ~/…/title.review.out) records the launch at the expanded path" "0 launch" "$(launch "Execute $HT/ticket.md; output to ~/drafts/tilde/title.review.out") $([ -e "$HT/title.review.out.launch" ] && echo launch || echo none)"
+python3 "$R/bin/agent-job" done "$HT/ticket.md" >/dev/null
 # ---------- pr-steps: a shape record is a real pass ----------
 G="$T/prs"; mkdir -p "$G"; git -C "$G" init -q; git -C "$G" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a
 prs() { (cd "$G" && bash "$R/bin/pr-steps" "$@" >/dev/null 2>&1; echo $?); }
