@@ -184,7 +184,7 @@ check "main's mergeworthy-update over a file at the link's path: exit, the failu
   "$rc $(grep -c 'removing mergeworthy-learn.timer' "$T/out") $(grep -c 'loads a copy of mergeworthy' "$T/out") $(cat "$(prof antigravity)/mergeworthy")"
 rm -r "$HOME/.t3" "$NEW/agy" "$T/bin/agy"
 
-# mergeworthy in Claude Code, but claude not on this PATH (a non-login `ssh host mergeworthy-update`): the update fails, naming the login shell
+# mergeworthy in Claude Code, but claude not on this PATH (a non-login `ssh host ~/.local/bin/mergeworthy-update`): the update fails, naming the login shell
 mkdir -p "$T/noclaude"; cp "$T/bin/systemctl" "$T/bin/codex" "$T/bin/pnpm" "$T/noclaude/"
 NOPATH="$T/noclaude:$(printf %s "$PATH" | tr : '\n' | while read -r d; do [ -x "$d/claude" ] || printf '%s:' "$d"; done)"
 mkdir -p "$HOME/.claude/plugins"; printf '{"plugins": {"mergeworthy@mergeworthy": []}}\n' > "$HOME/.claude/plugins/installed_plugins.json"
