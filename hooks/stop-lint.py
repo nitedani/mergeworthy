@@ -396,7 +396,13 @@ if watcher_on and not child:
         for l in open(po, errors='replace'):
             if not l.startswith('PROMISED'): continue
             name = re.search(r'\(([^()\s]+\.md)[,)]', l)
-            drafts = [x for n in ([name[1]] if name else []) for x in glob.glob(os.path.join(os.path.dirname(po), 'drafts', n)) + glob.glob(os.path.join(os.path.dirname(po), 'drafts', '*', n))]
+            # a draft in drafts/<folder>/ is this promise's unless the folder's thread-context.md (post step 1) names another thread
+            ref = re.match(r'PROMISED\s+((?:[\w.-]+/)+[\w.-]+[#!]\d+|[#!]\d+)\b', l)
+            def ours(x):
+                tc = os.path.join(os.path.dirname(x), 'thread-context.md')
+                root = re.match(r'# Thread context: (\S+)', open(tc, errors='replace').readline()) if ref and os.path.isfile(tc) else None
+                return not root or root[1] == ref[1] or '/' not in ref[1] and root[1].endswith(ref[1])
+            drafts = [x for n in ([name[1]] if name else []) for x in glob.glob(os.path.join(os.path.dirname(po), 'drafts', n)) + [y for y in glob.glob(os.path.join(os.path.dirname(po), 'drafts', '*', n)) if ours(y)]]
             at = due(l, os.path.getmtime(drafts[0] if drafts else po)) or next((t for t in (due(open(x, errors='replace').read(), os.path.getmtime(x)) for x in drafts) if t), None)
             if at and at < time.time():
                 print(f"A promise in {po} fell due at {datetime.datetime.fromtimestamp(at, datetime.timezone.utc):%Y-%m-%dT%H:%MZ} and isn't delivered: {l.strip()[:200]}. "
