@@ -42,10 +42,10 @@ L = launch.Brief(req.text)
 brief = L.brief  # every rule below reads the brief; the files it only names (project notes, installed skills) are read, so their history SHAs pin nothing
 paths = L.paths
 # A gate review (names a review output `.out` and CLEAN) starts only with its output named after its draft and on drafts that passed post-lint in their current form, and once
-# admitted records the text it is handed (review_launch, admit). Its outputs are the paths its task or prompt names after `output to` (delegate §Reviewers);
+# admitted records the text it is handed (review_launch, admit). Its outputs are the paths (absolute or ~/) its task or prompt names after `output to` (delegate §Reviewers);
 # a launch with no such clause: every drafts/ `.out` its brief names, the files it also names there (thread record, ledger, parent, report) not being drafts
-said_outs = [p.rstrip('.,;:') for c in re.findall(r'\boutput to (/[^\s`\'"()]+(?: and /[^\s`\'"()]+)*)', req.task) for p in c.split(' and ')]
-review_outs = lambda t: (sorted(set(said_outs)) or sorted(set(re.findall(r'(/[^\s`\'"()]*/drafts/[^\s`\'"()]+\.out)\b', t)))) if re.search(r'\.out\b', t) and 'CLEAN' in t else []
+said_outs = [os.path.expanduser(p.rstrip('.,;:')) for c in re.findall(r'\boutput to (~?/[^\s`\'"()]+(?: and ~?/[^\s`\'"()]+)*)', req.task) for p in c.split(' and ')]
+review_outs = lambda t: (sorted(set(said_outs)) or sorted({os.path.expanduser(p) for p in re.findall(r'(~?/[^\s`\'"()]*/drafts/[^\s`\'"()]+\.out)\b', t)})) if re.search(r'\.out\b', t) and 'CLEAN' in t else []
 reviewed_drafts = lambda t: {p for o in review_outs(t) if (p := review_launch.draft_of(o)) and os.path.isfile(p)}
 tdir = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), 'skills', 'delegate')
 pasted = {l.strip() for l in open(os.path.join(tdir, 'agent.md'))} if os.path.isfile(os.path.join(tdir, 'agent.md')) else set()
