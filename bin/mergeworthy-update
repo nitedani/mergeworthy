@@ -21,6 +21,8 @@ update_codex() {
   if command -v pnpm >/dev/null; then pnpm dlx mergeworthy --yes --agents codex; else npx -y mergeworthy --yes --agents codex; fi
 }
 if command -v claude >/dev/null && [ -n "$(claude_root)" ]; then update_claude || failed+=("the Claude Code update"); fi
+# installed but not on this PATH (a non-login shell, e.g. `ssh host ~/.local/bin/mergeworthy-update`): fail instead of skipping the update
+command -v claude >/dev/null || ! grep -qs '"mergeworthy@mergeworthy"' ~/.claude/plugins/installed_plugins.json || failed+=("the Claude Code update: claude is not on PATH, run \`bash -lc mergeworthy-update\`")
 [ ! -x ~/.mergeworthy/current/hooks/agy-link ] || ~/.mergeworthy/current/hooks/agy-link || failed+=("linking the Antigravity plugin")
 if command -v codex >/dev/null && codex plugin list 2>/dev/null | grep '^mergeworthy@mergeworthy ' | grep -vq 'not installed'; then
   update_codex || failed+=("the Codex update")
