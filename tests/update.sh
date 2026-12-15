@@ -184,4 +184,13 @@ check "main's mergeworthy-update over a file at the link's path: exit, the failu
   "$rc $(grep -c 'removing mergeworthy-learn.timer' "$T/out") $(grep -c 'loads a copy of mergeworthy' "$T/out") $(cat "$(prof antigravity)/mergeworthy")"
 rm -r "$HOME/.t3" "$NEW/agy" "$T/bin/agy"
 
+# mergeworthy in Claude Code, but claude not on this PATH (a non-login `ssh host mergeworthy-update`): the update fails, naming the login shell
+mkdir -p "$T/noclaude"; cp "$T/bin/systemctl" "$T/bin/codex" "$T/bin/pnpm" "$T/noclaude/"
+NOPATH="$T/noclaude:$(printf %s "$PATH" | tr : '\n' | while read -r d; do [ -x "$d/claude" ] || printf '%s:' "$d"; done)"
+mkdir -p "$HOME/.claude/plugins"; printf '{"plugins": {"mergeworthy@mergeworthy": []}}\n' > "$HOME/.claude/plugins/installed_plugins.json"
+PATH="$NOPATH" bash "$R/bin/mergeworthy-update" > "$T/out" 2>&1; rc=$?
+check "mergeworthy installed in Claude Code, claude not on PATH: exit, the failure names bash -lc" "1 1" "$rc $(grep -c '^failed: the Claude Code update: claude is not on PATH, run `bash -lc mergeworthy-update`' "$T/out")"
+rm "$HOME/.claude/plugins/installed_plugins.json"
+PATH="$NOPATH" bash "$R/bin/mergeworthy-update" > "$T/out" 2>&1; check "no Claude Code install and no claude on PATH: no Claude Code failure" 0 "$(grep -c 'Claude Code update' "$T/out")"
+
 [ "$fails" = 0 ] && echo "update: all cases pass" || { echo "update: $fails case(s) failed"; exit 1; }
