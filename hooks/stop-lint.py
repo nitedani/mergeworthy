@@ -396,7 +396,11 @@ if watcher_on and not child:
         for l in open(po, errors='replace'):
             if not l.startswith('PROMISED'): continue
             name = re.search(r'\(([^()\s]+\.md)[,)]', l)
-            drafts = [x for n in ([name[1]] if name else []) for x in glob.glob(os.path.join(os.path.dirname(po), 'drafts', n)) + glob.glob(os.path.join(os.path.dirname(po), 'drafts', '*', n))]
+            # a draft in a thread folder drafts/<thread>/ is this promise's only when <thread> holds the line's thread number: another thread's
+            # draft of the same name carries another promise's time
+            num = re.search(r'#(\d+)', l)
+            drafts = [x for n in ([name[1]] if name else []) for x in glob.glob(os.path.join(os.path.dirname(po), 'drafts', n)) + [y for y in glob.glob(os.path.join(os.path.dirname(po), 'drafts', '*', n))
+                      if not num or re.search(rf'(?<!\d){num[1]}(?!\d)', os.path.basename(os.path.dirname(y)))]]
             at = due(l, os.path.getmtime(drafts[0] if drafts else po)) or next((t for t in (due(open(x, errors='replace').read(), os.path.getmtime(x)) for x in drafts) if t), None)
             if at and at < time.time():
                 print(f"A promise in {po} fell due at {datetime.datetime.fromtimestamp(at, datetime.timezone.utc):%Y-%m-%dT%H:%MZ} and isn't delivered: {l.strip()[:200]}. "

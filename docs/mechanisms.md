@@ -209,7 +209,7 @@ It reads the final message from its input (`last_assistant_message`), not the tr
 - you posted on GitHub and no live Monitor watches a watcher's `events.log`, nor does a live watcher wake its T3 thread (a `claude -p` run's caller watches), unless a watch folder it worked in was retired after that post;
 - a work folder it worked in owes a reply; with its watcher dead and not retired, every line not `done:` counts;
 - a work folder it worked in has an open `defects-open.md` line it hasn't named yet: stop-lint names each once to the session, which reports it to the user (`<dir>/defects-told`);
-- a `PROMISED` line in its `proposals-open.md`, or a draft folder's there, is past the time it or its draft names (`by <ISO time>`, `by HH:MM UTC`, or another language's form `post_words.py` lists, `<ISO time>-ig`) and doesn't yet open with `DONE <commit or link>`;
+- a `PROMISED` line in its `proposals-open.md`, or a draft folder's there, is past the time it or its draft names (a draft in `drafts/` or in a `drafts/<thread>/` folder whose name holds the line's `#<number>`; `by <ISO time>`, `by HH:MM UTC`, or another language's form `post_words.py` lists, `<ISO time>-ig`) and doesn't yet open with `DONE <commit or link>`;
 - in a session that started T3 tasks, its `Running:` list names a task (by its link, or the latest task of a title) neither launched nor read with `task_status` since the user's last message, or a terminal task.
 - an agent it launched finished and its job is still open (`agent_jobs.py`);
 - a `MAINTAINER REVIEW` in the `events.log` of a dir it works in, or the steward's, has no verdict after 30 minutes (`rules` step 6); in the steward's folder, only in the pass whose round ran there;
