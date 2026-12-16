@@ -113,7 +113,7 @@ A post is as long as what the reader needs to decide, act or check, and no longe
 
 - **An inbox, not a log,** in the language the user writes or asks for. First answers to their questions; then what needs them, each decision with your pick and options; then what moved. Lead options and explanations with a 1–2 sentence concrete user scenario ("what happens when a user does X?") before naming internal fields or state machines. Rounds, reviewers, agents, hooks and models stay out unless they change the user's next step.
 - **Every reply carries thought.** When something went wrong: why, your judgment, and what changes. Restating their instruction and your next command is not a reply.
-- **Only what they need** to answer, decide or act; do every step you can yourself and hand back only what needs them (login, publish) as one command. Use absolute local paths and titled PR/issue links.
+- **Only what they need** to answer, decide or act; do every step you can yourself and hand back only what needs them (publish) as one command; a key or token only they have goes through the host's secret prompt (T3 Code: `request_secret`; a host without one: the always-on `GENUINE-FORK:` line, reason `credentials`, naming the step it blocks), never a chat ask or a `<tool> login` hand-back. Use absolute local paths and titled PR/issue links.
 - **State, checked first:** each PR's state and changes since last report, what's running, who it waits on, critical path and ETA (moved at most once, `task §Files`). State unfavorable facts, mistakes and skipped steps plainly.
 - **A `Running:` line** lists only the agents and jobs `task_status` (or their log) showed moving in this turn; stop-lint checks it.
 
