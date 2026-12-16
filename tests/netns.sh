@@ -25,7 +25,8 @@ printf '#!/bin/sh\necho $$ > "$0.pid"; sleep 3; exec /usr/bin/mkfifo "$@"\n' > "
 # traced <dir> <command...>: netns-run <command...> with <dir>, of wrappers that log each call, as the only PATH; prints the log sorted, then the status
 command_not_found_handle() { echo "unlisted:$1" >> "$TRACE"; return 127; }  # exported into traced runs, through bash wrappers (dash drops it): a name with no wrapper is logged too
 traced() { local d=$1; shift; rm -f "$d.log"; (export -f command_not_found_handle; TRACE="$d.log" PATH="$d" exec "$R/bin/netns-run" "$@") >/dev/null 2>&1; local s=$?; LC_ALL=C sort "$d.log" 2>/dev/null | tr '\n' ' '; echo "| $s"; }
-mkdir "$t/trace"; for c in mktemp mkfifo id grep setpriv unshare bash ip mount slirp4netns true cat rm; do printf '#!/bin/bash\necho %s >> "$TRACE"; exec %s "$@"\n' "$c" "$(type -P "$c")" > "$t/trace/$c"; done
+# Each wrapper runs the system's program (getconf PATH), else the caller's (a slirp4netns in ~/.local/bin): a wrapper found on the caller's PATH, like Claude Code's rm guard, runs "the next rm on PATH", which under the traced PATH is the trace wrapper again, a loop.
+mkdir "$t/trace"; for c in mktemp mkfifo id grep setpriv unshare bash ip mount slirp4netns true cat rm; do printf '#!/bin/bash\necho %s >> "$TRACE"; exec %s "$@"\n' "$c" "$(PATH=$(getconf PATH):/usr/sbin:/sbin type -P "$c" || type -P "$c")" > "$t/trace/$c"; done
 cp -r "$t/trace" "$t/trace-noslirp"; printf '#!/bin/bash\necho slirp4netns >> "$TRACE"; exec %s "$@"\n' "$t/fail/slirp4netns" > "$t/trace-noslirp/slirp4netns"
 cp -r "$t/trace" "$t/trace-nons"; printf '#!/bin/bash\necho unshare >> "$TRACE"; exit 1\n' > "$t/trace-nons/unshare"
 chmod +x "$t"/*/*
