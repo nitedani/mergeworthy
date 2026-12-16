@@ -6543,12 +6543,13 @@ uib "$BADGE\\n\\nFixes the bid box."; c_ui_badge=$(uir)
 uib "$BADGE\\n\\n| What | Before (main) | After (this PR) |\\n|---|---|---|\\n| Bid box | ![before](https://u/b.png) | ![after](https://u/a.png) |"; c_ui_pair=$(uir)
 uib "$BADGE\\n\\n**Before (main)**\\n\\n![b](https://u/b.mp4)\\n\\n**After (this PR)**\\n\\n![a](https://u/a.mp4)"; c_ui_video=$(uir)
 uib "$BADGE\\n\\n![after](https://u/a.png)"; c_ui_lone=$(uir)
+uib "$BADGE\\n\\n**Before (main)**\\n\\nhttps://github.com/user-attachments/assets/1b2c\\n\\n**After (this PR)**\\n\\nhttps://github.com/user-attachments/assets/3d4e"; c_ui_upload=$(uir)
 rm "$FX/repos_o_r_pulls_5"; c_ui_unread="$(uir) $(grep -c "gh couldn't read o/r#5's body.*(src/Bid.tsx).*retry once it answers" "$T/ui.err")"
 git -C "$GUI" checkout -q main; git -C "$GUI" checkout -q -b logic; echo b > "$GUI/src/b.ts"; git -C "$GUI" add -A; git -C "$GUI" -c user.name=t -c user.email=t@t commit -qm logic
 prhead "$GUI" "$FX/pr_view_5" https://github.com/o/r/pull/5; c_ui_none=$(uir)
 mv "$T/pr_view_5.keep" "$FX/pr_view_5"; rm -rf "$WFUI"
-check "pre-bash-guard: BLOCK gh pr ready of a .tsx diff whose body shows only a code block, only badges, or an image in no pair, or that gh can't read; a before/after image row or video pair goes on to the records check, and a diff touching no rendering file never reads the body (#369)" \
-  "1 0|1 0|0 1|0 1|1 0|0 0 1|0 1" "$c_ui_code|$c_ui_badge|$c_ui_pair|$c_ui_video|$c_ui_lone|$c_ui_unread|$c_ui_none"
+check "pre-bash-guard: BLOCK gh pr ready of a .tsx diff whose body shows only a code block, only badges, or an image in no pair, or that gh can't read; a before/after image row or video pair, also uploaded videos' bare URLs, goes on to the records check, and a diff touching no rendering file never reads the body (#369)" \
+  "1 0|1 0|0 1|0 1|1 0|0 1|0 0 1|0 1" "$c_ui_code|$c_ui_badge|$c_ui_pair|$c_ui_video|$c_ui_lone|$c_ui_upload|$c_ui_unread|$c_ui_none"
 # sloplint gate on gh pr ready: detached checkout with hooks disabled vs upstream baseRefName (even from bare fork ready), blocks on exit 1/2/missing base, skips on MERGEWORTHY_SLOPLINT=off
 WFSL="$HOME/.mergeworthy/work/sl-test"; GSL="$WFSL/repo"; mkdir -p "$GSL/src" "$T/slbin"
 git -C "$GSL" init -q -b main; echo 'export const base = 1' > "$GSL/src/a.ts"; git -C "$GSL" add -A; git -C "$GSL" -c user.name=t -c user.email=t@t commit -qm a

@@ -468,10 +468,12 @@ def check_ui_shots(p, repo, num, d, head, base_ref):
     """A PR or MR whose diff from its base touches a rendering file goes ready only with a screenshot or video in a before/after pair in its
     live body (post_words.media; evidence step 4); a body gh or glab can't read blocks."""
     if not (base := pr_merge_base(d, head, base_ref, repo)): return
-    ui = [f for f in subprocess.run(['git', '-C', d, '-c', 'core.quotePath=false', 'diff', '--name-only', base, head], capture_output=True, text=True).stdout.splitlines() if RENDERING.search(f)]
+    r = subprocess.run(['git', '-C', d, 'diff', '-z', '--no-renames', '--name-only', base, head], capture_output=True, text=True)
+    if r.returncode: block(f"`git diff {base[:10]} {head[:10]}` failed ({r.stderr.strip()[:200]}), so whether the PR changes rendering files can't be checked: retry once git answers")
+    ui = [f for f in r.stdout.split('\0') if RENDERING.search(f)]
     if not ui: return
     pr = gh_json(f'repos/{repo}/pulls/{num}') if p == 'gh' else glab_get(repo, f'merge_requests/{num}')
-    body = pr.get('body' if p == 'gh' else 'description') if isinstance(pr, dict) else None
+    body = (pr.get('body' if p == 'gh' else 'description') or '') if isinstance(pr, dict) else None
     if not isinstance(body, str):
         block(f"{p} couldn't read {repo}{'#' if p == 'gh' else '!'}{num}'s body, so whether it shows its rendering changes ({', '.join(ui[:3])}) can't be checked: retry once it answers")
     if not any(paired for _, paired in post_words.media(body)):
