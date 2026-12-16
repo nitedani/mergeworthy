@@ -437,15 +437,19 @@ def _resolve_base(d, repo, head, base_ref):
     want_ref = f'{remote}/{base_ref}' if base_ref else f'{remote}/HEAD'
     return None, want_ref, bool(remotes)
 
-def check_pr_size(d, head, base_ref=None, repo=None):
-    """Block taking a PR out of draft past 100 changed non-generated files or 2500 changed (added + deleted) non-test, non-docs lines unless this checkout's scope.md carries a `Size waiver:` citing the user's words."""
-    if not d or not os.path.isdir(d) or not head: return
+def pr_merge_base(d, head, base_ref, repo):
+    """The merge-base of head with the PR's base branch (base_ref on repo's remote, else that remote's default, else origin's), None when none is fetched."""
+    if not d or not os.path.isdir(d) or not head: return None
     base, _, _ = _resolve_base(d, repo, head, base_ref)
     if not base and base_ref:
         base, _, _ = _resolve_base(d, repo, head, None)
     if not base and repo:
         base, _, _ = _resolve_base(d, None, head, None)
-    if not base: return
+    return base
+
+def check_pr_size(d, head, base_ref=None, repo=None):
+    """Block taking a PR out of draft past 100 changed non-generated files or 2500 changed (added + deleted) non-test, non-docs lines unless this checkout's scope.md carries a `Size waiver:` citing the user's words."""
+    if not (base := pr_merge_base(d, head, base_ref, repo)): return
     ns = subprocess.run(['git', '-C', d, '-c', 'core.quotePath=false', 'diff', '--numstat', base, head], capture_output=True, text=True).stdout.splitlines()
     paths = [l.split('\t', 2)[2] for l in ns if l.count('\t') >= 2]
     gen = testpaths.generated(d, paths) if paths else set()
@@ -458,6 +462,24 @@ def check_pr_size(d, head, base_ref=None, repo=None):
         return
     block(f"this PR changes {len(files)} files and {prod} changed (added + deleted) non-test, non-docs lines (limits: 100 files, 2500 lines; CodeRabbit skips >150 files): "
           "split it into reviewable PRs, or record the user's approval as `Size waiver: <user's words>` in this checkout's scope.md (code §Shape that gets merged)")
+
+RENDERING = re.compile(r'\.(?:tsx|jsx|vue|svelte|astro|html|css|scss|sass|less)$', re.I)
+def check_ui_shots(p, repo, num, d, head, base_ref):
+    """A PR or MR whose diff from its base touches a rendering file goes ready only with a screenshot or video in a before/after pair in its
+    live body (post_words.media; evidence step 4); a body gh or glab can't read blocks."""
+    if not (base := pr_merge_base(d, head, base_ref, repo)): return
+    r = subprocess.run(['git', '-C', d, 'diff', '-z', '--no-renames', '--name-only', base, head], capture_output=True, text=True)
+    if r.returncode: block(f"`git diff {base[:10]} {head[:10]}` failed ({r.stderr.strip()[:200]}), so whether the PR changes rendering files can't be checked: retry once git answers")
+    ui = [f for f in r.stdout.split('\0') if RENDERING.search(f)]
+    if not ui: return
+    pr = gh_json(f'repos/{repo}/pulls/{num}') if p == 'gh' else glab_get(repo, f'merge_requests/{num}')
+    body = (pr.get('body' if p == 'gh' else 'description') or '') if isinstance(pr, dict) else None
+    if not isinstance(body, str):
+        block(f"{p} couldn't read {repo}{'#' if p == 'gh' else '!'}{num}'s body, so whether it shows its rendering changes ({', '.join(ui[:3])}) can't be checked: retry once it answers")
+    if not any(paired for _, paired in post_words.media(body)):
+        block(f"this {'PR' if p == 'gh' else 'MR'} changes rendering files ({', '.join(ui[:3])}{', …' if len(ui) > 3 else ''}) and its body has no screenshot or video in a before/after pair: "
+              "add screenshots as rows of `| What | Before (<base>) | After (this PR) |`, videos under `**Before (<base>)**` and `**After (this PR)**`; "
+              "a change with no visible effect shows base and head the same (pull-request §Body, evidence step 4)")
 
 def _find_sloplint():
     """Return path to the `sloplint` binary (PATH, ~/.local/bin, ~/.cargo/bin), or None when not installed."""
@@ -1199,7 +1221,7 @@ def ready_defects(p, repo, num, _base, branch, what):
 
 def ready_head(p, repo, num, run_dir, a, env):
     """The commit goes_ready's command makes ready, which its records are judged on: the head of the PR or MR it names, as `gh pr view` or
-    `glab mr view` resolve it with the command's own target, env and dir (an API PUT: the project and MR its path names).
+    `glab mr view` resolve it with the command's own target, env and dir (an API PUT: the project and MR its path names), with its base branch, repo and number.
     A checkout whose HEAD is another commit blocks, naming both and the command aimed at the PR's URL; a head the CLI can't read blocks."""
     rest, keep = a[2:], None
     if a[0] == 'api':
@@ -1228,7 +1250,7 @@ def ready_head(p, repo, num, run_dir, a, env):
               f"run it from that checkout with that head pushed (`cd <its checkout> && {retry}`)")
     m_url = re.match(r'https?://([^/]+)/(.+?)/(?:pull|-/merge_requests)/\d+', url or '')
     pr_repo = (m_url[2] if m_url[1].lower() == 'github.com' else f'{m_url[1]}/{m_url[2]}') if m_url else None
-    return sha, pr_base, pr_repo
+    return sha, pr_base, pr_repo, url.rstrip('/').rsplit('/', 1)[-1]
 
 GLAB_UPDATE_VALUED = {'-a', '--assignee', '--attach', '-d', '--description', '--description-file', '-l', '--label', '-m', '--milestone',
                       '--reviewer', '--state', '--target-branch', '-t', '--title', '-u', '--unlabel', '-R', '--repo'}  # docs.gitlab.com/cli/mr/update
@@ -1516,10 +1538,11 @@ def check(t, has_cd):
         need_approach(run_dir, '`gh pr create`', opened_branch(a[2:], ['--head', '-H']))
     if ready := goes_ready(p, a, env, run_dir):
         ready_defects(p, *ready, f"`{p} {'api' if a[:1] == ['api'] else ' '.join(a[:2])}`")
-        rhead, pr_base, pr_repo = ready_head(p, ready[0], ready[1], run_dir, a, env)
+        rhead, pr_base, pr_repo, pr_num = ready_head(p, ready[0], ready[1], run_dir, a, env)
         eff_base = ready[2] or pr_base
         eff_repo = pr_repo or ready[0]
         check_pr_size(known(run_dir), rhead, eff_base, eff_repo)
+        check_ui_shots(p, eff_repo, pr_num, known(run_dir), rhead, eff_base)
         head, missing = missing_steps(known(run_dir), rhead)
         if missing:
             block(f"HEAD {head[:10]} has no pr-steps {', '.join(missing)} record: run those steps of mergeworthy:converge's pipeline on the final HEAD, each ending with `pr-steps <step> <its output>` (again after a base merge)")

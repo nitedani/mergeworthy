@@ -127,6 +127,17 @@ def state_line(w):
     """The draft State line: **<label>: <word>** (<why>)."""
     return re.compile(rf'^\*\*{re.escape(w["state"][0])}: {re.escape(w["state"][1])}\*\* \(.*\S.*\)$')
 
+def media(text):
+    """(line, paired) for each screenshot or video line of a post (an image or `<img>`; a `github.com/<login>.png` badge avatar is none):
+    paired when it is a video (or an uploaded attachment's bare URL) under a **Before**/**After** label, or a table row in a post whose table header names before and after (evidence step 4)."""
+    ls = text.split('\n')
+    prev = lambda k: next((l.strip() for l in reversed(ls[:k]) if l.strip()), '')
+    table = re.search(r'^\|.*\b(?:before|előtte|base|main|master)\b.*\|.*\b(?:after|utána|this (?:PR|MR)|head)\b.*\|\s*$', text, re.M | re.I)
+    upload = re.compile(r'\s*https://github\.com/user-attachments/assets/\S+\s*$')  # a video `gh --attach` uploaded: its bare URL on its own line
+    return [(l, bool((re.search(r'\.(?:mp4|webm|mov)\b', l, re.I) or upload.match(l)) and re.match(r'\*\*(?:Before|After|Előtte|Utána)\b', prev(k), re.I)
+                     or l.lstrip().startswith('|') and table))
+            for k, l in enumerate(ls) if (re.search(r'!\[[^\]]*\]\(|<img\b', l) or upload.match(l)) and not re.search(r'github\.com/[\w-]+\.png', l)]
+
 def _blocks(s):
     """s's block tokens as CommonMark renders it, read by markdown-it-py, and at(n): where its line n starts in s."""
     try: from markdown_it import MarkdownIt
