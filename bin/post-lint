@@ -357,11 +357,7 @@ if kind == 'pr' and not draft:
         findings.append(f"pull-request §Body: the body has '### {W['see']}'" + (" or a template heading" if _tpl else "")
                         + " with numbered items (**1.** …), each showing the evidence itself: a real request and response, or an image")
 # A PR's screenshots and videos come in base/head pairs: screenshots in a before/after table, videos under Before/After labels (evidence step 4)
-_ls = text.split('\n')
-_prev = lambda k: next((l.strip() for l in reversed(_ls[:k]) if l.strip()), '')
-_bad = [l for k, l in enumerate(_ls) if re.search(r'!\[[^\]]*\]\(|<img\b', l) and not re.search(r'github\.com/[\w-]+\.png', l)
-        and not (re.search(r'\.(?:mp4|webm|mov)\b', l, re.I) and re.match(r'\*\*(?:Before|After|Előtte|Utána)\b', _prev(k), re.I))
-        and not (l.lstrip().startswith('|') and re.search(r'^\|.*\b(?:before|előtte|base|main|master)\b.*\|.*\b(?:after|utána|this (?:PR|MR)|head)\b.*\|\s*$', text, re.M | re.I))]
+_bad = [l for l, paired in post_words.media(text) if not paired]
 if kind == 'pr' and _bad:
     findings.append(f"{len(_bad)} screenshot or video line(s) not in a before/after pair: screenshots go in rows of `| What | Before (<base>) | After (this PR) |`, "
                     "videos under `**Before (<base>)**` and `**After (this PR)**` paragraphs, the same step, data and width on both branches (evidence step 4)")

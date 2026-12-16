@@ -6531,6 +6531,24 @@ git -C "$GSZ" update-ref refs/remotes/origin/big HEAD^; git -C "$GSZ" update-ref
 c_sz_unfetched=$(szr)
 rm -rf "$WFSZ" "$HOME/.mergeworthy/projects/o/qrepo.md"
 check "pre-bash-guard: BLOCK gh pr ready past 100 files without Size waiver: in this checkout's scope.md, allow past size check with it; a PR stacked on that branch is measured against it, also from a fork's checkout (by a bare command too), and goes on to the records check; a base not fetched from the PR's repo is origin's default branch (#356)" "2 1 0 0 1 0 1 0 1 1 0" "$r_sz_blk $c_sz_blk $c_sz_waive $c_sz_stack $c_sz_fork $c_sz_bare $c_sz_unfetched"
+# a PR whose diff touches a rendering file goes ready only with a screenshot or video in a before/after pair in its live body (#369)
+WFUI="$HOME/.mergeworthy/work/ui-test"; GUI="$WFUI/repo"; mkdir -p "$GUI/src"; git -C "$GUI" init -q -b main; echo a > "$GUI/src/a.ts"; git -C "$GUI" add -A; git -C "$GUI" -c user.name=t -c user.email=t@t commit -qm a
+git -C "$GUI" update-ref refs/remotes/origin/main HEAD; git -C "$GUI" checkout -q -b ui; echo 'export const Bid = () => <b/>' > "$GUI/src/Bid.tsx"; git -C "$GUI" add -A; git -C "$GUI" -c user.name=t -c user.email=t@t commit -qm ui
+cp "$FX/pr_view_5" "$T/pr_view_5.keep"; echo '{"baseRefName":"main"}' > "$FX/pr_view_5"; prhead "$GUI" "$FX/pr_view_5" https://github.com/o/r/pull/5
+uib() { python3 -c 'import json,sys; print(json.dumps({"body": sys.argv[1]}))' "$(printf '%b' "$1")" > "$FX/repos_o_r_pulls_5"; }
+uir() { python3 -c 'import json,sys; print(json.dumps({"tool_input":{"command":"gh pr ready 5 -R o/r"},"cwd":sys.argv[1]}))' "$GUI" | python3 "$R/hooks/pre-bash-guard.py" 2>"$T/ui.err" >/dev/null; echo "$(grep -c 'changes rendering files (src/Bid.tsx) and its body has no screenshot or video in a before/after pair' "$T/ui.err") $(grep -c 'no pr-steps' "$T/ui.err")"; }
+BADGE='<img src="https://github.com/claude.png" width="20" height="20" alt="Claude">'
+uib "$BADGE\\n\\nFixes the bid box.\\n\\n### What you should see\\n\\n**1.** It renders:\\n\\n\`\`\`\\n<b/>\\n\`\`\`"; c_ui_code=$(uir)
+uib "$BADGE\\n\\nFixes the bid box."; c_ui_badge=$(uir)
+uib "$BADGE\\n\\n| What | Before (main) | After (this PR) |\\n|---|---|---|\\n| Bid box | ![before](https://u/b.png) | ![after](https://u/a.png) |"; c_ui_pair=$(uir)
+uib "$BADGE\\n\\n**Before (main)**\\n\\n![b](https://u/b.mp4)\\n\\n**After (this PR)**\\n\\n![a](https://u/a.mp4)"; c_ui_video=$(uir)
+uib "$BADGE\\n\\n![after](https://u/a.png)"; c_ui_lone=$(uir)
+rm "$FX/repos_o_r_pulls_5"; c_ui_unread="$(uir) $(grep -c "gh couldn't read o/r#5's body.*(src/Bid.tsx).*retry once it answers" "$T/ui.err")"
+git -C "$GUI" checkout -q main; git -C "$GUI" checkout -q -b logic; echo b > "$GUI/src/b.ts"; git -C "$GUI" add -A; git -C "$GUI" -c user.name=t -c user.email=t@t commit -qm logic
+prhead "$GUI" "$FX/pr_view_5" https://github.com/o/r/pull/5; c_ui_none=$(uir)
+mv "$T/pr_view_5.keep" "$FX/pr_view_5"; rm -rf "$WFUI"
+check "pre-bash-guard: BLOCK gh pr ready of a .tsx diff whose body shows only a code block, only badges, or an image in no pair, or that gh can't read; a before/after image row or video pair goes on to the records check, and a diff touching no rendering file never reads the body (#369)" \
+  "1 0|1 0|0 1|0 1|1 0|0 0 1|0 1" "$c_ui_code|$c_ui_badge|$c_ui_pair|$c_ui_video|$c_ui_lone|$c_ui_unread|$c_ui_none"
 # sloplint gate on gh pr ready: detached checkout with hooks disabled vs upstream baseRefName (even from bare fork ready), blocks on exit 1/2/missing base, skips on MERGEWORTHY_SLOPLINT=off
 WFSL="$HOME/.mergeworthy/work/sl-test"; GSL="$WFSL/repo"; mkdir -p "$GSL/src" "$T/slbin"
 git -C "$GSL" init -q -b main; echo 'export const base = 1' > "$GSL/src/a.ts"; git -C "$GSL" add -A; git -C "$GSL" -c user.name=t -c user.email=t@t commit -qm a
