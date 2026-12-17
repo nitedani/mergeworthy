@@ -235,13 +235,16 @@ def stopped(job, path):
     return False
 
 def finished(job, now=None, _seen=()):
-    """(transcript, its mtime) when the job's agent has finished, else None: quiet, stopped, or ended by a notice the launcher got. An agent whose T3 thread has an active run
+    """(transcript, its mtime) when the job's agent has finished, else None: quiet, stopped, or ended by a notice the launcher got; None too when its transcript vanished mid-check. An agent whose T3 thread has an active run
     (waiting on an approval) or background command still running, or that launched agents of its own, hasn't finished."""
     p = transcript(job)
     if not p: return None
-    m = os.path.getmtime(p); quiet = (now or time.time()) - m
-    if not (quiet >= LONG or (quiet >= QUIET and not pending(p)) or stopped(job, p) or noticed(job.get('transcript'), p)): return None
+    try:
+        m = os.path.getmtime(p); quiet = (now or time.time()) - m
+        if not (quiet >= LONG or (quiet >= QUIET and not pending(p)) or stopped(job, p) or noticed(job.get('transcript'), p)): return None
+    except OSError: return None
     sid = session_id(p)
+    if not os.path.exists(p): return None  # gone before its id was read: the file name's fallback names no T3 run
     if steward.busy(sid) or sid not in _seen and any(j.get('session') == sid and not finished(j, now, _seen + (sid,)) for _, j in jobs(now)):
         return None
     return (p, m)
@@ -257,10 +260,12 @@ def wrote(path):
 def noticed(launcher, path):
     """The launcher's transcript got a notice of the agent's end after the agent last wrote: T3 Code's for a task of the agent's
     thread (its launch, a message sent to it, a continuation), as a notice or a tool result with its terminal status, or Claude Code's <task-notification> or Agent result for its
-    subagent. A run revived after it, or one that ended with no notice, wrote after the last one."""
+    subagent. A run revived after it, or one that ended with no notice, wrote after the last one. False when the transcript vanished."""
     ids = steward.tasks(session_id(path))
     agent = re.fullmatch(r'agent-(\w+)\.jsonl', os.path.basename(path))
-    for e in since(launcher, wrote(path)):
+    try: after = wrote(path)
+    except OSError: return False
+    for e in since(launcher, after):
         r = e.get('toolUseResult')
         if agent and isinstance(r, dict) and r.get('agentId') == agent[1] and r.get('status') == 'completed': return True
         # T3's delegate_task or task_status result naming a terminal status, as a launch that fails at once returns
