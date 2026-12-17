@@ -30,7 +30,10 @@ deleted.
   takes it or its repo, else its parent (itself directly in HOME), is busy.
 - h-cargo-stale, once a day: inside each kept cargo build folder above (not busy), individual per-hash `build/<crate>/<16hex>`,
   legacy `build/<crate>-<16hex>`, and `incremental/<session>` folders (under `<profile>` or `<triple>/<profile>`) whose files
-  all have mtime older than 2 days (mtime alone, so scanner atime can't pin dead compiler intermediates).
+  all have mtime older than 2 days (mtime alone, so scanner atime can't pin dead compiler intermediates); also, every sweep,
+  inside each cargo build folder git ignores in a repo or worktree of the work folders and ~/.t3/worktrees that c-ignored doesn't take.
+- Under pressure, when the filesystem holding HOME has under 20% free at the sweep's start: c-ignored's 24 hours and
+  h-cargo-stale's 2 days become 1 hour, h-cargo's 7 days 1 day, and the once-a-day home walk runs every sweep.
 - k-cache, once a day: `pnpm store prune`, `pip cache purge`, `uv cache prune`, `npm cache clean --force` when ~/.npm/_cacache is unused for
   14 days, and each entry of the named tool caches (CACHES: cargo's, and ~/.cache/yarn, node-gyp, go-build and the like) unused for 14 days (neither written nor read), not busy.
 - d-docker: `docker image prune -a` (every unused image) and `docker builder prune`, with `-f --filter until=336h`, each by its
@@ -47,10 +50,12 @@ if not os.path.isdir('/proc/self'):
     sys.exit('disk-sweep: needs /proc to see which processes work where')
 DRY = True
 HOME, NOW = os.path.expanduser('~'), time.time()
-DAY = 86400
+HOUR, DAY = 3600, 86400
 OLD = 14 * DAY  # the round-7 rules: unused for 14 days (neither written nor read)
 WEEK = 7 * DAY  # h-cargo's: a Rust build grows by gigabytes a day
 STALE_CARGO = 2 * DAY  # h-cargo-stale's: dead per-hash build/incremental dirs inside an active cargo target/
+FLOOR = 0.20  # under this share of the home filesystem free, the sweep is under pressure and shortens its ages
+PRESSED = False  # set by main() from pressed()
 CARGO = '.rustc_info.json'  # cargo writes it in each build dir, pre-created or not; nothing else does, while CACHEDIR.TAG also marks pytest, ruff and uv caches
 CARGO_HASH = re.compile(r'^[0-9a-f]{16}$')
 CARGO_LEGACY = re.compile(r'-[0-9a-f]{16}$')
@@ -304,7 +309,7 @@ def delete(path, owner, dev, rule, age=DAY, vcs=True, skip=None, mtime_only=Fals
         return 'a symlink on its path'
     nbytes = measure(path, dev, age, vcs, skip, mtime_only)
     if nbytes is None:
-        recent = 'a file changed in the last 24 hours' if age == DAY else f'a file used in the last {age // DAY} days'
+        recent = f'a file changed in the last {age // HOUR} hours' if age <= DAY else f'a file used in the last {age // DAY} days'
         return f"{recent}, {'version-control data, ' if vcs else ''}a mount or an unreadable folder"
     if busy(owner):  # a process or a job may have started in owner since its selection
         return 'a process or agent job works in it'
@@ -503,24 +508,32 @@ def sweep_files():
         if os.path.islink(root) or not os.path.isdir(root):
             continue
         dev, repos, loose = walk(root, work)
+        fresh = HOUR if PRESSED else DAY
         for repo in repos:
-            sweep_repo(repo, dev, 'c-ignored', DAY)
+            taken = sweep_repo(repo, dev, 'c-ignored', fresh, fresh)
+            for p in sorted((ignored_paths(repo) or set()) - taken):
+                if cargo(p):
+                    sweep_cargo_stale(p, repo, dev)
         for nm in loose:
             parent = os.path.dirname(nm)
             if not busy(parent) and not changed(parent, lambda rel: os.path.basename(rel) == 'node_modules' or os.path.lexists(os.path.join(parent, rel, '.git'))):
                 delete(nm, parent, dev, 'c-node_modules')
 
 
-def sweep_repo(repo, dev, rule, age):
-    """In an idle repo that isn't busy, the folders git ignores named in BUILD, each unused for age (used()); the ones it deleted
-    (a dry run: would)."""
+def ignored_paths(repo):
+    """The absolute paths of the untracked folders and files git ignores in repo, a folder whole; None when git fails."""
     listed = git(repo, 'ls-files', '-z', '-o', '-i', '--exclude-standard', '--directory')
-    ignored = {p.rstrip('/') for p in listed.stdout.split('\0') if p}
+    return None if listed.returncode else {os.path.join(repo, p.rstrip('/')) for p in listed.stdout.split('\0') if p}
+
+
+def sweep_repo(repo, dev, rule, age, idle=DAY):
+    """In a repo idle for idle (changed()) that isn't busy, the folders git ignores named in BUILD, each unused for age (used());
+    the ones it deleted (a dry run: would)."""
+    ignored = ignored_paths(repo)
     taken = set()
-    if listed.returncode or busy(repo) or changed(repo, lambda rel: rel == '.git' or rel in ignored):
+    if ignored is None or busy(repo) or changed(repo, lambda rel: rel == '.git' or os.path.join(repo, rel) in ignored, idle):
         return taken
-    for rel in ignored:
-        p = os.path.join(repo, rel)
+    for p in ignored:
         if os.path.basename(p) in BUILD and os.path.isdir(p) and not os.path.islink(p) and delete(p, repo, dev, rule, age) is None:
             taken.add(p)
     return taken
@@ -555,10 +568,11 @@ def due(name, period):
 
 
 def sweep_cargo_stale(target, owner, dev):
-    """Prune stale per-hash build/ and incremental/ directories (mtime older than STALE_CARGO) inside an active cargo build folder,
+    """Prune stale per-hash build/ and incremental/ directories (mtime older than STALE_CARGO, HOUR under pressure) inside an active cargo build folder,
     leaving recent hashes and final artifacts intact. Checks both <target>/<profile> and <target>/<triple>/<profile>."""
     if busy(owner):
         return
+    age = HOUR if PRESSED else STALE_CARGO
     def subdirs(path):
         try:
             return [e for e in os.scandir(path) if not e.name.startswith('.') and e.is_dir(follow_symlinks=False) and e.stat(follow_symlinks=False).st_dev == dev]
@@ -574,24 +588,25 @@ def sweep_cargo_stale(target, owner, dev):
         inc = os.path.join(prof, 'incremental')
         if os.path.isdir(inc) and not os.path.islink(inc) and os.lstat(inc).st_dev == dev:
             for e in subdirs(inc):
-                delete(e.path, owner, dev, 'h-cargo-stale', STALE_CARGO, mtime_only=True)
+                delete(e.path, owner, dev, 'h-cargo-stale', age, mtime_only=True)
         bld = os.path.join(prof, 'build')
         if os.path.isdir(bld) and not os.path.islink(bld) and os.lstat(bld).st_dev == dev:
             for c in subdirs(bld):
                 if CARGO_LEGACY.search(c.name):
-                    delete(c.path, owner, dev, 'h-cargo-stale', STALE_CARGO, mtime_only=True)
+                    delete(c.path, owner, dev, 'h-cargo-stale', age, mtime_only=True)
                 else:
                     for h in subdirs(c.path):
                         if CARGO_HASH.fullmatch(h.name):
-                            delete(h.path, owner, dev, 'h-cargo-stale', STALE_CARGO, mtime_only=True)
+                            delete(h.path, owner, dev, 'h-cargo-stale', age, mtime_only=True)
 
 
 def sweep_home():
     """Once a day, below HOME outside hidden folders, the work folders (sweep_files has those) and folders named in BUILD, up to 5
     levels down: h-ignored, build output unused for 14 days (neither written nor read) in the git repos, then h-cargo, each cargo
     build folder (CARGO) in a repo or not (in a repo: one git ignores, holding no tracked file), unused for 7 days, that h-ignored
-    didn't take (and inside any kept cargo build folder, h-cargo-stale prunes build/<crate>/<hash> and incremental/ older than 2 days)."""
-    if not due('home', DAY):
+    didn't take (and inside any kept cargo build folder, h-cargo-stale prunes build/<crate>/<hash> and incremental/ older than 2 days);
+    under pressure every sweep, h-cargo at 1 day."""
+    if not due('home', DAY) and not PRESSED:
         return
     dev, stack, taken = os.lstat(HOME).st_dev, [(HOME, 0, None)], set()
     while stack:
@@ -612,7 +627,7 @@ def sweep_home():
             if cargo(e.path):
                 if e.path not in taken and (not repo or ignored(repo, e.path)):
                     owner = repo or (e.path if d == HOME else d)
-                    if delete(e.path, owner, dev, 'h-cargo', WEEK) is not None:
+                    if delete(e.path, owner, dev, 'h-cargo', DAY if PRESSED else WEEK) is not None:
                         sweep_cargo_stale(e.path, owner, dev)
             elif e.name not in BUILD:
                 stack.append((e.path, depth + 1, repo))
@@ -791,8 +806,14 @@ def run_docker(*args, timeout=None):
     return subprocess.run(['docker', *args], capture_output=True, text=True, timeout=timeout)
 
 
+def pressed(path):
+    """Whether the filesystem holding path has under FLOOR of its blocks free to this user."""
+    st = os.statvfs(path)
+    return st.f_bavail < FLOOR * st.f_blocks
+
+
 def main():
-    global DRY
+    global DRY, PRESSED
     if sys.argv[1:] not in ([], ['--delete']):
         sys.exit('usage: disk-sweep [--delete]')
     DRY = sys.argv[1:] != ['--delete']
@@ -806,6 +827,7 @@ def main():
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         sys.exit('disk-sweep: another sweep is running')
+    PRESSED = pressed(HOME)
     sweep_work()
     sweep_steward()
     sweep_files()
