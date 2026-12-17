@@ -30,8 +30,8 @@ deleted.
   takes it or its repo, else its parent (itself directly in HOME), is busy.
 - h-cargo-stale, once a day: inside each kept cargo build folder above (not busy), individual per-hash `build/<crate>/<16hex>`,
   legacy `build/<crate>-<16hex>`, and `incremental/<session>` folders (under `<profile>` or `<triple>/<profile>`) whose files
-  all have mtime older than 2 days (mtime alone, so scanner atime can't pin dead compiler intermediates); also inside each cargo
-  build folder git ignores in a repo or worktree of the roots above that c-ignored doesn't take.
+  all have mtime older than 2 days (mtime alone, so scanner atime can't pin dead compiler intermediates); also, every sweep,
+  inside each cargo build folder git ignores in a repo or worktree of the work folders and ~/.t3/worktrees that c-ignored doesn't take.
 - Under pressure, when the filesystem holding HOME has under 20% free at the sweep's start: c-ignored's 24 hours and
   h-cargo-stale's 2 days become 1 hour, h-cargo's 7 days 1 day, and the once-a-day home walk runs every sweep.
 - k-cache, once a day: `pnpm store prune`, `pip cache purge`, `uv cache prune`, `npm cache clean --force` when ~/.npm/_cacache is unused for
