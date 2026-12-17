@@ -2757,9 +2757,17 @@ sys.path.insert(0, sys.argv[1]); import agent_jobs
 gone = '/nonexistent/rollout.jsonl'
 agent_jobs.transcript = lambda job: gone
 print(agent_jobs.finished({'key': 'k', 'started': 0}), agent_jobs.noticed(None, gone))
+# a quiet rollout archived just before its session id is read: its T3 run can't be checked, so it isn't finished either
+import os, tempfile
+d = tempfile.mkdtemp(); q = os.path.join(d, 'rollout-2026-12-16T13-08-18-0aa.jsonl'); open(q, 'w').write('{}\n'); os.utime(q, (0, 0))
+agent_jobs.transcript = lambda job: q
+sid = agent_jobs.session_id
+agent_jobs.session_id = lambda p: (os.remove(p), sid(p))[1]
+print(agent_jobs.finished({'key': 'k', 'started': 0}, now=10**10))
 EOF2
 )
-check "a job whose transcript vanished is not finished, and no notice of its end was seen" "None False" "$got"
+check "a job whose transcript vanished is not finished, also when it went just before its session id was read; and no notice of its end was seen" "None False
+None" "$got"
 python3 -c 'import json,sys; print(json.dumps({"tool_name":"mcp__t3-code__delegate_task","session_id":"lt","tool_input":{"task":"Execute /work/briefs/lt.md exactly","title":"lt"}}))' > "$T/lt.json"
 python3 "$R/hooks/pre-agent-dedupe.py" < "$T/lt.json" 2>/dev/null; sleep 1; python3 "$R/hooks/pre-agent-dedupe.py" register < "$T/lt.json"
 check "pre-agent-dedupe records when the launch began (PreToolUse), before its registration" True \

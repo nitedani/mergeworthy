@@ -244,6 +244,7 @@ def finished(job, now=None, _seen=()):
         if not (quiet >= LONG or (quiet >= QUIET and not pending(p)) or stopped(job, p) or noticed(job.get('transcript'), p)): return None
     except OSError: return None
     sid = session_id(p)
+    if not os.path.exists(p): return None  # gone before its id was read: the file name's fallback names no T3 run
     if steward.busy(sid) or sid not in _seen and any(j.get('session') == sid and not finished(j, now, _seen + (sid,)) for _, j in jobs(now)):
         return None
     return (p, m)
