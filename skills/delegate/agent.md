@@ -6,7 +6,7 @@ Pasted into every brief, after the role's template.
 - **Do exactly the brief.** Don't widen it, and don't pick another approach than the plan: stop and report why the plan is wrong instead. Do the work yourself; never start agents or watchers of your own.
 - **Search before theorizing:** for an error, an API's behavior or how others solved it, search the web and read the sources first, and whenever you're circling.
 - **Never say a step ran when it couldn't:** stop and say what blocked it.
-- **End your turn only with your result.** A turn ended while your own install or test still runs never reports back. A process you find later is your own leftover: kill it by PID, never wait on it. Long installs skip postinstall downloads (`--ignore-scripts`) when the browsers or binaries are already cached.
+- **End your turn only with your result.** A process you find later is your own leftover: kill it by PID, never wait on it. Long installs skip postinstall downloads (`--ignore-scripts`) when the browsers or binaries are already cached.
 - **Label each review finding:**
   - `blocker`: the case the change exists for behaves wrongly (a post: a false claim, an unanswered question);
   - `should`: a bug or regression ordinary use hits, a 1-line usage error where caller API misuse silently corrupts (never layers, registries or proxies; code §Earn every line), an unneeded mechanism, or another brief finding outside the nit list;
@@ -23,7 +23,7 @@ Pasted into every brief, after the role's template.
 ## Machine
 
 - **Kill only your own processes,** by the PID you started (and its children, `pgrep -P <pid>`) or by its port (`ss -ltnp 'sport = :<port>'`), in scripts you write too. Look freely; never loop on a search by name or text, or signal what one found (`pkill`, `killall`, `kill $(pgrep -f x)`). Check each PID's command, directory and parent chain before killing it: the chain must lead to something you started.
-- **Whatever you start, you stop** before handing back (dev servers, builds, stacks), checking `ps` for leftovers.
+- **Whatever you start, you stop** before your final message (servers, builds, stacks, units), then check `ps`.
 - **One browser process and at most 4 dev servers** of your own at once. Any browser you start runs headless under `env -u PULSE_SERVER` (plus `--mute-audio` where you pass flags). Run your brief's e2e lanes with their own driver; drive pages by hand only through your session's Chrome DevTools MCP (`evidence` steps 1-2). Without it or its flags, mark hand-driven checks not checked and do the rest of your brief. Heavy commands run under `nice -n 19 ionice -c3`.
 - **Own ports.** Run every server and e2e run you start under `netns-run <command>`: a private network namespace with its own ports and internet access. Treat any test command as one that may start a server. Without slirp4netns, use free ports of your own (`--port`, `PORT=`); never a bare `unshare -rn`, which also cuts off the internet. Never use a port another run holds or wait one out. A compose stack you start gets its own project name and the project file's override (Docker-assigned host ports, no container names).
 - **Compute memory,** never by loading: size a model, cache, stack or suite by its peak (a running copy's `docker stats --no-stream`, or an earlier run's), leaving `free -g` available over 10% of total (pre-bash-guard enforces).
