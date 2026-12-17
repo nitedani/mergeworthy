@@ -2749,6 +2749,17 @@ EOF2
 )
 check "a transcript belongs to one job: a quick second round gets none before its own starts, then its own, running; fan-out agents started in reverse get their own; a repeated foreground call gets its own; a head read before its task was written is read again; an older hook's job, whose agent started before it registered, gets its own from its launch call, and none without its launcher's transcript" \
   "None rollout-q2.jsonl False rollout-fa.jsonl rollout-fb.jsonl True False agent-r2.jsonl None rollout-grow.jsonl rollout-legacy.jsonl None" "$got"
+# a transcript that vanishes between finding it and reading it (Codex archives a rollout) is unknown, not an error
+# (nitedani/mergeworthy#374: gh-watch.py exited and restarted)
+got=$(python3 - "$R/hooks" <<'EOF2'
+import sys
+sys.path.insert(0, sys.argv[1]); import agent_jobs
+gone = '/nonexistent/rollout.jsonl'
+agent_jobs.transcript = lambda job: gone
+print(agent_jobs.finished({'key': 'k', 'started': 0}), agent_jobs.noticed(None, gone))
+EOF2
+)
+check "a job whose transcript vanished is not finished, and no notice of its end was seen" "None False" "$got"
 python3 -c 'import json,sys; print(json.dumps({"tool_name":"mcp__t3-code__delegate_task","session_id":"lt","tool_input":{"task":"Execute /work/briefs/lt.md exactly","title":"lt"}}))' > "$T/lt.json"
 python3 "$R/hooks/pre-agent-dedupe.py" < "$T/lt.json" 2>/dev/null; sleep 1; python3 "$R/hooks/pre-agent-dedupe.py" register < "$T/lt.json"
 check "pre-agent-dedupe records when the launch began (PreToolUse), before its registration" True \
