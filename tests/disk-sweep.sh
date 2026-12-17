@@ -304,6 +304,17 @@ check "h-cargo-stale deletes >2d build/<crate>/<16hex>, legacy build/<crate>-<16
   "kept removed removed removed removed kept kept kept kept kept" \
   "$(there "$HCS/active/target") $(there "$HCS/active/target/debug/build/mycrate/0123456789abcdef") $(there "$HCS/active/target/debug/build/legacy-0123456789abcdef") $(there "$HCS/active/target/debug/incremental/app-old") $(there "$HCS/active/target/x86_64-pc-windows-gnu/release/build/win/aaaaaaaaaaaaaaaa") $(there "$HCS/active/target/debug/build/mycrate/fedcba9876543210") $(there "$HCS/active/target/debug/incremental/app-new") $(there "$HCS/active/target/debug/build/mycrate/notahash") $(there "$HCS/active/target/release/mybin") $(there "$HCS/busy/target/debug/build/mycrate/0123456789abcdef")"
 
+# h-cargo-stale inside a T3 worktree's ignored target (#373); under pressure (PRESSED, set from pressed() by main(), as the cases
+# above set DRY) c-ignored takes a target idle for 2 hours
+HP="$T/homep"; mkdir -p "$HP/.mergeworthy"
+for n in active idle; do wt "$HP/.t3/worktrees/p/$n"; echo target/ > "$HP/.t3/worktrees/p/$n/.gitignore"; mkdir -p "$HP/.t3/worktrees/p/$n/target/debug/build/c/0123456789abcdef"; echo '{}' > "$HP/.t3/worktrees/p/$n/target/.rustc_info.json"; echo x > "$HP/.t3/worktrees/p/$n/target/debug/build/c/0123456789abcdef/o"; done
+find "$HP/.t3/worktrees/p/active/target/debug/build" -exec touch -h -d '3 days ago' {} +; find "$HP/.t3/worktrees/p/idle" -exec touch -h -d '2 hours ago' {} +
+HOME="$HP" python3 "$R/bin/disk-sweep" > "$T/dryp.out" 2>/dev/null
+check "a dry run lists a T3 worktree's 3-day-old per-hash dir in its ignored target as h-cargo-stale, and not that active worktree's target" "1 0" "$(grep -c " $HP/.t3/worktrees/p/active/target/debug/build/c/0123456789abcdef h-cargo-stale$" "$T/dryp.out") $(grep -c " $HP/.t3/worktrees/p/active/target [a-z-]*$" "$T/dryp.out")"
+check "c-ignored lists a worktree's target idle for 2 hours only under pressure, below 20% of the home filesystem free" "0 1 True False" \
+  "$(HOME="$HP" dsm 'm.sweep_files()' | grep -c " $HP/.t3/worktrees/p/idle/target c-ignored$") $(HOME="$HP" dsm 'm.PRESSED = True; m.sweep_files()' | grep -c " $HP/.t3/worktrees/p/idle/target c-ignored$") \
+$(dsm 'f = lambda free: type("S", (), {"f_bavail": free, "f_blocks": 100}); m.os.statvfs = lambda p: f(19); a = m.pressed("/"); m.os.statvfs = lambda p: f(20); print(a, m.pressed("/"))')"
+
 # w-done over a whole sweep: the dry run, then a deleting one, with T3's database as a fixture (deleted, no row, settled, auto-settled,
 # archived, live; a row it can't read for err-*)
 H9="$T/home9"; mkdir -p "$H9/.t3/userdata"; python3 - "$H9/.t3/userdata/statev2.sqlite" <<'DB'
