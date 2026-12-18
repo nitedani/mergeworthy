@@ -303,7 +303,7 @@ def _trap_keeps(a, funcs):
             return False
         if cmd.get('Type') == 'CallExpr':
             argv = [_word(w, src) for w in cmd.get('Args') or []]
-            if cmd.get('Assigns') or argv and not written(argv[0]):
+            if cmd.get('Assigns') or argv and argv[0] != '[' and not written(argv[0]):  # [ is the test builtin, not a glob
                 return False
             if any(x[:1] and (x[0] in STATEFUL or x[0] in funcs) for x in (argv, prog(argv))):
                 return False
