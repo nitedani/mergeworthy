@@ -217,8 +217,8 @@ def _effects(tree, src):
     typeset, D+=x, D[1]=x), by a command's own `D=x` for a function or a shell's script to read or a declaring builtin to keep, which `D=x cmd` for any
     other cmd is not, by a builtin that sets it (read, mapfile, printf -v, unset, getopts, wait -p), ${D:=x} or an arithmetic assignment ((( )), $(( )),
     let); the parameters after `set --` or a shift that isn't a statement of a function's own { }, with a number or nothing (Where.step's); eval,
-    source, . and a trap whose action may change a variable or the dir (_trap_keeps) may set any. Heredoc bodies and quoted text are words, never read
-    as commands."""
+    source, . and a trap whose action may change a variable or the dir (_trap_keeps) may set any. A trap's action written out as one word is parsed
+    only to tell that; other quoted text and heredoc bodies are words, never read as commands."""
     out, shifts, funcs, envs, traps, todo = {}, set(), set(), [], [], [(tree, None, False)]  # each node, the statement it is part of, and whether it is in a function's body
     while todo:
         y, stmt, body = todo.pop()
@@ -271,8 +271,8 @@ def _effects(tree, src):
 
 
 # Builtins that set variables or change the dir, or run text as commands (a trap's action reading as one of them may set any)
-STATEFUL = ('cd', 'pushd', 'popd', 'eval', 'source', '.', 'read', 'mapfile', 'readarray', 'printf', 'getopts', 'wait', 'unset', 'set', 'shift', 'let',
-            'declare', 'typeset', 'local', 'export', 'readonly', 'alias', 'enable', 'builtin', 'exec', 'trap')
+STATEFUL = (*SETTERS, *DECLARING, 'cd', 'pushd', 'popd', 'eval', 'source', '.', 'printf', 'set', 'shift', 'let', 'alias', 'enable', 'builtin', 'exec',
+            'trap')
 
 
 def _trap_keeps(a, funcs):
