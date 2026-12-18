@@ -218,8 +218,8 @@ def _effects(tree, src, walked=True):
     typeset, D+=x, D[1]=x), by a command's own `D=x` for a function or a shell's script to read or a declaring builtin to keep, which `D=x cmd` for any
     other cmd is not, by a builtin that sets it (read, mapfile, printf -v, unset, getopts, wait -p), ${D:=x} or an arithmetic assignment ((( )), $(( )),
     let); the parameters after `set --` or a shift that isn't a statement of a function's own { }, with a number or nothing (Where.step's); what a
-    trap's action sets, read as commands when it is one word with no expansion, else any; eval, source and . may set any. Heredoc bodies and other
-    quoted text are words, never read as commands."""
+    trap's action sets, read as commands when it is one word with no expansion and changes no dir, else any; eval, source and . may set any. Heredoc
+    bodies and other quoted text are words, never read as commands."""
     out, shifts, funcs, envs, todo = {}, set(), set(), [], [(tree, None, False)]  # each node, the statement it is part of, and whether it is in a function's body
     while todo:
         y, stmt, body = todo.pop()
@@ -238,7 +238,7 @@ def _effects(tree, src, walked=True):
             if cmd.get('Args'): envs.append((stmt, assigns, argv))
             elif not plain(cmd.get('Assigns') or []): names.update(assigns)
             name = os.path.basename(argv[0]) if argv else ''
-            if name in ('eval', 'source', '.'):
+            if name in ('eval', 'source', '.') or not walked and name in ('cd', 'pushd', 'popd'):  # a trap's cd moves the dir where Where can't follow
                 out[stmt][1] = True
             if name == 'trap':
                 n = _trapped(argv[1:])

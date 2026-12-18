@@ -4299,6 +4299,8 @@ check "BLOCK: a subshell that runs a source or . of a file setting D to the repo
   "$(ibash "$IT" "D=$T/nogit; (source $T/nogit/e.sh; cd \$D; echo x > a.txt)" "$T/nogit") $(ibash "$IT" "D=$T/nogit; (. $T/nogit/e.sh; cd \$D; echo x > a.txt)" "$T/nogit") $(ibash "$IT" "D=$T/nogit; (trap 'D=$I' DEBUG; cd \$D; echo x > a.txt)" "$T/nogit") $(ibash "$IT" "D=$T/nogit; x='D=$I'; (eval \"\$x\"; cd \$D; echo x > a.txt)" "$T/nogit")"
 check "a trap whose action is written out sets only what it assigns: a write to \$W/a.log after trap 'rm -rf …' EXIT passes; after trap 'W=<repo>' DEBUG, or a trap of \"\$CMD\", it blocks" "0 2 2" \
   "$(ibash "$IT" "W=$T/nogit; trap 'rm -rf $T/nogit/x' EXIT; echo x > \$W/a.log" "$T/nogit") $(ibash "$IT" "W=$T/nogit; trap 'W=$I' DEBUG; echo x > \$W/a.log" "$T/nogit") $(ibash "$IT" "W=$T/nogit; trap \"\$CMD\" EXIT; echo x > \$W/a.log" "$T/nogit")"
+check "BLOCK: a trap whose action changes dir leaves \$PWD unknown: a write to \$PWD/a.log after trap 'cd /tmp' DEBUG" 2 \
+  "$(ibash "$IT" "W=$T/nogit; trap 'cd /tmp' DEBUG; echo x > \$PWD/a.log" "$T/nogit")"
 printf 'export PATH=/opt/bin:$PATH\nCI=1\n' > "$T/nogit/ok.sh"; echo 'L=$(cat d.txt)/logs' > "$T/nogit/setl.sh"
 check "a source or . of a file the line names runs its assignments here and keeps the line's others: a write to \$L/a.log after it passes, from a relative name after a cd too" "0 0 0" \
   "$(ibash "$IT" "L=$T/nogit/logs; cd $T/nogit && source $T/nogit/ok.sh && echo x > \$L/a.log") $(ibash "$IT" "W=$T/nogit; L=\$W/logs; . \$W/ok.sh; echo x > \$L/a.log") $(ibash "$IT" "L=$T/nogit/logs; cd $T/nogit && source ./ok.sh && echo x > \$L/a.log")"
