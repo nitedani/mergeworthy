@@ -4307,6 +4307,8 @@ check "BLOCK: a trap whose action changes dir leaves \$PWD unknown: a write to \
   "$(ibash "$IT" "W=$T/nogit; trap 'cd /tmp' DEBUG; echo x > \$PWD/a.log" "$T/nogit")"
 check "a trap action that tests with [ before its cleanup keeps \$W: a write to \$W/a.log after it passes" 0 \
   "$(ibash "$IT" "W=$T/nogit; trap '[ -d \"\$W/cache\" ] && rm -rf \"\$W/cache\"' EXIT; echo x > \$W/a.log" "$T/nogit")"
+check "a trap action that prints before its cleanup keeps \$W; one that runs printf -v W blocks a write to \$W/a.log after it" "0 2" \
+  "$(ibash "$IT" "W=$T/nogit; trap 'printf \"%s\\n\" cleanup; rm -rf $T/nogit/x' EXIT; echo x > \$W/a.log" "$T/nogit") $(ibash "$IT" "W=$T/nogit; trap 'printf -v W %s $I' DEBUG; echo x > \$W/a.log" "$T/nogit")"
 check "BLOCK: a trap action that calls a function the line declares, runs let or a bare read, or holds a brace expansion may set \$W: a write to \$W/a.log after it" "2 2 2 2" \
   "$(ibash "$IT" "f() { W=$I; }; W=$T/nogit; trap f DEBUG; echo x > \$W/a.log" "$T/nogit") $(ibash "$IT" "W=$T/nogit; trap 'let W=2' DEBUG; echo x > \$W/a.log" "$T/nogit") $(ibash "$IT" "W=$T/nogit; trap 'read' DEBUG; echo x > \$W/a.log" "$T/nogit") $(ibash "$IT" "W=$T/nogit; trap rm\\ -rf\\ $T/nogit/{a,b} EXIT; echo x > \$W/a.log" "$T/nogit")"
 printf 'export PATH=/opt/bin:$PATH\nCI=1\n' > "$T/nogit/ok.sh"; echo 'L=$(cat d.txt)/logs' > "$T/nogit/setl.sh"

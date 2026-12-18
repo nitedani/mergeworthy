@@ -211,6 +211,11 @@ def _name(w):
     return m and m[0]
 
 
+def _printf_sets(argv):
+    """The variables a printf argv sets: its -v's, also written -vNAME."""
+    return {_name(argv[i + 1] if x == '-v' else x[2:]) for i, x in enumerate(argv[1:-1], 1) if x[:2] == '-v'}
+
+
 def _effects(tree, src):
     """What each statement sets where Where's walk can't follow, by its id: (the names, whether it may set any), read from its syntax. A name is set
     so when assigned other than by a command of only `NAME=value` words, or those after export, readonly, declare or a function's local (export -n D=x,
@@ -247,7 +252,7 @@ def _effects(tree, src):
             if name in SETTERS:
                 names.update(map(_name, argv[1:]))
             elif name == 'printf':
-                names.update(_name(argv[i + 1]) for i in range(1, len(argv) - 1) if argv[i] == '-v')
+                names.update(_printf_sets(argv))
         elif cmd.get('Type') == 'DeclClause':
             args = cmd.get('Args') or []
             variant = cmd['Variant']['Value']
@@ -271,13 +276,13 @@ def _effects(tree, src):
 
 
 # Builtins that set variables or change the dir, or run text as commands (a trap's action reading as one of them may set any)
-STATEFUL = (*SETTERS, *DECLARING, 'cd', 'pushd', 'popd', 'eval', 'source', '.', 'printf', 'set', 'shift', 'let', 'alias', 'enable', 'builtin', 'exec',
-            'trap')
+STATEFUL = (*SETTERS, *DECLARING, 'cd', 'pushd', 'popd', 'eval', 'source', '.', 'set', 'shift', 'let', 'alias', 'enable', 'builtin', 'exec', 'trap')
 
 
 def _trap_keeps(a, funcs):
     """Whether a trap with operands a leaves every variable and the dir as they are: `trap -`, `trap ''`, -p, -l, no action, or an action written
-    out as one word that assigns nothing and calls no STATEFUL builtin, no function funcs or the action declares, and no command named by an expansion."""
+    out as one word that assigns nothing and calls no STATEFUL builtin, no printf -v, no function funcs or the action declares, and no command named by an
+    expansion."""
     written = lambda w: all(p[0] == 'lit' for p in w.parts) and not re.search(r'[{*?[~]', w.bare)  # no expansion, brace, glob or tilde
     a = a[1:] if a[:1] == ['--'] else a
     if not a or a[0] in ('-', '') or re.fullmatch(r'-[lp]+', a[0]):
@@ -306,6 +311,8 @@ def _trap_keeps(a, funcs):
             if cmd.get('Assigns') or argv and argv[0] != '[' and not written(argv[0]):  # [ is the test builtin, not a glob
                 return False
             if any(x[:1] and (x[0] in STATEFUL or x[0] in funcs) for x in (argv, prog(argv))):
+                return False
+            if prog(argv)[:1] == ['printf'] and (_printf_sets(prog(argv)) or not all(map(written, prog(argv)[1:2]))):  # an option it can't read may be -v
                 return False
     return True
 
