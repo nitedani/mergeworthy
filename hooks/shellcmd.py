@@ -212,8 +212,12 @@ def _name(w):
 
 
 def _printf_sets(argv):
-    """The variables a printf argv sets: its -v's, also written -vNAME."""
-    return {_name(argv[i + 1] if x == '-v' else x[2:]) for i, x in enumerate(argv[1:-1], 1) if x[:2] == '-v'}
+    """The variables a printf argv sets: its -v's before the format, also written -vNAME; from `--` or the format on, words are data."""
+    names, i = set(), 1
+    while i < len(argv) - 1 and argv[i][:2] == '-v':
+        names.add(_name(argv[i + 1] if argv[i] == '-v' else argv[i][2:]))
+        i += 2 if argv[i] == '-v' else 1
+    return names
 
 
 def _effects(tree, src):
