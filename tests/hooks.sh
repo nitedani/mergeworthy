@@ -4311,6 +4311,8 @@ check "a trap action that prints before its cleanup keeps \$W; one that runs pri
   "$(ibash "$IT" "W=$T/nogit; trap 'printf \"%s\\n\" cleanup; rm -rf $T/nogit/x' EXIT; echo x > \$W/a.log" "$T/nogit") $(ibash "$IT" "W=$T/nogit; trap 'printf -v W %s $I' DEBUG; echo x > \$W/a.log" "$T/nogit")"
 check "a printf whose -vW comes after its format prints it: a write to \$W/a.log after it passes" 0 \
   "$(ibash "$IT" "W=$T/nogit; printf \"%s\\n\" -vW cleanup; echo x > \$W/a.log" "$T/nogit")"
+check "BLOCK: a printf that may assign \$W through %n (a written-out format holding it, in a trap action one it can't read) leaves \$W unknown: a write to \$W/a.log after it" "2 2 2" \
+  "$(ibash "$IT" "W=$T/nogit; trap 'printf \"%n\" W' DEBUG; echo x > \$W/a.log" "$T/nogit") $(ibash "$IT" "W=$T/nogit; trap 'printf -- \"\$F\" W' DEBUG; echo x > \$W/a.log" "$T/nogit") $(ibash "$IT" "W=$T/nogit; printf \"%s%n\" x W; echo x > \$W/a.log" "$T/nogit")"
 check "BLOCK: a trap action that calls a function the line declares, runs let or a bare read, or holds a brace expansion may set \$W: a write to \$W/a.log after it" "2 2 2 2" \
   "$(ibash "$IT" "f() { W=$I; }; W=$T/nogit; trap f DEBUG; echo x > \$W/a.log" "$T/nogit") $(ibash "$IT" "W=$T/nogit; trap 'let W=2' DEBUG; echo x > \$W/a.log" "$T/nogit") $(ibash "$IT" "W=$T/nogit; trap 'read' DEBUG; echo x > \$W/a.log" "$T/nogit") $(ibash "$IT" "W=$T/nogit; trap rm\\ -rf\\ $T/nogit/{a,b} EXIT; echo x > \$W/a.log" "$T/nogit")"
 printf 'export PATH=/opt/bin:$PATH\nCI=1\n' > "$T/nogit/ok.sh"; echo 'L=$(cat d.txt)/logs' > "$T/nogit/setl.sh"

@@ -211,13 +211,22 @@ def _name(w):
     return m and m[0]
 
 
+def _written(w):
+    """Whether bash passes word w as it is written: no expansion, brace, glob or tilde."""
+    return all(p[0] == 'lit' for p in w.parts) and not re.search(r'[{*?[~]', w.bare)
+
+
 def _printf_sets(argv):
-    """The variables a printf argv sets: its -v's before the format, also written -vNAME; from `--` or the format on, words are data."""
+    """(the variables a printf argv sets: its -v's before the format, also written -vNAME, from `--` or the format on words being data; whether
+    its format assigns the words after it through %n: True for a written-out format holding one, None for a format not written out)."""
     names, i = set(), 1
     while i < len(argv) - 1 and argv[i][:2] == '-v':
         names.add(_name(argv[i + 1] if argv[i] == '-v' else argv[i][2:]))
         i += 2 if argv[i] == '-v' else 1
-    return names
+    fmt = argv[i + (argv[i:i + 1] == ['--']):][:1]
+    if not fmt:
+        return names, False
+    return names, bool(re.search(r"(?<!%)(?:%%)*%[-+ #0'\d.*]*[hlLqjzt]*n", fmt[0])) if _written(fmt[0]) else None  # %% is no conversion
 
 
 def _effects(tree, src):
@@ -226,7 +235,7 @@ def _effects(tree, src):
     typeset, D+=x, D[1]=x), by a command's own `D=x` for a function or a shell's script to read or a declaring builtin to keep, which `D=x cmd` for any
     other cmd is not, by a builtin that sets it (read, mapfile, printf -v, unset, getopts, wait -p), ${D:=x} or an arithmetic assignment ((( )), $(( )),
     let); the parameters after `set --` or a shift that isn't a statement of a function's own { }, with a number or nothing (Where.step's); eval,
-    source, . and a trap whose action may change a variable or the dir (_trap_keeps) may set any. A trap's action written out as one word is parsed
+    source, ., a printf whose written-out format holds %n and a trap whose action may change a variable or the dir (_trap_keeps) may set any. A trap's action written out as one word is parsed
     only to tell that; other quoted text and heredoc bodies are words, never read as commands."""
     out, shifts, funcs, envs, traps, todo = {}, set(), set(), [], [], [(tree, None, False)]  # each node, the statement it is part of, and whether it is in a function's body
     while todo:
@@ -256,7 +265,8 @@ def _effects(tree, src):
             if name in SETTERS:
                 names.update(map(_name, argv[1:]))
             elif name == 'printf':
-                names.update(_printf_sets(argv))
+                names.update((p := _printf_sets(argv))[0])
+                out[stmt][1] = out[stmt][1] or p[1] is True
         elif cmd.get('Type') == 'DeclClause':
             args = cmd.get('Args') or []
             variant = cmd['Variant']['Value']
@@ -285,13 +295,12 @@ STATEFUL = (*SETTERS, *DECLARING, 'cd', 'pushd', 'popd', 'eval', 'source', '.', 
 
 def _trap_keeps(a, funcs):
     """Whether a trap with operands a leaves every variable and the dir as they are: `trap -`, `trap ''`, -p, -l, no action, or an action written
-    out as one word that assigns nothing and calls no STATEFUL builtin, no printf -v, no function funcs or the action declares, and no command named by an
+    out as one word that assigns nothing and calls no STATEFUL builtin, no printf that may set a name (_printf_sets), no function funcs or the action declares, and no command named by an
     expansion."""
-    written = lambda w: all(p[0] == 'lit' for p in w.parts) and not re.search(r'[{*?[~]', w.bare)  # no expansion, brace, glob or tilde
     a = a[1:] if a[:1] == ['--'] else a
     if not a or a[0] in ('-', '') or re.fullmatch(r'-[lp]+', a[0]):
         return True
-    if not written(a[0]):
+    if not _written(a[0]):
         return False
     try: tree = _tree(a[0])
     except Exception: return False
@@ -312,11 +321,11 @@ def _trap_keeps(a, funcs):
             return False
         if cmd.get('Type') == 'CallExpr':
             argv = [_word(w, src) for w in cmd.get('Args') or []]
-            if cmd.get('Assigns') or argv and argv[0] != '[' and not written(argv[0]):  # [ is the test builtin, not a glob
+            if cmd.get('Assigns') or argv and argv[0] != '[' and not _written(argv[0]):  # [ is the test builtin, not a glob
                 return False
             if any(x[:1] and (x[0] in STATEFUL or x[0] in funcs) for x in (argv, prog(argv))):
                 return False
-            if prog(argv)[:1] == ['printf'] and (_printf_sets(prog(argv)) or not all(map(written, prog(argv)[1:2]))):  # an option it can't read may be -v
+            if prog(argv)[:1] == ['printf'] and _printf_sets(prog(argv)) != (set(), False):  # sets a name, or its format may
                 return False
     return True
 
