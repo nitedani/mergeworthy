@@ -211,13 +211,15 @@ def _name(w):
     return m and m[0]
 
 
-def _effects(tree, src):
-    """What each statement sets where Where's walk can't follow, by its id: (the names, whether it may set any), read from its syntax. A name is set
+def _effects(tree, src, walked=True):
+    """What each statement sets where Where's walk can't follow, by its id: (the names, whether it may set any), read from its syntax; walked: whether
+    Where walks the tree's commands, else every assignment counts (a trap's action, run where Where can't follow). A name is set
     so when assigned other than by a command of only `NAME=value` words, or those after export, readonly, declare or a function's local (export -n D=x,
     typeset, D+=x, D[1]=x), by a command's own `D=x` for a function or a shell's script to read or a declaring builtin to keep, which `D=x cmd` for any
     other cmd is not, by a builtin that sets it (read, mapfile, printf -v, unset, getopts, wait -p), ${D:=x} or an arithmetic assignment ((( )), $(( )),
-    let); the parameters after `set --` or a shift that isn't a statement of a function's own { }, with a number or nothing (Where.step's); eval,
-    source, . and trap may set any. Heredoc bodies and quoted text are words, never read as commands."""
+    let); the parameters after `set --` or a shift that isn't a statement of a function's own { }, with a number or nothing (Where.step's); what a
+    trap's action sets, read as commands when it is one word with no expansion, else any; eval, source and . may set any. Heredoc bodies and other
+    quoted text are words, never read as commands."""
     out, shifts, funcs, envs, todo = {}, set(), set(), [], [(tree, None, False)]  # each node, the statement it is part of, and whether it is in a function's body
     while todo:
         y, stmt, body = todo.pop()
@@ -229,15 +231,19 @@ def _effects(tree, src):
         stmt = id(y) if 'Cmd' in y else stmt
         names = out.setdefault(stmt, [set(), False])[0]
         cmd, t = y.get('Cmd') or {}, y.get('Type')
-        plain = lambda assigns: not y.get('Redirs') and not any(a.get('Index') or a.get('Append') or a.get('Naked') for a in assigns)  # Where.step's: D=x, not D[1]=x, D+=x or D=x >f
+        plain = lambda assigns: walked and not y.get('Redirs') and not any(a.get('Index') or a.get('Append') or a.get('Naked') for a in assigns)  # Where.step's: D=x, not D[1]=x, D+=x or D=x >f
         if cmd.get('Type') == 'CallExpr':
             assigns = [a['Name']['Value'] for a in cmd.get('Assigns') or [] if a.get('Name')]
             argv = prog([_word(w, src) for w in cmd.get('Args') or []])
             if cmd.get('Args'): envs.append((stmt, assigns, argv))
             elif not plain(cmd.get('Assigns') or []): names.update(assigns)
             name = os.path.basename(argv[0]) if argv else ''
-            if name in ('eval', 'source', '.', 'trap'):
+            if name in ('eval', 'source', '.'):
                 out[stmt][1] = True
+            if name == 'trap':
+                n = _trapped(argv[1:])
+                names.update(n or ())
+                out[stmt][1] = out[stmt][1] or n is None
             if name == 'shift' and (id(y) not in shifts or len(argv) > 2 or argv[1:] and not argv[1].isdigit()) or \
                     name == 'set' and any(x in ('-', '--') or x[:1] not in ('-', '+') and not re.fullmatch(r'[-+]\w*o', argv[i]) for i, x in enumerate(argv[1:])):
                 names.update(PARAMS)
@@ -254,6 +260,8 @@ def _effects(tree, src):
             names.add(y['Param']['Value'])
         if t in ('BinaryArithm', 'UnaryArithm') and y.get('Op') in ASSIGNS and (y.get('X') or {}).get('Type') == 'Word':
             names.add(_name(_word(y['X'], src)))
+        if t == 'ForClause' and not walked:
+            names.add(((y.get('Loop') or {}).get('Name') or {}).get('Value'))
         if t == 'FuncDecl':
             funcs.add(y['Name']['Value'])
         if t == 'FuncDecl' and y['Body']['Cmd'].get('Type') == 'Block':
@@ -263,6 +271,18 @@ def _effects(tree, src):
         if argv[:1] and (argv[0] in funcs or argv[0] in DECLARING) or _nested(argv) is not None or reads_stdin(argv):
             out[stmt][0].update(assigns)
     return {k: (frozenset(n - {None}), a) for k, (n, a) in out.items() if k is not None and (n - {None} or a)}
+
+
+def _trapped(a):
+    """The names a trap's action sets when bash runs it (_effects'), None for any: none for `trap -`, `trap ''`, -p, -l or no action."""
+    a = a[1:] if a[:1] == ['--'] else a
+    if not a or a[0] in ('-', '') or re.fullmatch(r'-[lp]+', a[0]):
+        return set()
+    if any(p[0] != 'lit' for p in a[0].parts):
+        return None
+    try: fx = _effects(_tree(a[0]), a[0].encode(), False).values()
+    except Exception: return None
+    return None if any(x for _, x in fx) else {n for ns, _ in fx for n in ns}
 
 
 def _passed(s, src):
@@ -395,15 +415,20 @@ def _nested(t):
     return None
 
 
+def _tree(cmd):
+    """cmd's syntax tree as shfmt reads it; ValueError when it doesn't parse."""
+    r = subprocess.run([os.path.join(_deps(), 'bin', 'shfmt'), '--to-json', '-ln', 'bash'], input=cmd.encode(), capture_output=True, timeout=60)
+    if r.returncode:
+        raise ValueError('bash syntax error at ' + r.stderr.decode(errors='replace').strip().replace('<standard input>:', ''))
+    return json.loads(r.stdout)
+
+
 def parse(cmd, depth=0, scopes=(), loop=False):
     """(segments, error): the argv of every simple command cmd runs, each a Seg (in scopes, loop: all of them), command substitutions and
     the scripts of `bash -c` and `eval` included; error is '' when it parsed, else why not (the segments are then _rough's, each in a
     conditional scope of its own)."""
     try:
-        r = subprocess.run([os.path.join(_deps(), 'bin', 'shfmt'), '--to-json', '-ln', 'bash'], input=cmd.encode(), capture_output=True, timeout=60)
-        if r.returncode:
-            raise ValueError('bash syntax error at ' + r.stderr.decode(errors='replace').strip().replace('<standard input>:', ''))
-        tree = json.loads(r.stdout)
+        tree = _tree(cmd)
         segs, err = _segments(tree, cmd.encode(), depth, _effects(tree, cmd.encode()))
     except ValueError as e:  # also a JSON error
         segs, err = _unparsed(cmd), str(e)
