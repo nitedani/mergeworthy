@@ -211,16 +211,15 @@ def _name(w):
     return m and m[0]
 
 
-def _effects(tree, src, walked=True):
-    """What each statement sets where Where's walk can't follow, by its id: (the names, whether it may set any), read from its syntax; walked: whether
-    Where walks the tree's commands, else every assignment counts (a trap's action, run where Where can't follow). A name is set
+def _effects(tree, src):
+    """What each statement sets where Where's walk can't follow, by its id: (the names, whether it may set any), read from its syntax. A name is set
     so when assigned other than by a command of only `NAME=value` words, or those after export, readonly, declare or a function's local (export -n D=x,
     typeset, D+=x, D[1]=x), by a command's own `D=x` for a function or a shell's script to read or a declaring builtin to keep, which `D=x cmd` for any
     other cmd is not, by a builtin that sets it (read, mapfile, printf -v, unset, getopts, wait -p), ${D:=x} or an arithmetic assignment ((( )), $(( )),
-    let); the parameters after `set --` or a shift that isn't a statement of a function's own { }, with a number or nothing (Where.step's); what a
-    trap's action sets, read as commands when it is one word with no expansion and changes no dir, else any; eval, source and . may set any. Heredoc
-    bodies and other quoted text are words, never read as commands."""
-    out, shifts, funcs, envs, todo = {}, set(), set(), [], [(tree, None, False)]  # each node, the statement it is part of, and whether it is in a function's body
+    let); the parameters after `set --` or a shift that isn't a statement of a function's own { }, with a number or nothing (Where.step's); eval,
+    source, . and a trap whose action may change a variable or the dir (_trap_keeps) may set any. Heredoc bodies and quoted text are words, never read
+    as commands."""
+    out, shifts, funcs, envs, traps, todo = {}, set(), set(), [], [], [(tree, None, False)]  # each node, the statement it is part of, and whether it is in a function's body
     while todo:
         y, stmt, body = todo.pop()
         if isinstance(y, list):
@@ -231,19 +230,17 @@ def _effects(tree, src, walked=True):
         stmt = id(y) if 'Cmd' in y else stmt
         names = out.setdefault(stmt, [set(), False])[0]
         cmd, t = y.get('Cmd') or {}, y.get('Type')
-        plain = lambda assigns: walked and not y.get('Redirs') and not any(a.get('Index') or a.get('Append') or a.get('Naked') for a in assigns)  # Where.step's: D=x, not D[1]=x, D+=x or D=x >f
+        plain = lambda assigns: not y.get('Redirs') and not any(a.get('Index') or a.get('Append') or a.get('Naked') for a in assigns)  # Where.step's: D=x, not D[1]=x, D+=x or D=x >f
         if cmd.get('Type') == 'CallExpr':
             assigns = [a['Name']['Value'] for a in cmd.get('Assigns') or [] if a.get('Name')]
             argv = prog([_word(w, src) for w in cmd.get('Args') or []])
             if cmd.get('Args'): envs.append((stmt, assigns, argv))
             elif not plain(cmd.get('Assigns') or []): names.update(assigns)
             name = os.path.basename(argv[0]) if argv else ''
-            if name in ('eval', 'source', '.') or not walked and name in ('cd', 'pushd', 'popd'):  # a trap's cd moves the dir where Where can't follow
+            if name in ('eval', 'source', '.'):
                 out[stmt][1] = True
             if name == 'trap':
-                n = _trapped(argv[1:])
-                names.update(n or ())
-                out[stmt][1] = out[stmt][1] or n is None
+                traps.append((stmt, argv[1:]))
             if name == 'shift' and (id(y) not in shifts or len(argv) > 2 or argv[1:] and not argv[1].isdigit()) or \
                     name == 'set' and any(x in ('-', '--') or x[:1] not in ('-', '+') and not re.fullmatch(r'[-+]\w*o', argv[i]) for i, x in enumerate(argv[1:])):
                 names.update(PARAMS)
@@ -260,8 +257,6 @@ def _effects(tree, src, walked=True):
             names.add(y['Param']['Value'])
         if t in ('BinaryArithm', 'UnaryArithm') and y.get('Op') in ASSIGNS and (y.get('X') or {}).get('Type') == 'Word':
             names.add(_name(_word(y['X'], src)))
-        if t == 'ForClause' and not walked:
-            names.add(((y.get('Loop') or {}).get('Name') or {}).get('Value'))
         if t == 'FuncDecl':
             funcs.add(y['Name']['Value'])
         if t == 'FuncDecl' and y['Body']['Cmd'].get('Type') == 'Block':
@@ -270,19 +265,49 @@ def _effects(tree, src, walked=True):
     for stmt, assigns, argv in envs:
         if argv[:1] and (argv[0] in funcs or argv[0] in DECLARING) or _nested(argv) is not None or reads_stdin(argv):
             out[stmt][0].update(assigns)
+    for stmt, a in traps:  # after the walk, which has then met every function the line declares
+        out[stmt][1] = out[stmt][1] or not _trap_keeps(a, funcs)
     return {k: (frozenset(n - {None}), a) for k, (n, a) in out.items() if k is not None and (n - {None} or a)}
 
 
-def _trapped(a):
-    """The names a trap's action sets when bash runs it (_effects'), None for any: none for `trap -`, `trap ''`, -p, -l or no action."""
+# Builtins that set variables or change the dir, or run text as commands (a trap's action reading as one of them may set any)
+STATEFUL = ('cd', 'pushd', 'popd', 'eval', 'source', '.', 'read', 'mapfile', 'readarray', 'printf', 'getopts', 'wait', 'unset', 'set', 'shift', 'let',
+            'declare', 'typeset', 'local', 'export', 'readonly', 'alias', 'enable', 'builtin', 'exec', 'trap')
+
+
+def _trap_keeps(a, funcs):
+    """Whether a trap with operands a leaves every variable and the dir as they are: `trap -`, `trap ''`, -p, -l, no action, or an action written
+    out as one word that assigns nothing and calls no STATEFUL builtin, no function funcs or the action declares, and no command named by an expansion."""
+    written = lambda w: all(p[0] == 'lit' for p in w.parts) and not re.search(r'[{*?[~]', w.bare)  # no expansion, brace, glob or tilde
     a = a[1:] if a[:1] == ['--'] else a
     if not a or a[0] in ('-', '') or re.fullmatch(r'-[lp]+', a[0]):
-        return set()
-    if any(p[0] != 'lit' for p in a[0].parts):
-        return None
-    try: fx = _effects(_tree(a[0]), a[0].encode(), False).values()
-    except Exception: return None
-    return None if any(x for _, x in fx) else {n for ns, _ in fx for n in ns}
+        return True
+    if not written(a[0]):
+        return False
+    try: tree = _tree(a[0])
+    except Exception: return False
+    nodes, todo, src = [], [tree], a[0].encode()
+    while todo:
+        y = todo.pop()
+        if isinstance(y, (dict, list)):
+            nodes.append(y)
+            todo += y if isinstance(y, list) else y.values()
+    funcs = set(funcs) | {y['Name']['Value'] for y in nodes if isinstance(y, dict) and y.get('Type') == 'FuncDecl'}
+    for y in nodes:
+        if not isinstance(y, dict):
+            continue
+        t, cmd = y.get('Type'), y.get('Cmd') or {}
+        if t in ('ForClause', 'LetClause', 'CoprocClause') or cmd.get('Type') in ('DeclClause', 'LetClause', 'CoprocClause') or \
+                t == 'ParamExp' and (y.get('Exp') or {}).get('Op') in ('=', ':=') or t in ('BinaryArithm', 'UnaryArithm') and y.get('Op') in ASSIGNS or \
+                any(((r.get('N') or {}).get('Value') or '')[:1] == '{' for r in y.get('Redirs') or []):  # {fd}>file sets fd
+            return False
+        if cmd.get('Type') == 'CallExpr':
+            argv = [_word(w, src) for w in cmd.get('Args') or []]
+            if cmd.get('Assigns') or argv and not written(argv[0]):
+                return False
+            if any(x[:1] and (x[0] in STATEFUL or x[0] in funcs) for x in (argv, prog(argv))):
+                return False
+    return True
 
 
 def _passed(s, src):
