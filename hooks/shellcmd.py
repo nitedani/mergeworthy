@@ -572,11 +572,12 @@ def _repos_below(folders):
 
 
 class Many(Maybe):
-    """A variable's value that Where.values alone reads: the values it may hold here (vals), or Unknown; ok: (the statement that set it, the
-    values it holds once that statement exited 0), or None. As a str it is the text as written, so each other reader of a Maybe sees what it saw."""
-    def __new__(cls, text, vals, ok=None):
+    """A variable's value that Where.values reads, and Where._before its end: the values it may hold here (vals), or Unknown; ok: (the statement that set it, the
+    values it holds once that statement exited 0), or None; end: for Unknown vals, what Where._before gives for the assigned word, or None.
+    As a str it is the text as written, so each other reader of a Maybe sees what it saw."""
+    def __new__(cls, text, vals, ok=None, end=None):
         m = super().__new__(cls, text)
-        m.vals, m.ok = vals, ok
+        m.vals, m.ok, m.end = vals, ok, end
         return m
 
 
@@ -646,14 +647,15 @@ class Where:
     def reach(self, w, redirect=False):
         """files(w) for a check that reads only the folder a written file lands in: a folder name holding a piece beside other text, which
         can't make it . or .., stands for each existing folder its pattern matches and for a new one, a folder of the same parent. A word
-        with a part it can't list reaches the folder before that part, a Below, and each repo found below one outside any repo (_repos_below):
+        with a part it can't list reaches the folder before that part, or before the computed part of the value a variable it starts with was
+        assigned, a Below, and each repo found below one outside any repo (_repos_below):
         text after a folder leaves it only through a `..` or a symlink, which the walk follows, so a computed part holding a `..` at run time
         is the write this doesn't check. Still an Unknown when the word starts with that part, a literal `..` follows it, bash may split it
         (redirect: a redirect target, which bash doesn't write once split), or the walk gives up."""
         vals = self.values(w)
         below = isinstance(vals, Unknown)
         if below:
-            vals = self._before(w, redirect)
+            vals = self._before(w, redirect, vals)
             if isinstance(vals, Unknown):
                 return vals
         out = []
@@ -673,19 +675,25 @@ class Where:
         found, way_out = _repos_below(out), self._way_out(w)
         return Unknown(found + way_out) if isinstance(found, Unknown) else [*map(Below, out), *(Walked(x, way_out) for x in found)]
 
-    def _before(self, w, redirect):
-        """The folders, each ending in /, standing before the first part of word w it can't list; values(w)'s Unknown when the word may
-        start with that part, else an Unknown saying why the text after it may leave them."""
+    def _before(self, w, redirect, default):
+        """The folders, each ending in /, standing before the first part of word w it can't list, or for a word starting with a variable and
+        only literal text after it, those of the variable's value (Many.end); default when no folder does, else an Unknown saying why the text after it may leave them."""
         w = _plain(w)
         i = self._unlisted(w)
-        heads = self.values(Word(w.written[:i], w.parts[:i]))
-        if isinstance(heads, Unknown) or '' in heads:
-            return self.values(w)
-        if '..' in ''.join(p[1] if p[0] == 'lit' else PIECE for p in w.parts[i:]).split('/'):
+        if i:
+            heads = self.values(Word(w.written[:i], w.parts[:i]))
+            heads = None if isinstance(heads, Unknown) or '' in heads else [h[:h.rfind('/') + 1] or './' for h in heads]
+        else:
+            var = w.parts[0][0] == 'var' and all(p[0] == 'lit' for p in w.parts[1:]) and self.vars.get(w.parts[0][1])
+            heads = getattr(var, 'end', None)
+        if heads is None or isinstance(heads, Unknown):
+            return default if heads is None else heads
+        known = [v for p in w.parts[i + 1:] if p[0] != 'lit' and not isinstance(v := self._part(*p), Unknown)]
+        if '..' in ''.join(p[1] if p[0] == 'lit' else PIECE for p in w.parts[i:]).split('/') or any('..' in x.split('/') for v in known for x in v):
             return Unknown('a `..` after its computed part may leave the folder before it')
         if w.splits and not redirect:
             return Unknown('bash may split its computed part into other paths: quote it')
-        return tuple(dict.fromkeys(h[:h.rfind('/') + 1] or './' for h in heads))
+        return tuple(dict.fromkeys(heads))
 
     def _unlisted(self, w):
         """The index of the first part of Word w it can't list, 0 when there is none."""
@@ -1091,7 +1099,8 @@ class Where:
                 self.passed = words is t and len(t) == 1  # D=$(x) exits as x does: what runs only after it exited 0 reads x's output
                 ok = self.passed and self.values(v)
                 self.passed = False
-                self.vars[n] = text if vals == (text,) else Many(text, vals, ok and not isinstance(ok, Unknown) and ok != vals and (t.stmt, ok) or None)
+                end = self._before(v, True, None) if isinstance(vals, Unknown) else None  # bash doesn't split an assigned value
+                self.vars[n] = text if vals == (text,) else Many(text, vals, ok and not isinstance(ok, Unknown) and ok != vals and (t.stmt, ok) or None, end)
                 self.main_vars[n] = main if None not in [self._read(p, False) for p in v.parts] else Maybe(main)
                 self.changed(n)
             if self.in_body(): self.func_vars.update(x.split('=', 1)[0] for x in words)
