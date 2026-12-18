@@ -688,13 +688,8 @@ class Where:
             heads = getattr(var, 'end', None)
         if heads is None or isinstance(heads, Unknown):
             return default if heads is None else heads
-        tails = ('',)
-        for p in w.parts[i:]:  # each part read with the values the walk knows, a piece where it knows none
-            vals = self._part(*p)
-            tails = tuple(a + b for a in tails for b in ((PIECE,) if isinstance(vals, Unknown) else vals))
-            if len(tails) > CAP:
-                return CAPPED
-        if any('..' in t.split('/') for t in tails):
+        known = [v for p in w.parts[i + 1:] if p[0] != 'lit' and not isinstance(v := self._part(*p), Unknown)]
+        if '..' in ''.join(p[1] if p[0] == 'lit' else PIECE for p in w.parts[i:]).split('/') or any('..' in x.split('/') for v in known for x in v):
             return Unknown('a `..` after its computed part may leave the folder before it')
         if w.splits and not redirect:
             return Unknown('bash may split its computed part into other paths: quote it')
