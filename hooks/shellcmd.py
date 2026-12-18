@@ -572,7 +572,7 @@ def _repos_below(folders):
 
 
 class Many(Maybe):
-    """A variable's value that Where.values alone reads: the values it may hold here (vals), or Unknown; ok: (the statement that set it, the
+    """A variable's value that Where.values reads, and Where._before its end: the values it may hold here (vals), or Unknown; ok: (the statement that set it, the
     values it holds once that statement exited 0), or None; end: for Unknown vals, what Where._before gives for the assigned word, or None.
     As a str it is the text as written, so each other reader of a Maybe sees what it saw."""
     def __new__(cls, text, vals, ok=None, end=None):
@@ -677,14 +677,14 @@ class Where:
 
     def _before(self, w, redirect, default):
         """The folders, each ending in /, standing before the first part of word w it can't list, or for a word starting with a variable and
-        no / after it, those of the variable's value (Many.end); default when no folder does, else an Unknown saying why the text after it may leave them."""
+        only literal text after it, those of the variable's value (Many.end); default when no folder does, else an Unknown saying why the text after it may leave them."""
         w = _plain(w)
         i = self._unlisted(w)
         if i:
             heads = self.values(Word(w.written[:i], w.parts[:i]))
             heads = None if isinstance(heads, Unknown) or '' in heads else [h[:h.rfind('/') + 1] or './' for h in heads]
         else:
-            var = w.parts[0][0] == 'var' and not any(p[0] == 'lit' and '/' in p[1] for p in w.parts[1:]) and self.vars.get(w.parts[0][1])
+            var = w.parts[0][0] == 'var' and all(p[0] == 'lit' for p in w.parts[1:]) and self.vars.get(w.parts[0][1])
             heads = getattr(var, 'end', None)
         if heads is None or isinstance(heads, Unknown):
             return default if heads is None else heads
