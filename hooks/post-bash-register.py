@@ -76,9 +76,9 @@ for s in where.walk(segs):
     new = [os.path.join(cwd, os.path.expanduser(where.expand(f))) for f in new_post_drafts(s)]
     adds = (discussion_post(s) or ('',))[0] == 'add'
     discussed = discussed or adds
-    post = (tg[0], tg[1], where.dir, tg[2] if len(tg) > 2 else None) if (tg := target(s, where.dir)) else None
+    post = (tg[0], tg[1], where.dir or None, tg[2] if len(tg) > 2 else None) if (tg := target(s, where.dir or None)) else None
     if post: posts.append(post); sent.append((post, new))
-    if post and (o := opened(s, where.dir)): creates.append((o[0], post))
+    if post and (o := opened(s, where.dir or None)): creates.append((o[0], post))
     # a pipe hides the post's exit: only the URL it printed says it was created
     if not s.piped or (post and any(wrote(post, th) for th in threads(out))) or (adds and re.search(r'github\.com/\S+/discussions/\d+#discussioncomment', out)):
         drafts += new

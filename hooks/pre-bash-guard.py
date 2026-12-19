@@ -299,7 +299,7 @@ def known(d, word=None):
         if err:
             why, fix = err, '' if 'shell parser' in err else ": backticks or `$(` in an unquoted heredoc usually cause it, so quote its delimiter (`<<'EOF'`) or escape them"
         elif d is None or isinstance(d, shellcmd.Lost):
-            why, fix = where.lost if d is None else d, ": cd to an absolute path first (`cd /abs/dir && <command>`), or pass absolute paths"
+            why, fix = where.dir if d is None else d, ": cd to an absolute path first (`cd /abs/dir && <command>`), or pass absolute paths"
         else:
             why, fix = d, ''
         block(f"can't tell which dir {'this command runs in' if word is None else f'`{word}` lands in'} ({why}), so its checks can't run{fix}")
@@ -1710,7 +1710,7 @@ worktrees = set()  # the folders a `git worktree add` in this command makes
 launches = []  # the review outputs of the reviewers this command starts (check)
 records = {}  # each `pr-steps approach|preflight ...` walked so far, by its statement (Seg.stmt): the record it writes
 for s in where.walk(segs):
-    run_dir, has_cd = where.dir, where.moved
+    run_dir, has_cd = where.dir or None, where.moved
     if run_dir is not None and (a := script(prog(s)))[:1] and os.path.basename(a[0]) == 'pr-steps' and a[1:2] in (['approach'], ['preflight']) and a[2:]:
         records[id(s.stmt)] = branch_record(run_dir, a[1])
     if run_dir is not None and prog(s)[:2] == ['git', 'clone'] and (ops := [where.expand(x) for x in operands(prog(s)[2:]) if not x.startswith('-')]):

@@ -86,7 +86,7 @@ def bash_actions(cmd, cwd='.'):
             elif sub == 'comment' or (sub == 'edit' and text) or (sub == 'close' and opt(rest, ['--comment', '-c'])):
                 out.append('a post in a thread')
         elif name == 'gh' and a[:1] == ['api']:
-            method, ep, fields, inputs, posts = api_call(a[1:], where.dir)
+            method, ep, fields, inputs, posts = api_call(a[1:], where.dir or None)
             if not posts:
                 continue
             if ep == 'graphql':
