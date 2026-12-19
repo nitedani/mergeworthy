@@ -4522,6 +4522,8 @@ check "a shell's script is judged command by command: reading code passes, here,
   "$(sgb "bash -c 'pytest tests/test_x.py'") $(sgb "docker exec c bash -c 'cat /app/x.py'") $(sgb $'ssh host bash -s <<\'SH\'\ngrep foo x.py\nSH') $(sgb $'cat <<\'SH\' | bash\ncat x.py\nSH')"
 check "BLOCK: a shell's script that writes code, here, in docker exec and over ssh" "2 2 2" \
   "$(sgb "bash -c 'sed -i s/a/b/ x.py'") $(sgb "docker exec c sh -c 'echo x > /app/x.py'") $(sgb $'ssh host bash -s <<\'SH\'\nsed -i s/a/b/ x.py\nSH')"
+check "BLOCK: a write run in a guest or pod, also behind ssh; reading there passes" "2 2 2 0" \
+  "$(sgb $'ssh pve \'pct exec 105 -- python3 -I -c "open(\\"/opt/x.py\\",\\"w\\")"\'') $(sgb 'kubectl exec -n ns pod -- sed -i s/a/b/ /app/x.py') $(sgb 'docker compose exec web sed -i s/a/b/ /app/x.py') $(sgb 'pct exec 105 -- cat /opt/x.py')"
 sg_tr "$T/sg.jsonl" skill:mergeworthy:delegate skill:mergeworthy:rules skill:mergeworthy:code
 check "the Agent tool passes once delegate was opened" 0 "$(sg Agent '{"prompt":"x"}')"
 check "a code edit, here and over ssh, passes once code was opened" "0 0" "$(sg Edit '{"file_path":"/tmp/x.py"}') $(sgb 'ssh host sed -i s/a/b/ x.py')"

@@ -44,7 +44,7 @@ ACTIONS = {
     'starting an agent':     ('delegate',),
     'editing a brief or prompt file': ('delegate',),
     'editing a skill or rules file':  ('rules',),
-    'editing code':          ('code',),                     # an edit or command writing a source file, here, over ssh or in docker
+    'editing code':          ('code',),                     # an edit or command writing a source file, here, over ssh or in a container or guest
 }
 TEXT = ('--body', '-b', '--body-file', '-F', '--title', '-t')  # an issue edit that changes what a person reads
 # A source file by its name alone, as a path on another host can be told by nothing else; drafts, notes and logs aren't.
@@ -68,11 +68,15 @@ def rows():
     return {m.group(2): m.group(1) for m in re.finditer(r'^\|\s*(.+?)\s*\|\s*`mergeworthy:([\w-]+)`\s*\|', text, re.M)}
 
 
-def docker_cmd(t):
-    """The argv a `docker exec` or `docker run [options] <container or image> <command...>` (argv t, after prog) runs in the container; [] else."""
-    if not t or os.path.basename(t[0]) != 'docker' or t[1:2] not in (['exec'], ['run']):
+def exec_cmd(t):
+    """The argv a container or guest runs for t (after prog): `docker|podman exec|run [options] <container or image> <command...>`,
+    `docker compose exec [options] <service> <command...>`, `pct exec <id> [--] <command...>`, `kubectl exec ... -- <command...>`; [] else."""
+    name = os.path.basename(t[0]) if t else ''
+    if name in ('pct', 'kubectl') and t[1:2] == ['exec']:
+        return t[t.index('--') + 1:] if '--' in t else t[3:] if name == 'pct' else []
+    i = 3 if name == 'docker' and t[1:3] == ['compose', 'exec'] else 2 if name in ('docker', 'podman') and t[1:2] in (['exec'], ['run']) else 0
+    if not i:
         return []
-    i = 2
     while i < len(t) and t[i].startswith('-'):
         i += 2 if re.fullmatch(r'-[euwvplhm]|--(?!(rm|init|privileged|interactive|tty|detach|read-only)$)[\w-]+', t[i]) else 1
     return t[i + 1:]
@@ -92,14 +96,14 @@ def changes(t, fed):
 
 def edits(s, fed, expand):
     """Simple command s, fed the text fed, writes a source file: one is among its written files (expand reads each word), or it changes files
-    and names one in its words, heredoc or what it is fed. The script a shell is given (-c, or fed on stdin) and what ssh or docker runs are
+    and names one in its words, heredoc or what it is fed. The script a shell is given (-c, or fed on stdin) and what ssh or exec_cmd runs are
     judged command by command, the latter fed what they are fed."""
     t, fed = prog(s), '\n'.join(x for x in (s.heredoc, fed) if x)
     if any(CODE.search(expand(x)) for x in written_files(t)):
         return True
     if t and os.path.basename(t[0]) in SHELLS:
         return any_edits(segments(_nested(t) if _nested(t) is not None else fed if reads_stdin(t) else ''), '')
-    if remote := ssh_remote(t) or ([Seg(d)] if (d := docker_cmd(t)) else []):
+    if remote := ssh_remote(t) or ([Seg(d)] if (d := exec_cmd(t)) else []):
         return any_edits(remote, fed)
     return changes(t, fed) and bool(NAMES_CODE.search(' '.join([*t, fed])))
 
