@@ -6296,6 +6296,9 @@ MH3="$T/agy-mem-hand3"; st "$AG/hold3.jsonl" "${OLD[@]}"; ev2 hold3; hinit "$MH3
 st "$AG/hnew3.jsonl" "$(hand thread-hand3)" "PLANNER_RESPONSE:Unread new answer"; ev2 hnew3
 check "agy: a refresh that read the old conversation to its end before the handoff: not behind (no one typed since), and the next prep has the new answer" \
   "False 0 Unread new answer" "$(mem_at "$MH3" "$h4")"
+st "$AG/hnew3.jsonl" "$(hand thread-hand3)" "PLANNER_RESPONSE:Unread new answer" $'USER_INPUT:<t3_code_instructions>\n## T3 Code interaction mode: Default\n</t3_code_instructions>\n\n<user_request>\nKeep the old API.\n</user_request><runtime_info>In case you\'re asked: you are running in T3 Code.</runtime_info>'; ev2 hnew3
+check "agy: an owner's message T3 sent, in T3's wrapping inside agy's tag, makes it behind, and prep has the typed text alone" \
+  "True 0 Unread new answer|Keep the old API." "$(mem_at "$MH3" "$h4")"
 times() { python3 -c 'import json, sys; print(" ".join(json.loads(l)["timestamp"] for l in open(sys.argv[1])))' "$HOME/.mergeworthy/agy/hold.jsonl"; }
 t1=$(times); ev2 hold
 check "agy: rebuilding the transcript at a later event keeps every entry's time, each after the one before" "same yes" \
