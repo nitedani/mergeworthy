@@ -16,6 +16,15 @@
     ],
     "PreToolUse": [
       {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/run pre-answer-gate.py",
+            "timeout": 600
+          }
+        ]
+      },
+      {
         "matcher": "^(Bash|Agent|Task|Write|Edit|MultiEdit|NotebookEdit|mcp__.*(delegate_task|t3_thread_launch|create_threads))$",
         "hooks": [
           {

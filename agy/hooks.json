@@ -3,7 +3,7 @@
     "SessionStart": [{"type": "command", "command": "python3 ../hooks/agy.py SessionStart", "timeout": 600}],
     "PreToolUse": [
       {
-        "matcher": "^(run_command|write_file|edit_file|swarm|call_mcp_tool|mcp_.*(delegate_task|t3_thread_launch|create_threads|tool_call))$",
+        "matcher": ".*",
         "hooks": [{"type": "command", "command": "python3 ../hooks/agy.py PreToolUse", "timeout": 600}]
       }
     ],
