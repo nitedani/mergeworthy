@@ -80,11 +80,9 @@ def docker_cmd(t):
 
 def changes(t, fed):
     """Argv t (after prog), fed the text fed (a heredoc or what is piped into it), is a program that changes files (WRITERS); an interpreter
-    running a script file it names (`python3 x.py`, `bash tests/all.sh`) is not one."""
+    running a script file it names (`python3 x.py`) is not one."""
     name, a = (os.path.basename(t[0]), t[1:]) if t else ('', [])
     ops = operands(a)
-    if name in SHELLS:
-        return _nested(t) is not None or bool(fed) and reads_stdin(t)
     if name == 'perl' and in_place(a):
         return True
     if (lang := re.sub(r'[\d.]+$', '', name)) in INLINE:
@@ -94,25 +92,33 @@ def changes(t, fed):
 
 def edits(s, fed, expand):
     """Simple command s, fed the text fed, writes a source file: one is among its written files (expand reads each word), or it changes files
-    and names one in its words, heredoc or what it is fed; each command ssh or docker runs is judged so, fed what they are fed."""
-    t, fed = prog(s), s.heredoc + fed
+    and names one in its words, heredoc or what it is fed. The script a shell is given (-c, or fed on stdin) and what ssh or docker runs are
+    judged command by command, the latter fed what they are fed."""
+    t, fed = prog(s), '\n'.join(x for x in (s.heredoc, fed) if x)
     if any(CODE.search(expand(x)) for x in written_files(t)):
         return True
+    if t and os.path.basename(t[0]) in SHELLS:
+        return any_edits(segments(_nested(t) if _nested(t) is not None else fed if reads_stdin(t) else ''), '')
     if remote := ssh_remote(t) or ([Seg(d)] if (d := docker_cmd(t)) else []):
-        piped = ''
-        for r in remote:
-            if edits(r, fed + piped, str):
-                return True
-            piped = ' '.join(prog(r)) + r.heredoc if r.piped else ''
-        return False
+        return any_edits(remote, fed)
     return changes(t, fed) and bool(NAMES_CODE.search(' '.join([*t, fed])))
+
+
+def any_edits(segs, fed):
+    """Whether one of segs, the commands of a script run elsewhere, edits() a source file, each fed fed and what the one before pipes into it."""
+    piped = ''
+    for s in segs:
+        if edits(s, '\n'.join(x for x in (fed, piped) if x), str):
+            return True
+        piped = (s.heredoc or ' '.join(prog(s)[1:])) if s.piped else ''
+    return False
 
 
 def bash_actions(cmd, cwd='.'):
     out, where, edit, piped = [], Where(cwd), False, ''
     for s in where.walk(segments(cmd)):
         edit = edit or edits(s, piped, where.expand)
-        piped = ' '.join(prog(s)) + s.heredoc if s.piped else ''  # what s writes into the next command's stdin
+        piped = (s.heredoc or ' '.join(prog(s)[1:])) if s.piped else ''  # what s writes into the next command's stdin
         t = script(prog(s))
         name = os.path.basename(t[0]) if t else ''
         a = t[1:]

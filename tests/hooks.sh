@@ -4518,6 +4518,10 @@ check "a source file named by a command that changes no file passes, though anot
   "$(sgb 'journalctl -u x | grep main.py') $(sgb 'docker logs c 2>&1 | grep app.py') $(sgb 'gh pr diff 12 | rg x.py') $(sgb 'git worktree add /w/co main && cd /w/co && rg x.py') $(sgb "ssh host 'systemctl restart x && journalctl -u x | grep app.py'")"
 check "a search, URL, API read, staging and a run of a script or suite name a source file but change none: they pass" "0 0 0 0 0 0" \
   "$(sgb 'pgrep -af tests/all.sh') $(sgb 'curl https://x/llama.cpp') $(sgb 'gh api repos/o/r/contents/x.py') $(sgb 'git add x.py') $(sgb 'python3 x.py') $(sgb 'bash tests/all.sh')"
+check "a shell's script is judged command by command: reading code passes, here, in docker exec and over ssh" "0 0 0 0" \
+  "$(sgb "bash -c 'pytest tests/test_x.py'") $(sgb "docker exec c bash -c 'cat /app/x.py'") $(sgb $'ssh host bash -s <<\'SH\'\ngrep foo x.py\nSH') $(sgb $'cat <<\'SH\' | bash\ncat x.py\nSH')"
+check "BLOCK: a shell's script that writes code, here, in docker exec and over ssh" "2 2 2" \
+  "$(sgb "bash -c 'sed -i s/a/b/ x.py'") $(sgb "docker exec c sh -c 'echo x > /app/x.py'") $(sgb $'ssh host bash -s <<\'SH\'\nsed -i s/a/b/ x.py\nSH')"
 sg_tr "$T/sg.jsonl" skill:mergeworthy:delegate skill:mergeworthy:rules skill:mergeworthy:code
 check "the Agent tool passes once delegate was opened" 0 "$(sg Agent '{"prompt":"x"}')"
 check "a code edit, here and over ssh, passes once code was opened" "0 0" "$(sg Edit '{"file_path":"/tmp/x.py"}') $(sgb 'ssh host sed -i s/a/b/ x.py')"
