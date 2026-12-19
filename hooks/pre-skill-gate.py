@@ -54,6 +54,7 @@ CODE, NAMES_CODE = re.compile(SOURCE + '$'), re.compile(r'[\w*-]' + SOURCE + r'\
 # Programs that change the files a command names: these, perl -i, git apply or am, and an interpreter given its script inline (INLINE) or on stdin;
 # sed -i and tee are judged by the files written_files reports, as their words and input name other files too
 WRITERS = {'cp', 'mv', 'install', 'scp', 'rsync', 'dd', 'patch'}
+COPIES = {('docker', 'cp'), ('pct', 'push'), ('kubectl', 'cp')}  # a copy into a container or guest
 INLINE = {'python': r'-\w*c', 'node': r'-e|--eval|-p|--print', 'bun': r'-e|--eval', 'deno': r'eval', 'ruby': r'-\w*e', 'perl': r'-\w*[eE]', 'php': r'-r'}
 UNGATED = {'finality', 'docs'}  # finality is checked by what it leaves (pre-bash-guard: pr-steps finality's plan) and its agents need delegate; no tool call tells docs apart
 
@@ -88,7 +89,7 @@ def changes(t, fed):
         return True
     if (lang := re.sub(r'[\d.]+$', '', name)) in INLINE:
         return any(re.fullmatch(INLINE[lang], x) for x in ops) or '-' in ops or bool(fed) and all(x.startswith('-') for x in ops)
-    return name in WRITERS or name == 'git' and t[1 + len(git_globals(t)):][:1] in (['apply'], ['am'])
+    return name in WRITERS or (name, a[0] if a else '') in COPIES or name == 'git' and t[1 + len(git_globals(t)):][:1] in (['apply'], ['am'])
 
 
 def edits(s, fed, expand):
