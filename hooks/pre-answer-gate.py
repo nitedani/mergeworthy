@@ -21,8 +21,8 @@ def spoke(blocks):
 
 
 def unanswered(path, call):
-    """[(entry key, text)] of the messages typed mid-turn after the agent last spoke, newest first; [] until the transcript shows
-    the call itself, as Claude Code logs a response's text before its tool call."""
+    """[(entry key, text)] of the messages typed mid-turn after the agent last spoke, newest first; [] until the call is the
+    transcript's newest tool call, as Claude Code logs a response's text before its tool call."""
     seen, out, maybe = False, [], []
     for l in rlines(path):
         try: e = json.loads(l)
@@ -32,7 +32,9 @@ def unanswered(path, call):
         c = (e.get('message') or {}).get('content')
         if e.get('type') == 'assistant':
             blocks = [b for b in c if isinstance(b, dict)] if isinstance(c, list) else []
-            seen = seen or any(b.get('id') == call for b in blocks)
+            if not seen and any(b.get('type') == 'tool_use' for b in blocks):
+                seen = any(b.get('id') == call for b in blocks)
+                if not seen: return []  # the call isn't logged yet: nothing tells what the agent said before it
             if not seen: continue
             if any(b.get('type') == 'tool_use' for b in blocks): out, maybe = out + maybe, []  # typed while the agent was working
             if spoke(blocks): return out

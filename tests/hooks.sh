@@ -6678,5 +6678,26 @@ $said") $(ab q3 '{"type":"user","uuid":"m3","promptSource":"typed","message":{"c
 '"$said")"
 check "the turn's opening message, a notice (T3's, a delegated task's, stop hook feedback, a scheduled task) and a sub-agent's call pass" "0 0 0 0 0 0" \
   "$(echo '{"type":"user","uuid":"o1","message":{"content":"fix it"}}' > "$T/ab-open.jsonl"; echo '{"type":"assistant","uuid":"o2","message":{"content":[{"type":"tool_use","id":"c","name":"Read","input":{}}]}}' >> "$T/ab-open.jsonl"; python3 -c 'import json,sys; print(json.dumps({"tool_name":"Read","tool_use_id":"c","session_id":"ab","transcript_path":sys.argv[1]}))' "$T/ab-open.jsonl" | python3 "$R/hooks/pre-answer-gate.py" 2>/dev/null; echo $?) $(ab n1 "$(q n1 '[T3 Code: the agent in T3 thread "x" sent this message, not the user.] done')") $(ab n2 "$(q n2 'Delegated task t-1 [completed]: ok')") $(ab n3 '{"type":"user","uuid":"n3","message":{"content":"Stop hook feedback:\nanswer the user"}}') $(ab n4 "$(q n4 '[T3 Code: scheduled task "nightly"] run the pass')") $(ab sub "$(q sb 'why?')" '{"agent_id":"a1"}')"
+{ for i in $(seq 500); do q "old$i" 'and this?'; echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"o'$i'","name":"Read","input":{}}]}}'; done
+  echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"newest","name":"Read","input":{}}]}}'; } > "$T/ab-long.jsonl"
+check "a call the transcript doesn't show yet passes, reading back only to the newest tool call" "0 2" "$(python3 -c 'import io, json, runpy, sys
+sys.path.insert(0, sys.argv[1] + "/hooks"); import shellcmd
+n, rl = [0], shellcmd.rlines
+def counted(p):
+    for l in rl(p): n[0] += 1; yield l
+shellcmd.rlines = counted
+sys.stdin = io.StringIO(json.dumps({"tool_name": "Read", "tool_use_id": "not-yet", "session_id": "ab", "transcript_path": sys.argv[2]}))
+try: runpy.run_path(sys.argv[1] + "/hooks/pre-answer-gate.py", run_name="__main__")
+except SystemExit as e: print(e.code, n[0])' "$R" "$T/ab-long.jsonl")"
+# under Antigravity: agy logs the planner step before its PreToolUse, and agy.py names the call by its result step, as the converted transcript does
+AR='{"name":"read_file","args":{"Path":"/tmp/a.txt"}}'
+agy_held() { # <the last planner step's text>: agy's verdict on its read_file call, after a message typed while a command ran
+  agt '{"type":"USER_INPUT","content":"<USER_REQUEST>fix it</USER_REQUEST>"}' '{"type":"PLANNER_RESPONSE","tool_calls":[{"name":"run_command","args":{"CommandLine":"true"}}]}' \
+    '{"type":"TOOL","content":"Command exited with code 0.\nCommand output:\nok"}' "{\"type\":\"USER_INPUT\",\"created_at\":\"2026-11-25T10:0$2:00Z\",\"content\":\"<USER_REQUEST>why is it slow?</USER_REQUEST>\"}" \
+    "{\"type\":\"PLANNER_RESPONSE\",\"content\":\"$1\",\"tool_calls\":[$AR]}"
+  agy_ev PreToolUse "{\"id\":\"r1\",$(echo "$AR" | cut -c2-)" 5 | python3 -c 'import json, sys; v = json.loads(sys.stdin.read().rsplit(" ", 1)[0]); print(v["decision"] + ":" + str(v.get("reason", "").count("> why is it slow?")))'; }
+rm -f "$AG"/c1.*
+check "agy: a message typed while a command ran holds the next read_file once, quoted; text in the same response passes" "deny:1 allow:0 allow:0" \
+  "$(agy_held '' 1) $(agy_held '' 1) $(rm -f "$AG"/c1.*; agy_held 'It is slow because of the lock.' 2)"
 rm -rf "$T"
 echo "failures: $fails"; [ "$fails" = 0 ]
