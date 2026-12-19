@@ -174,11 +174,10 @@ def _scope(kind, name='', items=()):
 class Seg(list):
     """A simple command's argv; scopes: the (id, kind, function name) of each scope it runs in, outermost first, for Where; loop: whether it
     runs inside a while or until loop; sets, sets_any: the names it sets where Where can't follow, and whether it may set any (_effects), which
-    Where takes from then on; nested: whether
-    it is in a script the line runs (`eval`'s included), where a plain walk loses the dir (Where); after: each statement that exited 0 if this
+    Where takes from then on; after: each statement that exited 0 if this
     one runs at all, being before it in a chain of && (_passed); stmt: the statement it runs as, for after to name; piped: whether its output
     goes into a pipe, which also hides its exit."""
-    scopes, loop, sets, sets_any, nested, after, stmt, piped = (), False, frozenset(), False, False, (), None, False
+    scopes, loop, sets, sets_any, after, stmt, piped = (), False, frozenset(), False, (), None, False
 
 
 def _seg(argv, scopes=(), loop=False, after=(), stmt=None, piped=False):
@@ -496,7 +495,7 @@ def parse(cmd, depth=0, scopes=(), loop=False):
             args = next((operands(t[i + 1:]) for i, x in enumerate(t) if x is script), None) if os.path.basename(t[0]) in SHELLS and not wrapped & {'xargs', 'parallel', 'watch'} else None
             inner, e = parse(_marked(script) if isinstance(script, Word) and not stdin else script, depth + 1,
                              s.scopes + (() if same else _scope(ISOLATING, STDIN) if stdin else _scope(ISOLATING, CHILD, args)), s.loop)
-            for x in inner: x.nested, x.piped = True, x.piped or s.piped
+            for x in inner: x.piped = x.piped or s.piped
             out += inner
             err = err or e
     return out, err
@@ -656,15 +655,11 @@ class Where:
     (`D=~/x; cd "$D"`). It follows the forms agents write: a cd or pushd to a path (`cd /abs/dir && ...`, or relative to a dir it
     knows), a path holding `$(git rev-parse --show-toplevel)`, `git -C <dir>` and the commands of a file a `source` or `.` names. A cd holds for the later commands of its scope (Seg.scopes) and
     the scopes inside it; leaving an isolating scope restores the dir and the line's variables from before it, leaving a branch or
-    loop makes each variable set in it a Maybe, and leaving a branch that ran a cd adds the folders before it to those it left. After
+    loop makes each variable set in it a Maybe, but leaving a branch gives each variable set in it what it held before the branch too,
+    and a cd in it adds the folders before it to those it left. After
     any other dir change (a call to a function the line defines, when one of their bodies changes dir; a loop's body that changes dir, at
     its start; a target holding an expansion it can't resolve; `cd -`, popd or a stack rotation) the dir is lost until a cd to an
     absolute path, and a check that needs it blocks.
-    That following is trust a plain walk doesn't give, so it is spent only where its variables are proven (strict expansion: Maybe,
-    Unseen): a cd nested in a scope or once the plain walk lost the dir, and a written file (files). The
-    plain walk (main_dir, main_vars: every NAME=value the line runs, but an isolating scope's once it is left, then the environment's)
-    decides each other cd, at the top level while it knows the dir, and every other expansion, as it did before scopes: a nested cd,
-    `cd -` or popd loses its dir for good.
     dirs: the folders the current command may run in, each judged for a relative write: each value a cd's target lists (_spots), each
     folder a branch's cd may leave, each caller's in a function's body; a Lost naming the command that lost them where it can't list them.
     dir: the one folder a check that needs one reads, else a Lost saying why.
@@ -676,46 +671,37 @@ class Where:
         self.after, self.passed = (), False  # the current command's Seg.after; whether the values read are of a command that exited 0
         self.wrote = set()  # the files the commands walked so far write (written_files), None for one it can't place
         self.args, self.called = {}, {}  # each function's calls, each (its dirs, the values of its parameters: _args, the names it sets for the body): from the dry walk before this one, and seen by this walk
-        self.main_dir, self.main_vars = cwd, {'PWD': cwd}
         self.func_any = False  # whether a body may set any variable
-        self.dirs, self.moved, self.vars, self.scopes, self.any = (cwd,), False, {'PWD': cwd}, [], False  # any: whether a command may have set any variable; each scope entered: [(id, kind, name), dirs before it, whether a cd ran in it, variables before it, variables set in it, main_vars before it, any before it]
+        self.dirs, self.moved, self.vars, self.scopes, self.any = (cwd,), False, {'PWD': cwd}, [], False  # any: whether a command may have set any variable; each scope entered: [(id, kind, name), dirs before it, whether a cd ran in it, variables before it, variables set in it, any before it]
 
     @property
     def dir(self):
         d = self.dirs
         return d if isinstance(d, Lost) else d[0] if len(d) == 1 else Lost('it may run in any of ' + ', '.join(f'`{x}`' for x in d))
 
-    def expand(self, w, strict=False, fill=None):
+    def expand(self, w, fill=None):
         """Word w with what it can read put in (_read), every other part as written, or as fill."""
         w = _plain(w)
-        return ''.join((text if fill is None else fill) if (v := self._read(p, strict)) is None else v for p, text in zip(w.parts, w.written))
+        return ''.join((text if fill is None else fill) if (v := self._read(p)) is None else v for p, text in zip(w.parts, w.written))
 
-    def path(self, w, base='', strict=False):
+    def path(self, w, base=''):
         """Word w resolved from base (default: the dir), or None when it can't be told (a part it can't read, or no base)."""
         base = (self.dir or None) if base == '' else base
-        vals = [self._read(p, strict, base) for p in _plain(w).parts]
+        vals = [self._read(p) for p in _plain(w).parts]
         if None in vals:
             return None
         p = os.path.expanduser(''.join(vals))
         return p if os.path.isabs(p) else None if base is None else os.path.join(base, p)
 
-    def _read(self, part, strict, base=None):
-        """The text of a part of a word (Word.parts): a literal, or a variable the plain walk knows (main_vars), else the environment's; strict: the scoped
-        ones (vars) instead, none set where it can't follow (Unseen, any). None for a value it can't tell (a Maybe) and any other part, but TOPLEVEL run in base."""
-        kind, x = part[0], part[1:2] and part[1]
-        if kind == 'lit': return x
-        if kind == 'outer':
-            v = self._in_parent(lambda: self._read(x, strict, base))
-            return None if v is None or SOURCE.search(v) else v
-        if kind == 'sub': return _toplevel(base) if base and x == TOPLEVEL else None
-        if kind != 'var': return None
-        v = (self.vars if strict else self.main_vars).get(x, os.environ.get(x))
-        return None if isinstance(v, Maybe) or strict and self.any and x not in self.vars else v
+    def _read(self, part):
+        """The text of a part of a word (Word.parts) when it holds one value (_part) that is all text, else None."""
+        vals = self._part(*part)
+        return None if isinstance(vals, Unknown) or len(vals) != 1 or PIECE in vals[0] or NEW in vals[0] else vals[0]
 
     def _in_parent(self, read):
         """What read gives in the shell that started the current child shell, with its variables and dirs as they stood then."""
         was = self.vars, self.any, self.dirs
-        self.vars, self.any, self.dirs = next(((x[3], x[6], x[1]) for x in reversed(self.scopes) if x[0][2] == CHILD), was)
+        self.vars, self.any, self.dirs = next(((x[3], x[5], x[1]) for x in reversed(self.scopes) if x[0][2] == CHILD), was)
         try: return read()
         finally: self.vars, self.any, self.dirs = was
 
@@ -864,6 +850,9 @@ class Where:
         """A substitution's values: basename and dirname per value; the place mktemp makes, and the one realpath, readlink -f or pwd prints; a
         piece for what can't print a /; else unknown, as any other command's output."""
         t, names = stages[0], [os.path.basename(x[0]) if x else '' for x in stages]
+        if stages == TOPLEVEL:
+            vals = tuple(_toplevel(d) for d in self.dirs) if self.dirs else (None,)
+            return UNKNOWN if None in vals else tuple(dict.fromkeys(vals))
         if names in (['mktemp'], ['pwd'], ['realpath'], ['readlink']):
             return self._place(names[0], self._argv(t[1:], ('-p', '--tmpdir=', '--suffix=') if names == ['mktemp'] else ()))
         if names in (['basename'], ['dirname']):
@@ -1031,14 +1020,14 @@ class Where:
             return None
         if t.after and (self.depth or any(not any(y is t.stmt for y in x.after) for x in self.segs[self.at + 1:])):
             return None
-        f = self.path(a[0], strict=True)
+        f = self.path(a[0])
         f = f and os.path.normpath(f)
-        if not f or '/' not in self.expand(a[0], True) or None in self.wrote or any(f == w or f.startswith(w + '/') for w in self.wrote):
+        if not f or '/' not in self.expand(a[0]) or None in self.wrote or any(f == w or f.startswith(w + '/') for w in self.wrote):
             return None
         try: text = open(f, errors='replace').read()
         except OSError: return None
         segs, err = parse(text, self.depth + 1, t.scopes, t.loop)
-        for x in segs: x.nested, x.piped = True, x.piped or t.piped
+        for x in segs: x.piped = x.piped or t.piped
         return None if err or any(prog(x)[:1] in (['return'], ['exit']) for x in segs) else segs
 
     def _took(self, names, every=False):
@@ -1083,19 +1072,20 @@ class Where:
         """Leave the scopes not in scopes, innermost first, and enter the new ones."""
         n = 0
         while n < min(len(self.scopes), len(scopes)) and self.scopes[n][0] == scopes[n]: n += 1
-        for (_, kind, name, *_), before, moved, vars, set_in, main_vars, any_ in reversed(self.scopes[n:]):
+        for (_, kind, name, *_), before, moved, vars, set_in, any_ in reversed(self.scopes[n:]):
             if kind == ISOLATING or not moved or self.dry and kind == CONDITIONAL and name:  # a body takes its callers' dirs; a call's aren't lost to a body not yet called
                 self.dirs = before
             elif moved and kind == CONDITIONAL and not name:  # a branch's cd may not run
                 self.dirs = before if not before else self.dirs if not self.dirs else tuple(dict.fromkeys(before + self.dirs))
             elif moved:
                 self.dirs = Lost('after a loop that runs a cd' if kind == LOOP else f'after the function `{name}`, whose body runs a cd')
-            self.vars = vars if kind == ISOLATING else {**self.vars, **{v: Maybe(self.vars.get(v, '')) for v in set_in}}
-            self.main_vars, self.any = (main_vars, any_) if kind == ISOLATING else (self.main_vars, self.any)
+            branch = kind == CONDITIONAL and not name
+            self.vars = vars if kind == ISOLATING else {**self.vars, **{v: self._either(v, vars) if branch else Maybe(self.vars.get(v, '')) for v in set_in}}
+            self.any = any_ if kind == ISOLATING else self.any
         self.funcs |= {x[2] for x in scopes[n:] if x[2] and x[1] == CONDITIONAL}
         self.scopes = self.scopes[:n]
         for x in scopes[n:]:
-            self.scopes.append([x, self.dirs, False, dict(self.vars), set(), dict(self.main_vars), self.any])
+            self.scopes.append([x, self.dirs, False, dict(self.vars), set(), self.any])
             if x[1] == LOOP:
                 words = x[2] and self._listed(x[3])  # its words are expanded once, before the first pass
                 self._repeat(x)
@@ -1105,6 +1095,16 @@ class Where:
             if x[2] == CHILD: args = [Unknown('a word the command starting this shell may give it')] * CAP if x[3] is None else self._args(x[3])[1:]  # past its $0
             if x[2] in (STDIN, CHILD): self.vars = {k: Maybe(v) for k, v in self.vars.items()} | {'PWD': _dir(self.dirs)}  # a shell's PWD is where it starts
             if x[2] == CHILD: self.vars |= {n: Many(f'${n}', args[i] if i < len(args) else ('',)) for i, n in enumerate(PARAMS)}
+
+    def _either(self, n, before):
+        """Variable n on leaving a branch that set it, before: the variables before the branch: a Many over what it held then and holds now, a Maybe
+        where either can't be listed."""
+        now, was = self._var(n), self.vars
+        self.vars = before
+        try: then = ('',) if n not in before and n not in os.environ and not self.any else self._var(n)  # bash expands an unset one to nothing
+        finally: self.vars = was
+        text = self.vars.get(n, '')
+        return Maybe(text) if isinstance(now, Unknown) or isinstance(then, Unknown) else Many(text, tuple(dict.fromkeys(then + now)))
 
     def changed(self, var=None):
         """Record a cd (var None) or an assignment of var here in the scopes it changes what they leave behind, up to the innermost
@@ -1169,14 +1169,13 @@ class Where:
             for x in words:  # each value expanded as it is assigned
                 n = x.split('=', 1)[0]
                 v, vals = x[len(n) + 1:], self.values(x)
-                text, main = self.expand(v, True), self.expand(v)
+                text = self.expand(v)
                 vals = vals if isinstance(vals, Unknown) else tuple(y[len(n) + 1:] for y in vals)
                 self.passed = words is t and len(t) == 1  # D=$(x) exits as x does: what runs only after it exited 0 reads x's output
                 ok = self.passed and self.values(v)
                 self.passed = False
                 end = self._before(v, True, None) if isinstance(vals, Unknown) else None  # bash doesn't split an assigned value
                 self.vars[n] = text if vals == (text,) else Many(text, vals, ok and not isinstance(ok, Unknown) and ok != vals and (t.stmt, ok) or None, end)
-                self.main_vars[n] = main if None not in [self._read(p, False) for p in v.parts] else Maybe(main)
                 self.changed(n)
             if self.in_body(): self.func_vars.update(x.split('=', 1)[0] for x in words)
             return
@@ -1202,25 +1201,21 @@ class Where:
         a = [x for x in operands(p[1:]) if x not in ('-P', '-L', '-e', '--')]
         to = a[0] if a else '~' if p[0] == 'cd' else '-'
         self.changed()
-        old, back = (self.dirs, self.main_dir), p[0] == 'popd' or to[:1] in '-+'
-        nested = t.nested or bool(t.scopes)
-        main = None if nested or back or self.main_dir is None else (q := self.path(to, self.main_dir)) and os.path.normpath(q)
-        one = main if not nested and self.main_dir is not None else None if back else (q := self.path(to, strict=True)) and os.path.normpath(q)
-        dirs = (one,) if one else None if back else self._spots(p[0], to)
-        self.main_dir, self.dirs = main, dirs or (old[0] if not old[0] else Lost(f"after `{' '.join(p)}`" + ('' if back else ", whose target it can't read")))  # a cd from a lost dir keeps the cause that lost it
-        for n, dirs in (('OLDPWD', old), ('PWD', (self.dirs, self.main_dir))):
-            self.vars[n], self.main_vars[n] = _dir(dirs[0]), _dir((dirs[1],) if dirs[1] else Lost(''))
+        old, back = self.dirs, p[0] == 'popd' or to[:1] in '-+'
+        self.dirs = self._spots(p[0], to) or (old if not old else Lost(f"after `{' '.join(p)}`" + ('' if back else ", whose target it can't read")))  # a cd from a lost dir keeps the cause that lost it
+        for n, dirs in (('OLDPWD', old), ('PWD', self.dirs)):
+            self.vars[n] = _dir(dirs)
             self.changed(n)
         if self.reaches_caller(): self.func_vars.update(('PWD', 'OLDPWD'))
 
     def _spots(self, verb, to):
-        """Where a cd the dir can't follow may have gone, verb to word to: each value it lists, from each of dirs; None for a target the line
-        doesn't list or a piece may name."""
+        """The folders a cd, verb to word to, may land in: each value it lists, from each of dirs; None for a target the line doesn't list or a
+        piece may name. An empty value lands where bash takes it: unquoted, home, as a cd with no word; quoted, where it is."""
         vals = None if verb == 'popd' or to[:1] in '-+' else self.values(to)
         if vals is None or isinstance(vals, Unknown):
             return None
         out = []
-        for v in map(os.path.expanduser, vals):
+        for v in (os.path.expanduser(v or ('~' if getattr(to, 'splits', False) else v)) for v in vals):
             if PIECE in v or not os.path.isabs(v) and not self.dirs:
                 return None
             out += [os.path.normpath(os.path.join(x, v)) for x in ((v,) if os.path.isabs(v) else self.dirs)]
