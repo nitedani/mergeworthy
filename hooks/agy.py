@@ -20,9 +20,9 @@ LIVE = 600  # a step first seen within this many seconds of agy's time for it is
 DIR = os.path.expanduser('~/.mergeworthy/agy')  # each conversation's Claude Code transcript (.jsonl), queued checks (.post), what they said (.said), step times (.seen)
 HEADER = re.compile(r'\A(?:(?:Created|Completed) At: .*\n)*')
 STARTED = re.compile(r'^Tool is running as a background task with task id: (\S+)$', re.M)
-# a USER_INPUT step's typed text, in agy's tag or, when T3 Code sent it, after T3's instructions in its own, which some turns leave
-# unclosed: up to its closing tag, else T3's runtime_info, else the end of the step
-REQUEST = re.compile(r'(?:<USER_REQUEST>|(<t3_code_instructions>.*?</t3_code_instructions>\s*<user_request>))\n?(.*?)\n?(?(1)(?:</user_request>|<runtime_info>|\Z)|</USER_REQUEST>)', re.S)
+# a USER_INPUT step's typed text, in agy's tag or, when T3 Code sent it, after T3's instructions in its own (agy's tag around both), which
+# some turns leave unclosed: up to its closing tag, else T3's runtime_info, else the end of the step
+REQUEST = re.compile(r'(?:(?:<USER_REQUEST>\s*)?(<t3_code_instructions>.*?</t3_code_instructions>\s*<user_request>)|<USER_REQUEST>)\n?(.*?)\n?(?(1)(?:</user_request>|<runtime_info>|\Z)|</USER_REQUEST>)', re.S)
 FINISHED = re.compile(r'content=Task id "([^"]+)" finished with \w+:\n(.*?)(?:\n\nLog: \S+)?\n</SYSTEM_MESSAGE>', re.S)
 
 
