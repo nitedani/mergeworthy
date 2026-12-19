@@ -177,8 +177,8 @@ class Seg(list):
     Where takes from then on; nested: whether
     it is in a script the line runs (`eval`'s included), where a plain walk loses the dir (Where); after: each statement that exited 0 if this
     one runs at all, being before it in a chain of && (_passed); stmt: the statement it runs as, for after to name; piped: whether its output
-    goes into a pipe, which also hides its exit."""
-    scopes, loop, sets, sets_any, nested, after, stmt, piped = (), False, frozenset(), False, False, (), None, False
+    goes into a pipe, which also hides its exit; heredoc: the text of the heredocs it reads."""
+    scopes, loop, sets, sets_any, nested, after, stmt, piped, heredoc = (), False, frozenset(), False, False, (), None, False, ''
 
 
 def _seg(argv, scopes=(), loop=False, after=(), stmt=None, piped=False):
@@ -360,6 +360,7 @@ def _calls(node, src, effects={}):
         words = [w for r in redirs for w in ((r.get('N') or {}).get('Value', '') + r['Op'], _word(r.get('Word') or {}, src))]
         if cmd.get('Type') == 'CallExpr':
             segs.append(_seg([_assign(a, src) for a in cmd.get('Assigns') or []] + [_word(a, src) for a in cmd.get('Args') or []] + words, inner['Cmd'], loop, after, x, piped))
+            segs[-1].heredoc = ''.join(_src(p, src) for r in redirs if r.get('Hdoc') for p in r['Hdoc'].get('Parts') or [])
         elif cmd.get('Type') == 'DeclClause':
             segs.append(_seg([cmd['Variant']['Value']] + [_assign(a, src) for a in cmd.get('Args') or []] + words, inner['Cmd'], loop, after, x, piped))
         elif id(x) in effects:

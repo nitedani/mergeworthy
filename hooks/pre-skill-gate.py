@@ -47,10 +47,11 @@ ACTIONS = {
     'editing code':          ('code',),                     # an edit or command writing a source file, here or on a host over ssh
 }
 TEXT = ('--body', '-b', '--body-file', '-F', '--title', '-t')  # an issue edit that changes what a person reads
-# A source file by its name alone, as a path on another host can be told by nothing else; drafts, notes and logs aren't
+# A source file by its name alone, as a path on another host can be told by nothing else; drafts, notes and logs aren't.
+# report.py's _NON_SRC_EXT differs on purpose: it tells a cited file:line in prose, where an .html is no source to cite
 SOURCE = r'\.(py|ipynb|[cm]?[jt]sx?|sh|bash|zsh|rs|go|java|kt|rb|php|c|h|cc|cpp|hpp|cs|swift|lua|pl|sql|vue|svelte|astro|html?|css|scss|sass|less)'
 CODE, NAMES_CODE = re.compile(SOURCE + '$'), re.compile(r'[\w*-]' + SOURCE + r'\b')
-# Programs that only look: a command naming a source file writes it unless each program it runs, here or elsewhere, is one of these
+# Programs that only look: a command naming a source file may write it unless its program is one of these
 READERS = {'cat', 'head', 'tail', 'less', 'grep', 'rg', 'ls', 'find', 'wc', 'diff', 'stat', 'file', 'sed', 'cd', 'echo', 'printf', 'sort', 'cut', 'jq', 'ssh'}
 GIT_READS = {'diff', 'log', 'show', 'status', 'blame', 'grep', 'ls-files'}
 UNGATED = {'finality', 'docs'}  # finality is checked by what it leaves (pre-bash-guard: pr-steps finality's plan) and its agents need delegate; no tool call tells docs apart
@@ -75,23 +76,31 @@ def docker_exec(t):
 
 
 def reads(t, where):
-    """Argv t only looks at files (READERS; sed without -i, find without -exec or -delete, git's reading subcommands), or is a docker exec, whose command is judged apart."""
+    """Argv t only looks at files (READERS; sed without -i, find without -exec or -delete, git's reading subcommands)."""
     name, a = (os.path.basename(t[0]), t[1:]) if t else ('', [])
     if name == 'git':
         return git_argv(t, where)[2] in GIT_READS
     if name == 'find' and {'-exec', '-execdir', '-ok', '-okdir', '-delete', '-fprint', '-fprintf', '-fls'} & set(a):
         return False
-    return not t or name in READERS and not (name == 'sed' and in_place(a)) or bool(docker_exec(t))
+    return not t or name in READERS and not (name == 'sed' and in_place(a))
+
+
+def edits(t, fed, where, expand):
+    """Argv t (after prog), fed the heredoc text fed, writes a source file: it writes one (expand reads each written word), or it names one, in
+    its words or what it is fed, and isn't a reader; each command ssh or docker exec runs is judged so, fed what they are fed."""
+    if any(CODE.search(expand(x)) for x in written_files(t)):
+        return True
+    inner = [(prog(r), r.heredoc) for r in ssh_remote(t)] or [(x, '') for x in [docker_exec(t)] if x]
+    if inner:
+        return any(edits(r, h + fed, where, str) for r, h in inner)
+    return bool(NAMES_CODE.search(' '.join([*t, fed]))) and not reads(t, where)
 
 
 def bash_actions(cmd, cwd='.'):
-    out, where, runs, writes = [], Where(cwd), [], []  # every argv the command runs, here and over ssh or docker exec, and the files they write
+    out, where, edit = [], Where(cwd), False
     for s in where.walk(segments(cmd)):
-        p = prog(s)
-        remote = [prog(r) for r in ssh_remote(p)]
-        runs += [x for t in (p, *remote) for x in (t, docker_exec(t)) if x]
-        writes += [where.expand(x) for x in written_files(p)] + [str(x) for r in remote for x in written_files(r)]
-        t = script(p)
+        edit = edit or edits(prog(s), s.heredoc, where, where.expand)
+        t = script(prog(s))
         name = os.path.basename(t[0]) if t else ''
         a = t[1:]
         if '--help' in a or '-h' in a:
@@ -140,7 +149,7 @@ def bash_actions(cmd, cwd='.'):
             out.append(f'pr-steps {a[0]}')
         elif (name == 'codex' and a[:1] == ['exec']) or (name == 'claude' and {'-p', '--print'} & set(a)):
             out.append('starting an agent')
-    if any(CODE.search(x) for x in writes) or NAMES_CODE.search(cmd) and not all(reads(t, where) for t in runs):
+    if edit:
         out.append('editing code')
     return out
 
