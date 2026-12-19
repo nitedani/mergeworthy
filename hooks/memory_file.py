@@ -16,7 +16,7 @@ DATE = re.compile(r'(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}))?')
 KEEP = 48_000  # Standing characters memory.md keeps; older items move to the archive of their month
 AIM, CAP = 6000, 7500  # digest characters: with the refresh order, under Claude Code's 10,000-character hook output limit
 REG = os.path.expanduser('~/.mergeworthy/memory-roots.txt')
-CACHE = 3  # thread_logs' cache version: raised when orchestrator() counts a log differently
+CACHE = 4  # thread_logs' cache version: raised when orchestrator() counts a log differently
 
 def roots():
     dirs = [l.strip() for l in open(REG)] if os.path.exists(REG) else []

@@ -6323,6 +6323,11 @@ mem_at "$MXB" "$(hd "$MXB" 2)" >/dev/null
 st "$AG/xb.jsonl" "$(hand thread-xb)" "USER_INPUT:Agy later" "PLANNER_RESPONSE:Agy later answer"; ev2 xb
 check "agy: memory set up under Claude Code follows the thread to Antigravity: behind, and prep has agy's prompt and answer" \
   "True 0 Agy later|Agy later answer" "$(mem_at "$MXB" "$(hd "$MXB" 2)")"
+# T3's handoff into an Antigravity conversation comes in its wrapping too; a log a cache from before marked as another session's is read again
+st "$AG/xb2.jsonl" $'USER_INPUT:<t3_code_instructions>\n## T3 Code interaction mode: Default\n</t3_code_instructions>\n\n<user_request>\nContext handoff (manual_context):\nThread: thread-xb\n</user_request>' "PLANNER_RESPONSE:Wrapped handoff answer"; ev2 xb2
+python3 -c 'import json, os, sys; c = json.load(open(sys.argv[2])); c.update({sys.argv[1]: [os.path.getsize(sys.argv[1]), False], "version": 3}); json.dump(c, open(sys.argv[2], "w"))' "$HOME/.mergeworthy/agy/xb2.jsonl" "$MXB/.memory-orchestrator-logs.json"
+check "agy: an Antigravity conversation that T3's wrapped handoff opens is the thread's, also where a cache from before marked it as none" 1 \
+  "$(python3 -c 'import os, sys; sys.path.insert(0, sys.argv[1]); import memory_file as mf; print(sum(os.path.basename(p) == "xb2.jsonl" for p in mf.thread_logs(sys.argv[2])))' "$R/hooks" "$MXB")"
 sed -i "\|^$MXA\$|d; \|^$MXB\$|d" "$HOME/.mergeworthy/memory-roots.txt"
 # a session in the other provider's folder joins the thread only by T3's handoff naming it, in an entry of the same checkout:
 # under Claude Code, an Antigravity conversation of this checkout that only mentions the thread, or one of another checkout
