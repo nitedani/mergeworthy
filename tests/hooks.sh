@@ -6487,12 +6487,14 @@ check "agy: a Stop no check refuses ends the turn ({})" '{} 0' "$(MERGEWORTHY_ST
 mt() { python3 -c 'import json, re, sys
 sys.path.insert(0, sys.argv[1] + "/hooks"); import agy
 mine = json.load(open(sys.argv[2]))["mergeworthy"]
+# the one exception: pre-answer-gate hooks every tool, and agy.py rewrites its whole transcript on each call it gets, so agy sends it only the calls its other checks take
+hooked = lambda ev, name: [a for a in agy.matched(ev, name) if a != ["pre-answer-gate.py"]]
 for ev in ("PreToolUse", "PostToolUse"):
     for name in [*agy.TOOLS, "swarm", "call_mcp_tool", "mcp_t3-code_delegate_task", "mcp_t3-code_t3_thread_launch", "mcp_t3-code_create_threads", "mcp_t3-code_tool_call"]:
-        wants = name in ("call_mcp_tool", "mcp_t3-code_tool_call") or name in agy.OWN_AGENTS and ev == "PreToolUse" or bool(agy.matched(ev, agy.claude_name(name))) or ev == "PostToolUse" and bool(agy.matched("PostToolUseFailure", agy.claude_name(name)))
+        wants = name in ("call_mcp_tool", "mcp_t3-code_tool_call") or name in agy.OWN_AGENTS and ev == "PreToolUse" or bool(hooked(ev, agy.claude_name(name))) or ev == "PostToolUse" and bool(agy.matched("PostToolUseFailure", agy.claude_name(name)))
         if wants != any(re.search(g["matcher"], name) for g in mine[ev]): print(ev, name, wants)
 if [h["command"] for h in mine.get("PostInvocation", [])] != ["python3 ../hooks/agy.py PostInvocation"]: print("PostInvocation", mine.get("PostInvocation"))' "$R" "$1" 2>&1; echo "exit $?"; }
-check "agy: the plugin's matchers send agy every tool hooks.json's matchers take, under its agy name" "exit 0" "$(mt "$R/agy/hooks.json")"
+check "agy: the plugin's matchers send agy every tool hooks.json's matchers take (pre-answer-gate's every-tool entry aside), under its agy name" "exit 0" "$(mt "$R/agy/hooks.json")"
 head -c 15 "$R/agy/hooks.json" > "$T/agy-hooks-cut.json"
 python3 -c 'import json, sys
 h = json.load(open(sys.argv[1])); h["mergeworthy"]["PreToolUse"] = [g for g in h["mergeworthy"]["PreToolUse"] if not __import__("re").search(g["matcher"], "run_command")]
@@ -6676,5 +6678,51 @@ entries, _ = agy.claude_transcript([
 print(r1.instance, r1.model, r1.effort, r2.effort, 0 if (r3.instance == "" and r4.effort is None and len(entries) == 2) else 1, end=" ")
 PY
   )$(python3 -c 'import json; print(json.dumps({"tool_name":"mcp__t3-code__delegate_task","tool_input":{"task":"Review it","title":"str-target-claude","role":"review","target":json.dumps({"providerInstanceId":"antigravity","model":"claude-opus-5-5"})}}))' | T3CODE_THREAD_ID=th MERGEWORTHY_HOST=antigravity python3 "$R/hooks/pre-agent-dedupe.py" 2>"$T/strt1.err" >/dev/null; echo $? $(grep -c 'first-party Claude' "$T/strt1.err")) $(python3 -c 'import json; print(json.dumps({"tool_name":"mcp__t3-code__delegate_task","tool_input":{"task":"Fan-out: finality step 3\nUnique task str-target-ok","title":"str-target-ok","role":"research","target":json.dumps({"providerInstanceId":"codex","model":"gpt-6.2-sol","options":{"reasoningEffort":"high"}})}}))' | T3CODE_THREAD_ID=th MERGEWORTHY_HOST=antigravity python3 "$R/hooks/pre-agent-dedupe.py" 2>"$T/strt2.err" >/dev/null; echo $?) $(python3 -c 'import json; print(json.dumps({"tool_name":"mcp__t3-code__delegate_task","tool_input":{"task":"Fan-out: finality step 3\nUnique task bare-target-agy","title":"bare-target-agy","role":"research","target":"codex"}}))' | T3CODE_THREAD_ID=th MERGEWORTHY_HOST=antigravity python3 "$R/hooks/pre-agent-dedupe.py" 2>"$T/strt3.err" >/dev/null; echo $? $(grep -c "with no target this launch would run on this session's Antigravity" "$T/strt3.err")) $(python3 -c 'import json; print(json.dumps({"tool_name":"mcp__t3-code__delegate_task","tool_input":{"task":"Fan-out: finality step 3\nUnique task bare-target","title":"bare-target","role":"research","target":"codex"}}))' | T3CODE_THREAD_ID=th MERGEWORTHY_HOST= python3 "$R/hooks/pre-agent-dedupe.py" 2>"$T/strt4.err" >/dev/null; echo $?) $(python3 -c 'import json; print(json.dumps({"tool_name":"mcp__t3-code__delegate_task","cwd":"/tmp","tool_input":json.dumps({"role":"research","task":"ok"})}))' | python3 "$R/hooks/pre-design-gate.py" 2>"$T/strt5.err" >/dev/null; echo $?)"
+# ---------- pre-answer-gate: a message typed while the agent worked holds its next tool call once, until it answers in words ----------
+ab() { # <name> <entries as JSON lines after the opening turn> [extra hook input as JSON]: the exit code for tool call "c" ($AB_TOOL, Read by default), its message in $T/ab.err
+  { python3 -c 'import json
+print(json.dumps({"type":"user","uuid":"u0","message":{"content":"fix the build"}}))
+print(json.dumps({"type":"assistant","uuid":"a0","message":{"content":[{"type":"tool_use","id":"t0","name":"Bash","input":{}}]}}))
+print(json.dumps({"type":"user","uuid":"r0","message":{"content":[{"type":"tool_result","tool_use_id":"t0","content":"ok"}]}}))'; printf '%s\n' "$2"
+    echo '{"type":"assistant","uuid":"ac","message":{"content":[{"type":"tool_use","id":"c","name":"'"${AB_TOOL:-Read}"'","input":{}}]}}'; } > "$T/ab-$1.jsonl"
+  python3 -c 'import json,sys; d={"tool_name":"Read","tool_use_id":"c","session_id":"ab","transcript_path":sys.argv[1]}; d.update(json.loads(sys.argv[2])); print(json.dumps(d))' "$T/ab-$1.jsonl" "${3:-{\}}" \
+    | python3 "$R/hooks/pre-answer-gate.py" 2>"$T/ab.err"; echo $?; }
+q() { python3 -c 'import json,sys; print(json.dumps({"type":"attachment","uuid":sys.argv[1],"attachment":{"type":"queued_command","commandMode":"prompt","prompt":sys.argv[2]}}))' "$@"; }
+said='{"type":"assistant","uuid":"s1","message":{"content":[{"type":"text","text":"No: Tailscale only covers the tailnet name."}]}}'
+check "BLOCK once: an owner message queued after the agent's last text, quoted, then the same message passes" "2 1 1 0" \
+  "$(ab q1 "$(q m1 'why do we need lets encrypt? i thought tailscale handled that automatically?')") $(grep -c '^> why do we need lets encrypt' "$T/ab.err") $(grep -c 'Answer it first, in words' "$T/ab.err") $(ab q1 "$(q m1 'why do we need lets encrypt? i thought tailscale handled that automatically?')")"
+check "text after the queued message passes, and so does a message typed after a tool call (T3's and Antigravity's form) only until answered" "0 2 0" \
+  "$(ab q2 "$(q m2 'and the cert?')
+$said") $(ab q3 '{"type":"user","uuid":"m3","promptSource":"typed","message":{"content":"thats weird"}}
+{"type":"assistant","uuid":"a3","message":{"content":[{"type":"tool_use","id":"t3","name":"Bash","input":{}}]}}
+{"type":"user","uuid":"r3","message":{"content":[{"type":"tool_result","tool_use_id":"t3","content":"ok"}]}}') $(ab q4 '{"type":"user","uuid":"m4","message":{"content":"thats weird"}}
+'"$said")"
+check "the turn's opening message, a message typed after the user interrupted the turn, a meta entry, a notice (T3's, a delegated task's, stop hook feedback, a scheduled task) and a sub-agent's call pass" "0 0 0 0 0 0 0 0" \
+  "$(echo '{"type":"user","uuid":"o1","message":{"content":"fix it"}}' > "$T/ab-open.jsonl"; echo '{"type":"assistant","uuid":"o2","message":{"content":[{"type":"tool_use","id":"c","name":"Read","input":{}}]}}' >> "$T/ab-open.jsonl"; python3 -c 'import json,sys; print(json.dumps({"tool_name":"Read","tool_use_id":"c","session_id":"ab","transcript_path":sys.argv[1]}))' "$T/ab-open.jsonl" | python3 "$R/hooks/pre-answer-gate.py" 2>/dev/null; echo $?) $(ab n1 "$(q n1 '[T3 Code: the agent in T3 thread "x" sent this message, not the user.] done')") $(ab n2 "$(q n2 'Delegated task t-1 [completed]: ok')") $(ab n3 '{"type":"user","uuid":"n3","message":{"content":"Stop hook feedback:\nanswer the user"}}') $(ab n4 "$(q n4 '[T3 Code: scheduled task "nightly"] run the pass')") $(ab sub "$(q sb 'why?')" '{"agent_id":"a1"}') $(ab int '{"type":"assistant","uuid":"ai","message":{"content":[{"type":"tool_use","id":"ti","name":"Bash","input":{}}]}}
+{"type":"user","uuid":"ii","message":{"content":[{"type":"text","text":"[Request interrupted by user for tool use]"}]}}
+{"type":"user","uuid":"mi","message":{"content":"do X instead"}}') $(ab meta '{"type":"user","uuid":"mm","isMeta":true,"message":{"content":"[Image: original 1905x2053, displayed at 1000x1000]"}}')"
+check "a call that asks the user (AskUserQuestion, T3's send_to_user) answers in words, so it passes" "0 0" \
+  "$(AB_TOOL=AskUserQuestion ab ask1 "$(q k1 'which one should I keep?')") $(AB_TOOL=mcp__t3-code__send_to_user ab ask2 "$(q k2 'which one should I keep?')")"
+{ for i in $(seq 500); do q "old$i" 'and this?'; echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"o'$i'","name":"Read","input":{}}]}}'; done
+  echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"newest","name":"Read","input":{}}]}}'; } > "$T/ab-long.jsonl"
+check "a call the transcript doesn't show yet passes, reading back only to the newest tool call" "0 2" "$(python3 -c 'import io, json, runpy, sys
+sys.path.insert(0, sys.argv[1] + "/hooks"); import hook_input
+n, rl = [0], hook_input.rlines
+def counted(p):
+    for l in rl(p): n[0] += 1; yield l
+hook_input.rlines = counted
+sys.stdin = io.StringIO(json.dumps({"tool_name": "Read", "tool_use_id": "not-yet", "session_id": "ab", "transcript_path": sys.argv[2]}))
+try: runpy.run_path(sys.argv[1] + "/hooks/pre-answer-gate.py", run_name="__main__")
+except SystemExit as e: print(e.code, n[0])' "$R" "$T/ab-long.jsonl")"
+# under Antigravity: agy logs the planner step before its PreToolUse, and agy.py names the call by its result step, as the converted transcript does; a read isn't hooked there
+AR='{"name":"run_command","args":{"CommandLine":"ls"}}'
+agy_held() { # <the last planner step's text>: agy's verdict on its next command, after a message typed while a command ran
+  agt '{"type":"USER_INPUT","content":"<USER_REQUEST>fix it</USER_REQUEST>"}' '{"type":"PLANNER_RESPONSE","tool_calls":[{"name":"run_command","args":{"CommandLine":"true"}}]}' \
+    '{"type":"TOOL","content":"Command exited with code 0.\nCommand output:\nok"}' "{\"type\":\"USER_INPUT\",\"created_at\":\"2026-11-25T10:0$2:00Z\",\"content\":\"<USER_REQUEST>why is it slow?</USER_REQUEST>\"}" \
+    "{\"type\":\"PLANNER_RESPONSE\",\"content\":\"$1\",\"tool_calls\":[$AR]}"
+  agy_ev PreToolUse "{\"id\":\"r1\",$(echo "$AR" | cut -c2-)" 5 | python3 -c 'import json, sys; v = json.loads(sys.stdin.read().rsplit(" ", 1)[0]); print(v["decision"] + ":" + str(v.get("reason", "").count("> why is it slow?")))'; }
+rm -f "$AG"/c1.*
+check "agy: a message typed while a command ran holds the next command once, quoted; text in the same response passes" "deny:1 allow:0 allow:0" \
+  "$(agy_held '' 1) $(agy_held '' 1) $(rm -f "$AG"/c1.*; agy_held 'It is slow because of the lock.' 2)"
 rm -rf "$T"
 echo "failures: $fails"; [ "$fails" = 0 ]
