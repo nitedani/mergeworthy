@@ -8,7 +8,7 @@ Antigravity runs it only on the calls agy/hooks.json hooks (a command, a write o
 import json, os, re, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import failclosed
-from shellcmd import rlines, by_agent
+from hook_input import rlines, by_agent
 from t3_tasks import typed
 
 HELD = os.path.expanduser('~/.mergeworthy/held')  # one file per message that held a call: <session id>-<entry key>
@@ -51,9 +51,10 @@ def unanswered(path, call):
 
 d = json.load(sys.stdin)
 path = d.get('transcript_path') or ''
-if by_agent(d) or not os.path.isfile(path): sys.exit(0)
+typed_since = unanswered(path, d.get('tool_use_id')) if os.path.isfile(path) else []
+if not typed_since or by_agent(d): sys.exit(0)  # by_agent reads T3's state, which most calls needn't pay for
 new = []
-for key, text in unanswered(path, d.get('tool_use_id')):
+for key, text in typed_since:
     f = os.path.join(HELD, re.sub(r'[^\w.-]', '_', f"{d.get('session_id')}-{key}"))
     try:
         os.makedirs(HELD, exist_ok=True)

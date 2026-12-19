@@ -6704,11 +6704,11 @@ check "the turn's opening message, a message typed after the user interrupted th
 { for i in $(seq 500); do q "old$i" 'and this?'; echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"o'$i'","name":"Read","input":{}}]}}'; done
   echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"newest","name":"Read","input":{}}]}}'; } > "$T/ab-long.jsonl"
 check "a call the transcript doesn't show yet passes, reading back only to the newest tool call" "0 2" "$(python3 -c 'import io, json, runpy, sys
-sys.path.insert(0, sys.argv[1] + "/hooks"); import shellcmd
-n, rl = [0], shellcmd.rlines
+sys.path.insert(0, sys.argv[1] + "/hooks"); import hook_input
+n, rl = [0], hook_input.rlines
 def counted(p):
     for l in rl(p): n[0] += 1; yield l
-shellcmd.rlines = counted
+hook_input.rlines = counted
 sys.stdin = io.StringIO(json.dumps({"tool_name": "Read", "tool_use_id": "not-yet", "session_id": "ab", "transcript_path": sys.argv[2]}))
 try: runpy.run_path(sys.argv[1] + "/hooks/pre-answer-gate.py", run_name="__main__")
 except SystemExit as e: print(e.code, n[0])' "$R" "$T/ab-long.jsonl")"
