@@ -6672,7 +6672,7 @@ q() { python3 -c 'import json,sys; print(json.dumps({"type":"attachment","uuid":
 said='{"type":"assistant","uuid":"s1","message":{"content":[{"type":"text","text":"No: Tailscale only covers the tailnet name."}]}}'
 check "BLOCK once: an owner message queued after the agent's last text, quoted, then the same message passes" "2 1 1 0" \
   "$(ab q1 "$(q m1 'why do we need lets encrypt? i thought tailscale handled that automatically?')") $(grep -c '^> why do we need lets encrypt' "$T/ab.err") $(grep -c 'Answer it first, in words' "$T/ab.err") $(ab q1 "$(q m1 'why do we need lets encrypt? i thought tailscale handled that automatically?')")"
-check "text after the queued message passes, and so does a message typed after a tool call (Antigravity's form) only until answered" "0 2 0" \
+check "text after the queued message passes, and so does a message typed after a tool call (T3's and Antigravity's form) only until answered" "0 2 0" \
   "$(ab q2 "$(q m2 'and the cert?')
 $said") $(ab q3 '{"type":"user","uuid":"m3","promptSource":"typed","message":{"content":"thats weird"}}
 {"type":"assistant","uuid":"a3","message":{"content":[{"type":"tool_use","id":"t3","name":"Bash","input":{}}]}}

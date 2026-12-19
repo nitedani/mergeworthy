@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Claude Code PreToolUse hook (every tool). Exit 2 blocks; stderr goes to the agent.
-Always-on: answer every user message first, including ones typed while you worked. A message the user typed while the agent
-was working (Claude Code's queued_command attachment, or a typed user entry after a tool call, as Antigravity's transcript holds
-one) and that no text of the agent's follows holds the next tool call once, quoting it. The turn's opening message holds nothing:
+Always-on: answer every user message first, including ones typed while you worked. The messages the user typed while the agent
+was working (Claude Code's queued_command attachment, or a typed user entry after a tool call, as T3 and Antigravity write one)
+that no text of the agent's follows hold the next tool call once, quoting them. The turn's opening message holds nothing:
 the reply that ends the turn answers it first. A subagent's calls pass, as the main session is the one talking to the user.
 Antigravity runs it only on the calls agy/hooks.json hooks (a command, a write or edit, an MCP call), not on a read."""
 import json, os, re, sys, time
