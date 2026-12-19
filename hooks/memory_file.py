@@ -9,7 +9,6 @@ import datetime as dt, fcntl, glob, hashlib, json, os, re, shutil, time
 COVERED = re.compile(r'<!-- covered-until: (\S+) -->')
 MERGED = re.compile(r'<!-- notes-merged: (\d+) (\w+) -->')
 READ = re.compile(r'read-through: (\S+)')
-TS = re.compile(rb'"timestamp":"([0-9T:.\-]+Z)"')
 STANDING = ('Rulings in force', 'Ruled out', 'Superseded', 'Still intended')
 LIVE = ('Rulings in force', 'Ruled out', 'Still intended')  # where an item's lead names one item; Superseded keeps every replaced one
 NOTE = re.compile(r'- \**(' + '|'.join(STANDING) + r'|Recent)\**(?: *\(([^)]*)\))?:\**\s*(.+?)(?: \[(replaces|done) (.+)\])?$', re.I)
@@ -120,20 +119,34 @@ def thread_logs(root, since=0.0):
     json.dump({**cache, 'version': CACHE}, open(cache_f, 'w'))
     return out
 
-def last_ts(p):
-    """A log's latest timestamp, read from its end."""
+def lines_back(p):
+    """A log's lines, last first, read from its end."""
     with open(p, 'rb') as f:
-        f.seek(0, 2); end = f.tell(); n = 1 << 16
-        while True:
-            f.seek(max(0, end - n)); found = TS.findall(f.read())
-            if found or n >= end: return found[-1].decode() if found else ''
-            n *= 4
+        end, head = f.seek(0, 2), b''
+        while end:
+            start = max(0, end - (1 << 16)); f.seek(start)
+            lines = (f.read(end - start) + head).split(b'\n'); end = start
+            head = lines.pop(0) if end else b''
+            yield from reversed(lines)
+
+def typed_after(p, cov):
+    """Whether a log holds, after timestamp cov, a user entry a person typed; read back from its end to the first entry cov covers."""
+    import t3_tasks
+    for l in lines_back(p):
+        try: o = json.loads(l)
+        except ValueError: continue
+        if not o.get('timestamp'): continue  # a title, snapshot or summary line
+        if o['timestamp'] <= cov: return False
+        if prompt(o) and t3_tasks.typed((o.get('message') or {}).get('content')): return True
+    return False
 
 def behind(root):
-    """True when the orchestrator's log has lines after what memory.md covers."""
+    """True when the orchestrator's log holds a message a person typed after what memory.md covers: a scheduled task's prompt,
+    hook feedback and T3's notices bring no ruling for it to keep."""
     cov = covered(root)
     since = stamp(cov) - 60 if cov else time.time() - 86400  # the first run covers the last 24 hours
-    return any(last_ts(p) > cov for p in thread_logs(root, since))
+    after = cov or time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime(since))
+    return any(typed_after(p, after) for p in thread_logs(root, since))
 
 def order(root, live=False):
     """The order to refresh memory.md: at session start it waits, since the context was just summarized; repeated by stop-lint
