@@ -2172,6 +2172,17 @@ OB="$T/orch-b"; MRB="$HOME/.mergeworthy/work/mem-b"; LB="$HOME/.claude/projects/
 mlog "$LB/ob.jsonl" 1 "a ruling an hour ago"; touch -d '1 hour ago' "$LB/ob.jsonl"
 printf '# Memory\n## Standing\n## Recent\n<!-- covered-until: %s -->\n' "$(date -u -d '3 hours ago' +%Y-%m-%dT%H:%M:%S.000Z)" > "$MRB/memory.md"
 check "memory.md written now but covering through 3 hours ago is behind a log line of an hour ago" True "$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import memory_file as mf; print(mf.behind(sys.argv[2]))' "$R/hooks" "$MRB")"
+# a scheduled task's tick, as Claude Code logs it under T3: its prompt, Stop hook feedback and a delegated task's notice
+: > "$LB/ob.jsonl"; mlog "$LB/ob.jsonl" 4 "a ruling before what memory.md covers"
+mlog "$LB/ob.jsonl" 1 '[T3 Code: scheduled task "scheduled-task:3h-check" sent this prompt, not the user.] Check the open PRs.'
+mlog "$LB/ob.jsonl" 1 $'Stop hook feedback:\n[stop-lint]: memory.md is behind your session log.' "" '{"promptSource":null,"isMeta":true}'
+mlog "$LB/ob.jsonl" 1 'Delegated task node:delegated-task:memory-refresh [completed]: notes written.'
+tr_file "Done."
+check "a scheduled task's prompt, Stop hook feedback and a delegated task's notice after what memory.md covers leave it current: stop-lint ends the turn, session-memory gives no order" "0 0" \
+  "$(SID=ob stop "$OB") $(ss_mem "$OB" ob | grep -c 'is behind')"
+mlog "$LB/ob.jsonl" 0.5 "keep the old API"
+check "BLOCK: a message the owner typed after them makes it behind: stop-lint repeats the order, and session-memory gives it" "2 1" "$(SID=ob stop "$OB") $(ss_mem "$OB" ob | grep -c 'is behind')"
+rm "$MRB/.memory-order-repeated"
 MF="$T/merge-fixture"; mkdir -p "$MF"; cp "$R/tests/fixtures/memory.md" "$MF/memory.md"
 printf '# Notes\nread-through: 2026-10-12T22:06:43.534Z\n- Rulings in force: **Already merged** (2026-10-12 22:00Z). The refresh wrote it in itself.\n' > "$MF/memory-notes.txt"; touch -d '1 hour ago' "$MF/memory-notes.txt"
 standing() { cat "$1"/memory.md "$1"/memory-archive-*.md 2>/dev/null | sed -n '/^## Standing/,/^## Recent/p' | grep -c '^- '; }
@@ -6283,8 +6294,11 @@ check "agy: a refresh that stopped after the old conversation's answer: behind, 
   "True 0 Later former instruction|Later former answer|Unread new answer" "$(mem_at "$MH" "$(hd "$MH" 2)")"
 MH3="$T/agy-mem-hand3"; st "$AG/hold3.jsonl" "${OLD[@]}"; ev2 hold3; hinit "$MH3" hold3 thread-hand3; h4=$(hd "$MH3" 4); mem_at "$MH3" "$h4" >/dev/null
 st "$AG/hnew3.jsonl" "$(hand thread-hand3)" "PLANNER_RESPONSE:Unread new answer"; ev2 hnew3
-check "agy: a refresh that read the old conversation to its end before the handoff: behind, and the next prep has the new answer" \
-  "True 0 Unread new answer" "$(mem_at "$MH3" "$h4")"
+check "agy: a refresh that read the old conversation to its end before the handoff: not behind (no one typed since), and the next prep has the new answer" \
+  "False 0 Unread new answer" "$(mem_at "$MH3" "$h4")"
+st "$AG/hnew3.jsonl" "$(hand thread-hand3)" "PLANNER_RESPONSE:Unread new answer" $'USER_INPUT:<t3_code_instructions>\n## T3 Code interaction mode: Default\n</t3_code_instructions>\n\n<user_request>\nKeep the old API.\n</user_request><runtime_info>In case you\'re asked: you are running in T3 Code.</runtime_info>'; ev2 hnew3
+check "agy: an owner's message T3 sent, in T3's wrapping inside agy's tag, makes it behind, and prep has the typed text alone" \
+  "True 0 Unread new answer|Keep the old API." "$(mem_at "$MH3" "$h4")"
 times() { python3 -c 'import json, sys; print(" ".join(json.loads(l)["timestamp"] for l in open(sys.argv[1])))' "$HOME/.mergeworthy/agy/hold.jsonl"; }
 t1=$(times); ev2 hold
 check "agy: rebuilding the transcript at a later event keeps every entry's time, each after the one before" "same yes" \
@@ -6309,6 +6323,11 @@ mem_at "$MXB" "$(hd "$MXB" 2)" >/dev/null
 st "$AG/xb.jsonl" "$(hand thread-xb)" "USER_INPUT:Agy later" "PLANNER_RESPONSE:Agy later answer"; ev2 xb
 check "agy: memory set up under Claude Code follows the thread to Antigravity: behind, and prep has agy's prompt and answer" \
   "True 0 Agy later|Agy later answer" "$(mem_at "$MXB" "$(hd "$MXB" 2)")"
+# T3's handoff into an Antigravity conversation comes in its wrapping too; a log a cache from before marked as another session's is read again
+st "$AG/xb2.jsonl" $'USER_INPUT:<t3_code_instructions>\n## T3 Code interaction mode: Default\n</t3_code_instructions>\n\n<user_request>\nContext handoff (manual_context):\nThread: thread-xb\n</user_request>' "PLANNER_RESPONSE:Wrapped handoff answer"; ev2 xb2
+python3 -c 'import json, os, sys; c = json.load(open(sys.argv[2])); c.update({sys.argv[1]: [os.path.getsize(sys.argv[1]), False], "version": 3}); json.dump(c, open(sys.argv[2], "w"))' "$HOME/.mergeworthy/agy/xb2.jsonl" "$MXB/.memory-orchestrator-logs.json"
+check "agy: an Antigravity conversation that T3's wrapped handoff opens is the thread's, also where a cache from before marked it as none" 1 \
+  "$(python3 -c 'import os, sys; sys.path.insert(0, sys.argv[1]); import memory_file as mf; print(sum(os.path.basename(p) == "xb2.jsonl" for p in mf.thread_logs(sys.argv[2])))' "$R/hooks" "$MXB")"
 sed -i "\|^$MXA\$|d; \|^$MXB\$|d" "$HOME/.mergeworthy/memory-roots.txt"
 # a session in the other provider's folder joins the thread only by T3's handoff naming it, in an entry of the same checkout:
 # under Claude Code, an Antigravity conversation of this checkout that only mentions the thread, or one of another checkout

@@ -214,7 +214,7 @@ It reads the final message from its input (`last_assistant_message`), not the tr
 - in a session that started T3 tasks, its `Running:` list names a task (by its link, or the latest task of a title) neither launched nor read with `task_status` since the user's last message, or a terminal task.
 - an agent it launched finished and its job is still open (`agent_jobs.py`);
 - a `MAINTAINER REVIEW` in the `events.log` of a dir it works in, or the steward's, has no verdict after 30 minutes (`rules` step 6); in the steward's folder, only in the pass whose round ran there;
-- at most once an hour, `memory.md` is behind the session log and covers nothing from the last 2 hours: it repeats the refresh order, to run beside the work (`task` step 8). Launching an agent on `memory-prep`'s brief holds it for an hour; running `prep` alone doesn't.
+- at most once an hour, `memory.md` is behind the session log (it holds a message a person typed after what `memory.md` covers; a scheduled task's prompt, hook feedback and T3's notices alone don't count) and covers nothing from the last 2 hours: it repeats the refresh order, to run beside the work (`task` step 8). Launching an agent on `memory-prep`'s brief holds it for an hour; running `prep` alone doesn't.
 
 The nine checks of the final message (the hand-back, the regression/trade-off fork, the fork reason, the best-solution answer, the unchecked fact, the repeated fork, the PR states, the done opening, the `Running:` list) skip a delegated child, whose message is its result. `hooks/report.py` reads what the message says (the hand-back, the done opening and the PR states from its authored text, without code, quotes and quoted lines); `hooks/forge.py` reads GitHub and GitLab, making each read once per stop; `hooks/t3_tasks.py` reads T3's delegated tasks from the transcript; `stop-lint.py` judges what they found.
 
@@ -230,7 +230,7 @@ It blocks a Monitor on the `events.log` of a watch dir bound to a T3 thread (`<d
 
 ### `session-start` 
 
-It puts the always-on rules into context and writes `settings.env`. A second SessionStart hook, `session-memory.py`, prints, in a main session's checkout, the order to refresh `memory.md` when it is behind, then its Standing digest. `session-start` also points `~/.mergeworthy/current` at the installed version.
+It puts the always-on rules into context and writes `settings.env`. A second SessionStart hook, `session-memory.py`, prints, in a main session's checkout, the order to refresh `memory.md` when it is behind (as stop-lint judges it), then its Standing digest. `session-start` also points `~/.mergeworthy/current` at the installed version.
 
 ### `pre-skill-gate.py` (always-on rule 1)
 
