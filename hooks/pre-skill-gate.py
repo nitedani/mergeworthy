@@ -8,7 +8,7 @@ nothing shows which skills are open."""
 import json, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import failclosed
-from shellcmd import segments, prog, script, opt, api_call, git_argv, rlines, transcript, by_agent, Where
+from shellcmd import segments, prog, script, opt, api_call, git_argv, rlines, transcript, by_agent, written_files, ssh_remote, in_place, Where
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WRITE = ('post', 'writing')
@@ -44,9 +44,16 @@ ACTIONS = {
     'starting an agent':     ('delegate',),
     'editing a brief or prompt file': ('delegate',),
     'editing a skill or rules file':  ('rules',),
+    'editing code':          ('code',),                     # an edit or command writing a source file, here or on a host over ssh
 }
 TEXT = ('--body', '-b', '--body-file', '-F', '--title', '-t')  # an issue edit that changes what a person reads
-UNGATED = {'code', 'finality', 'docs'}  # code reaches agents by path in briefs; finality is checked by what it leaves (pre-bash-guard: pr-steps finality's plan) and its agents need delegate; no tool call tells docs apart
+# A source file by its name alone, as a path on another host can be told by nothing else; drafts, notes and logs aren't
+SOURCE = r'\.(py|ipynb|[cm]?[jt]sx?|sh|bash|zsh|rs|go|java|kt|rb|php|c|h|cc|cpp|hpp|cs|swift|lua|pl|sql|vue|svelte|astro|html?|css|scss|sass|less)'
+CODE, NAMES_CODE = re.compile(SOURCE + '$'), re.compile(r'[\w*-]' + SOURCE + r'\b')
+# Programs that only look: a command naming a source file writes it unless each program it runs, here or elsewhere, is one of these
+READERS = {'cat', 'head', 'tail', 'less', 'grep', 'rg', 'ls', 'find', 'wc', 'diff', 'stat', 'file', 'sed', 'cd', 'echo', 'printf', 'sort', 'cut', 'jq', 'ssh'}
+GIT_READS = {'diff', 'log', 'show', 'status', 'blame', 'grep', 'ls-files'}
+UNGATED = {'finality', 'docs'}  # finality is checked by what it leaves (pre-bash-guard: pr-steps finality's plan) and its agents need delegate; no tool call tells docs apart
 
 
 def rows():
@@ -58,10 +65,33 @@ def rows():
     return {m.group(2): m.group(1) for m in re.finditer(r'^\|\s*(.+?)\s*\|\s*`mergeworthy:([\w-]+)`\s*\|', text, re.M)}
 
 
+def docker_exec(t):
+    """The argv a `docker exec [options] <container> <command...>` (argv t, after prog) runs in the container; [] for another command."""
+    if not t or os.path.basename(t[0]) != 'docker' or t[1:2] != ['exec']:
+        return []
+    i = 2
+    while i < len(t) and t[i].startswith('-'): i += 2 if re.fullmatch(r'-[ewu]|--(env|env-file|user|workdir|detach-keys)', t[i]) else 1
+    return t[i + 1:]
+
+
+def reads(t, where):
+    """Argv t only looks at files (READERS; sed without -i, find without -exec or -delete, git's reading subcommands), or is a docker exec, whose command is judged apart."""
+    name, a = (os.path.basename(t[0]), t[1:]) if t else ('', [])
+    if name == 'git':
+        return git_argv(t, where)[2] in GIT_READS
+    if name == 'find' and {'-exec', '-execdir', '-ok', '-okdir', '-delete', '-fprint', '-fprintf', '-fls'} & set(a):
+        return False
+    return not t or name in READERS and not (name == 'sed' and in_place(a)) or bool(docker_exec(t))
+
+
 def bash_actions(cmd, cwd='.'):
-    out, where = [], Where(cwd)
+    out, where, runs, writes = [], Where(cwd), [], []  # every argv the command runs, here and over ssh or docker exec, and the files they write
     for s in where.walk(segments(cmd)):
-        t = script(prog(s))
+        p = prog(s)
+        remote = [prog(r) for r in ssh_remote(p)]
+        runs += [x for t in (p, *remote) for x in (t, docker_exec(t)) if x]
+        writes += [where.expand(x) for x in written_files(p)] + [str(x) for r in remote for x in written_files(r)]
+        t = script(p)
         name = os.path.basename(t[0]) if t else ''
         a = t[1:]
         if '--help' in a or '-h' in a:
@@ -110,6 +140,8 @@ def bash_actions(cmd, cwd='.'):
             out.append(f'pr-steps {a[0]}')
         elif (name == 'codex' and a[:1] == ['exec']) or (name == 'claude' and {'-p', '--print'} & set(a)):
             out.append('starting an agent')
+    if any(CODE.search(x) for x in writes) or NAMES_CODE.search(cmd) and not all(reads(t, where) for t in runs):
+        out.append('editing code')
     return out
 
 
@@ -125,7 +157,7 @@ def actions(d):
         return ['editing a skill or rules file']
     if parts and re.search(r'(^|[-_.])(prompt|brief)s?([-_.]|$)', parts[-1], re.I):
         return ['editing a brief or prompt file']
-    return []
+    return ['editing code'] if parts and CODE.search(parts[-1]) else []
 
 
 # A session still on the old skill catalog can open only the old skills: an old name it opened satisfies the new skill

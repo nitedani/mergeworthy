@@ -4495,13 +4495,20 @@ check "the skill-edit block names rules" "mergeworthy:rules" "$(grep -o '^- merg
 check "BLOCK: writing a brief" 2 "$(sg Write '{"file_path":"/w/drafts/impl-brief.md"}')"
 check "the brief block names delegate" "mergeworthy:delegate" "$(grep -o '^- mergeworthy:[a-z-]*' "$T/sg.err" | cut -c3- | xargs)"
 check "BLOCK: editing AGENTS.md" 2 "$(sg Edit '{"file_path":"/r/AGENTS.md"}')"
-check "an ordinary edit passes" 0 "$(sg Edit '{"file_path":"/r/src/debrief.ts"}')"
-sg_tr "$T/sg.jsonl" skill:mergeworthy:delegate skill:mergeworthy:rules
+check "BLOCK: a code edit (a file named debrief is no brief), naming code alone" "2 mergeworthy:code" "$(sg Edit '{"file_path":"/r/src/debrief.ts"}') $(grep -o '^- mergeworthy:[a-z-]*' "$T/sg.err" | cut -c3- | xargs)"
+check "BLOCK: a code edit, here and over ssh, without code" "2 2" "$(sg Edit '{"file_path":"/tmp/x.py"}') $(sgb 'ssh host sed -i s/a/b/ x.py')"
+check "a draft or note in a work folder, readers of code, here or over ssh or docker exec, and a log write need no code" "0 0 0 0 0 0 0" "$(sg Write '{"file_path":"/w/drafts/reply.md"}') $(sg Write '{"file_path":"/w/scope.md"}') $(sgb 'cat x.py') $(sgb 'rg foo x.py') $(sgb 'ssh host cat x.py') $(sgb 'docker exec c cat /app/x.py') $(sgb "make > $T/build.log 2>&1")"
+check "BLOCK: a command writing code, a copy of code into a folder or to a host" "2 2 2 2" "$(sgb "cp $T/a.py $T/b.py") $(sgb 'cp a.py /opt/app/') $(sgb "ssh -p 22 host 'cat > /opt/a/b.ts' < $T/b.ts") $(sgb "scp $T/fix.py umbrel:/opt/app/")"
+check "BLOCK: a script fed to an interpreter that names a source file, over ssh and docker run or exec (#380's commands)" "2 2 2 2 2" \
+  "$(sgb $'ssh -o BatchMode=yes umbrel \'docker stop ha; docker run --rm -i -v /d:/config python:3.13-alpine python3 - << "PY"\nopen("/config/www/radar.html", "w").write(x)\nPY\'') $(sgb $'ssh umbrel \'set -e\ndocker run --rm -i -v /d:/config python:3.13-alpine python3 - << "PY"\n(www / "radar.html").write_text(x)\nPY\'') $(sgb $'ssh umbrel \'docker run --rm -i -v /d:/config python:3.13-alpine python3 - && docker start ha\' <<\'PY\'\nopen("/config/www/radar.html", "w").write(x)\nPY') $(sgb $'ssh umbrel \'python3 - << "PY"\npath = "/d/custom_components/xiaomi_miot/core/device.py"\nopen(path, "w").write(txt)\nPY\' && ssh umbrel \'grep -n x /d/core/device.py | head -n 30\'') $(sgb $'ssh umbrel \'docker exec -i ha python3 - << "PY"\npath = "/config/custom_components/xiaomi_miot/core/device.py"\nopen(path, "w").write(txt)\nPY\'')"
+sg_tr "$T/sg.jsonl" skill:mergeworthy:delegate skill:mergeworthy:rules skill:mergeworthy:code
 check "the Agent tool passes once delegate was opened" 0 "$(sg Agent '{"prompt":"x"}')"
+check "a code edit, here and over ssh, passes once code was opened" "0 0" "$(sg Edit '{"file_path":"/tmp/x.py"}') $(sgb 'ssh host sed -i s/a/b/ x.py')"
 check "editing a skill passes once rules was opened" 0 "$(sg Edit '{"file_path":"/r/skills/writing/SKILL.md"}')"
 mkdir -p "$T/s1/subagents"; sg_tr "$T/s1/subagents/agent-a1.jsonl" text; sg_tr "$T/sg.jsonl" text; t3_child
 check "a subagent's git push passes without skills: Claude Code's (agent_id) and a T3 child's; the main session's, under T3 too, is blocked" "0 0 2 2" \
   "$(sg Bash '{"command":"git push"}' "$T/sg.jsonl" a1) $(sg Bash '{"command":"git push"}' "$T/sg.jsonl" '' t3-child) $(sg Bash '{"command":"git push"}') $(sg Bash '{"command":"git push"}' "$T/sg.jsonl" '' t3-main)"
+check "a subagent's code edit passes without code" 0 "$(sg Edit '{"file_path":"/r/src/x.py"}' "$T/sg.jsonl" a1)"
 rm "$HOME/.t3/userdata/statev2.sqlite"; sg_tr "$T/sg.jsonl" skill:mergeworthy:delegate
 check "BLOCK: a subagent starting an agent needs delegate in its own context, not the parent's" "2 1" "$(sg Agent '{"prompt":"x"}' "$T/sg.jsonl" a1) $(grep -c '^- mergeworthy:delegate, for starting an agent' "$T/sg.err")"
 check "BLOCK: a gated action whose transcript can't be read, saying so; a read-only one passes" "2 1 0" "$(sg Bash '{"command":"git push"}' "$T/none.jsonl") $(grep -c "transcript.*can't be read" "$T/sg.err") $(sg Bash '{"command":"git status"}' "$T/none.jsonl")"

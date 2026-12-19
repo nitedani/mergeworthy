@@ -1615,6 +1615,15 @@ def written_files(t):
     return out
 
 
+def ssh_remote(t):
+    """The segments of the command an `ssh [options] <host> <command...>` (argv t, after prog) runs there; [] for a login or another command."""
+    if not t or os.path.basename(t[0]) != 'ssh':
+        return []
+    i = 1
+    while i < len(t) and t[i].startswith('-'): i += 2 if re.fullmatch(r'-[BbcDEeFIiJLlmOoPpQRSWw]', t[i]) else 1
+    return segments(' '.join(t[i + 1:])) if t[i + 1:] else []
+
+
 def no_instructions_read(path, d):
     """Why path (a file, or a folder written into) can't change yet: the AGENTS.md and CLAUDE.md at its git repo's root that
     this session's transcript shows no successful Read, cat or sed of since its last compaction; '' outside git or when the
