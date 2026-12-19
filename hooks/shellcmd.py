@@ -178,8 +178,8 @@ class Seg(list):
     Where takes from then on; nested: whether
     it is in a script the line runs (`eval`'s included), where a plain walk loses the dir (Where); after: each statement that exited 0 if this
     one runs at all, being before it in a chain of && (_passed); stmt: the statement it runs as, for after to name; piped: whether its output
-    goes into a pipe, which also hides its exit."""
-    scopes, loop, sets, sets_any, nested, after, stmt, piped = (), False, frozenset(), False, False, (), None, False
+    goes into a pipe, which also hides its exit; heredoc: the text of the heredocs it reads."""
+    scopes, loop, sets, sets_any, nested, after, stmt, piped, heredoc = (), False, frozenset(), False, False, (), None, False, ''
 
 
 def _seg(argv, scopes=(), loop=False, after=(), stmt=None, piped=False):
@@ -361,6 +361,7 @@ def _calls(node, src, effects={}):
         words = [w for r in redirs for w in ((r.get('N') or {}).get('Value', '') + r['Op'], _word(r.get('Word') or {}, src))]
         if cmd.get('Type') == 'CallExpr':
             segs.append(_seg([_assign(a, src) for a in cmd.get('Assigns') or []] + [_word(a, src) for a in cmd.get('Args') or []] + words, inner['Cmd'], loop, after, x, piped))
+            segs[-1].heredoc = ''.join(_src(p, src) for r in redirs if r.get('Hdoc') for p in r['Hdoc'].get('Parts') or [])
         elif cmd.get('Type') == 'DeclClause':
             segs.append(_seg([cmd['Variant']['Value']] + [_assign(a, src) for a in cmd.get('Args') or []] + words, inner['Cmd'], loop, after, x, piped))
         elif id(x) in effects:
@@ -1596,6 +1597,15 @@ def written_files(t):
     elif p in ('cp', 'mv', 'install'):
         out += opt(args, ['-t', '--target-directory'])[-1:] or files[-1:]
     return out
+
+
+def ssh_remote(t):
+    """The segments of the command an `ssh [options] <host> <command...>` (argv t, after prog) runs there; [] for a login or another command."""
+    if not t or os.path.basename(t[0]) != 'ssh':
+        return []
+    i = 1
+    while i < len(t) and t[i].startswith('-'): i += 2 if re.fullmatch(r'-[BbcDEeFIiJLlmOoPpQRSWw]', t[i]) else 1
+    return segments(' '.join(t[i + 1:])) if t[i + 1:] else []
 
 
 def no_instructions_read(path, d):

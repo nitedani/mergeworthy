@@ -7,7 +7,7 @@ import glob, itertools, json, re, sys, os, hashlib, shlex, shutil, subprocess, u
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import failclosed, gh_common
 import shellcmd
-from shellcmd import parse, segments, prog, script, opt, api_call, field_name, TEXT_FREE, discussion_post, discussion_thread_of, names_discussion_mutation, env_of, origin, plain_create, PLAIN, new_post_drafts, lint_kind, no_instructions_read, by_agent, written_files, git_argv, git_globals, operands, unquoted, GUARDED, _nested, Unseen, Where
+from shellcmd import parse, segments, prog, script, opt, api_call, field_name, TEXT_FREE, discussion_post, discussion_thread_of, names_discussion_mutation, env_of, origin, plain_create, PLAIN, new_post_drafts, lint_kind, no_instructions_read, by_agent, written_files, ssh_remote, git_argv, git_globals, operands, unquoted, GUARDED, _nested, Unseen, Where
 from records import branch_record, commit_file, DRIFT_REF, LIMIT, no_approach, no_preflight, STORE
 import drift, own_actions, review_launch, steward, post_words, testpaths, threads_file, transcript_facts, work_folder
 from owner_ask import ASKED_FOR, asks, reply
@@ -271,12 +271,7 @@ def publish_dir(p, a):
 
 def ask_first(t):
     """Blocks t when it, or a command an `ssh <host> '<command>'` runs there, is one the machine's ask-first list names, unasked."""
-    remote = []
-    if os.path.basename(t[0]) == 'ssh':
-        i = 1
-        while i < len(t) and t[i].startswith('-'): i += 2 if re.fullmatch(r'-[BbcDEeFIiJLlmOoPpQRSWw]', t[i]) else 1
-        remote = [prog(x) for x in segments(' '.join(t[i + 1:]))] if t[i + 1:] else []
-    for c in [t, *remote]:
+    for c in [t, *map(prog, ssh_remote(t))]:
         line = ' '.join([os.path.basename(c[0]), *c[1:]]) if c else ''
         if line and any(re.match(rf'(?:{p})(?!\S)', line) for p in ASK_FIRST): need_ask('ask-first', f'`{line[:80]}`')
 

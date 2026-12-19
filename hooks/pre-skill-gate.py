@@ -8,7 +8,7 @@ nothing shows which skills are open."""
 import json, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import failclosed
-from shellcmd import segments, prog, script, opt, api_call, git_argv, rlines, transcript, by_agent, Where
+from shellcmd import segments, prog, script, opt, api_call, git_argv, rlines, transcript, by_agent, written_files, ssh_remote, in_place, operands, reads_stdin, _nested, git_globals, Seg, SHELLS, Where
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WRITE = ('post', 'writing')
@@ -44,9 +44,19 @@ ACTIONS = {
     'starting an agent':     ('delegate',),
     'editing a brief or prompt file': ('delegate',),
     'editing a skill or rules file':  ('rules',),
+    'editing code':          ('code',),                     # an edit or command writing a source file, here, over ssh or in a container or guest
 }
 TEXT = ('--body', '-b', '--body-file', '-F', '--title', '-t')  # an issue edit that changes what a person reads
-UNGATED = {'code', 'finality', 'docs'}  # code reaches agents by path in briefs; finality is checked by what it leaves (pre-bash-guard: pr-steps finality's plan) and its agents need delegate; no tool call tells docs apart
+# A source file by its name alone, as a path on another host can be told by nothing else; drafts, notes and logs aren't.
+# report.py's _NON_SRC_EXT differs on purpose: it tells a cited file:line in prose, where an .html is no source to cite
+SOURCE = r'\.(py|ipynb|[cm]?[jt]sx?|sh|bash|zsh|rs|go|java|kt|rb|php|c|h|cc|cpp|hpp|cs|swift|lua|pl|sql|vue|svelte|astro|html?|css|scss|sass|less)'
+CODE, NAMES_CODE = re.compile(SOURCE + '$'), re.compile(r'[\w*-]' + SOURCE + r'(?!\.?\w)')  # not a host (x.ts.net) or a backup (x.py.bak)
+# Programs that change the files a command names: these, perl -i, git apply or am, and an interpreter given its script inline (INLINE) or on stdin;
+# sed -i and tee are judged by the files written_files reports, as their words and input name other files too
+WRITERS = {'cp', 'mv', 'install', 'scp', 'rsync', 'dd', 'patch'}
+COPIES = {('docker', 'cp'), ('pct', 'push'), ('kubectl', 'cp')}  # a copy into a container or guest
+INLINE = {'python': r'-\w*c', 'node': r'-e|--eval|-p|--print', 'bun': r'-e|--eval', 'deno': r'eval', 'ruby': r'-\w*e', 'perl': r'-\w*[eE]', 'php': r'-r'}
+UNGATED = {'finality', 'docs'}  # finality is checked by what it leaves (pre-bash-guard: pr-steps finality's plan) and its agents need delegate; no tool call tells docs apart
 
 
 def rows():
@@ -58,9 +68,66 @@ def rows():
     return {m.group(2): m.group(1) for m in re.finditer(r'^\|\s*(.+?)\s*\|\s*`mergeworthy:([\w-]+)`\s*\|', text, re.M)}
 
 
+def exec_cmd(t):
+    """The argv a container or guest runs for t (after prog): `docker|podman exec|run [options] <container or image> <command...>`,
+    `docker compose exec [options] <service> <command...>`, `pct exec <id> -- <command...>`, `qm guest exec <vmid> -- <command...>`,
+    `kubectl exec ... -- <command...>`; [] else."""
+    name = os.path.basename(t[0]) if t else ''
+    if name in ('pct', 'kubectl') and t[1:2] == ['exec'] or name == 'qm' and t[1:3] == ['guest', 'exec']:
+        return t[t.index('--') + 1:] if '--' in t else []
+    if name == 'docker' and t[1:3] == ['compose', 'exec']:
+        i = 3
+    elif name in ('docker', 'podman') and t[1:2] in (['exec'], ['run']):
+        i = 2
+    else:
+        return []
+    while i < len(t) and t[i].startswith('-'):
+        i += 2 if re.fullmatch(r'-[euwvplhm]|--(?!(rm|init|privileged|interactive|tty|detach|read-only)$)[\w-]+', t[i]) else 1
+    return t[i + 1:]
+
+
+def changes(t, fed):
+    """Argv t (after prog), fed the text fed (a heredoc or what is piped into it), is a program that changes files (WRITERS); an interpreter
+    running a script file it names (`python3 x.py`) is not one."""
+    name, a = (os.path.basename(t[0]), t[1:]) if t else ('', [])
+    ops = operands(a)
+    if name == 'perl' and in_place(a):
+        return True
+    if (lang := re.sub(r'[\d.]+$', '', name)) in INLINE:
+        return any(re.fullmatch(INLINE[lang], x) for x in ops) or '-' in ops or bool(fed) and all(x.startswith('-') for x in ops)
+    return name in WRITERS or (name, a[0] if a else '') in COPIES or name == 'git' and t[1 + len(git_globals(t)):][:1] in (['apply'], ['am'])
+
+
+def edits(s, fed, expand):
+    """Simple command s, fed the text fed, writes a source file: one is among its written files (expand reads each word), or it changes files
+    and names one in its words, heredoc or what it is fed. The script a shell is given (-c, or fed on stdin) and what ssh or exec_cmd runs are
+    judged command by command, fed what they are fed."""
+    t, fed = prog(s), '\n'.join(x for x in (s.heredoc, fed) if x)
+    if any(CODE.search(expand(x)) for x in written_files(t)):
+        return True
+    if t and os.path.basename(t[0]) in SHELLS:
+        c = _nested(t)
+        return any_edits(segments(c), fed) if c is not None else reads_stdin(t) and any_edits(segments(fed), '')
+    if remote := ssh_remote(t) or ([Seg(d)] if (d := exec_cmd(t)) else []):
+        return any_edits(remote, fed)
+    return changes(t, fed) and bool(NAMES_CODE.search(' '.join([*t, fed])))
+
+
+def any_edits(segs, fed):
+    """Whether one of segs, a script's commands, edits() a source file, each fed fed and what the one before pipes into it."""
+    piped = ''
+    for s in segs:
+        if edits(s, '\n'.join(x for x in (fed, piped) if x), str):
+            return True
+        piped = (s.heredoc or ' '.join(prog(s)[1:])) if s.piped else ''
+    return False
+
+
 def bash_actions(cmd, cwd='.'):
-    out, where = [], Where(cwd)
+    out, where, edit, piped = [], Where(cwd), False, ''
     for s in where.walk(segments(cmd)):
+        edit = edit or edits(s, piped, where.expand)
+        piped = (s.heredoc or ' '.join(prog(s)[1:])) if s.piped else ''  # what s writes into the next command's stdin
         t = script(prog(s))
         name = os.path.basename(t[0]) if t else ''
         a = t[1:]
@@ -110,6 +177,8 @@ def bash_actions(cmd, cwd='.'):
             out.append(f'pr-steps {a[0]}')
         elif (name == 'codex' and a[:1] == ['exec']) or (name == 'claude' and {'-p', '--print'} & set(a)):
             out.append('starting an agent')
+    if edit:
+        out.append('editing code')
     return out
 
 
@@ -125,7 +194,7 @@ def actions(d):
         return ['editing a skill or rules file']
     if parts and re.search(r'(^|[-_.])(prompt|brief)s?([-_.]|$)', parts[-1], re.I):
         return ['editing a brief or prompt file']
-    return []
+    return ['editing code'] if parts and CODE.search(parts[-1]) else []
 
 
 # A session still on the old skill catalog can open only the old skills: an old name it opened satisfies the new skill
