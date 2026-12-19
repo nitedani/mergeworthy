@@ -9,6 +9,8 @@ import datetime as dt, fcntl, glob, hashlib, json, os, re, shutil, time
 COVERED = re.compile(r'<!-- covered-until: (\S+) -->')
 MERGED = re.compile(r'<!-- notes-merged: (\d+) (\w+) -->')
 READ = re.compile(r'read-through: (\S+)')
+TS = re.compile(rb'"timestamp":"([0-9T:.\-]+Z)"')
+PROMPT = re.compile(rb'"promptSource":"(?:typed|sdk)"')  # prompt()'s sources, as both log forms write them
 STANDING = ('Rulings in force', 'Ruled out', 'Superseded', 'Still intended')
 LIVE = ('Rulings in force', 'Ruled out', 'Still intended')  # where an item's lead names one item; Superseded keeps every replaced one
 NOTE = re.compile(r'- \**(' + '|'.join(STANDING) + r'|Recent)\**(?: *\(([^)]*)\))?:\**\s*(.+?)(?: \[(replaces|done) (.+)\])?$', re.I)
@@ -130,13 +132,17 @@ def lines_back(p):
             yield from reversed(lines)
 
 def typed_after(p, cov):
-    """Whether a log holds, after timestamp cov, a user entry a person typed; read back from its end to the first entry cov covers."""
+    """Whether a log holds, after timestamp cov, a user entry a person typed; read back from its end to the first entry cov covers.
+    Only a line that may be a prompt, or holds a time besides its own, is parsed."""
     import t3_tasks
     for l in lines_back(p):
-        try: o = json.loads(l)
+        ts = TS.findall(l)
+        if not ts: continue  # a title, snapshot or summary line
+        try: o = json.loads(l) if len(ts) > 1 or PROMPT.search(l) else {}
         except ValueError: continue
-        if not o.get('timestamp'): continue  # a title, snapshot or summary line
-        if o['timestamp'] <= cov: return False
+        at = o.get('timestamp') if len(ts) > 1 else ts[0].decode()
+        if not at: continue
+        if at <= cov: return False
         if prompt(o) and t3_tasks.typed((o.get('message') or {}).get('content')): return True
     return False
 
