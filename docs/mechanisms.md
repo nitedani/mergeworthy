@@ -222,7 +222,7 @@ While the last message the user typed asks to stop or pause (`steward.asks_stop`
 
 ### `pre-answer-gate.py` (always-on: Answer every user message first)
 
-It holds a main session's tool call, any tool, once for each message the user typed while the agent worked (Claude Code's queued message, or a typed message after a tool call, as Antigravity logs one) that no text of the agent's follows, quoting it: the agent answers in words, then calls again. A held message never holds a second call, in the same response or later (`~/.mergeworthy/held`, kept 30 days). The turn's opening message, watcher, task and hook notices, prompts T3 sends from a scheduled task or another agent (they start `[T3 Code: `), and a subagent's calls pass; `AskUserQuestion` and `send_to_user` count as words. As it hooks every tool, Antigravity sends `hooks/agy.py` every tool call.
+It holds a main session's tool call, any tool, once for each message the user typed while the agent worked (Claude Code's queued message, or a typed message after a tool call, as Antigravity logs one) that no text of the agent's follows, quoting it: the agent answers in words, then calls again. A held message never holds a second call, in the same response or later (`~/.mergeworthy/held`, kept 30 days). The turn's opening message, watcher, task and hook notices, prompts T3 sends from a scheduled task or another agent (they start `[T3 Code: `), and a subagent's calls pass; `AskUserQuestion` and `send_to_user` count as words. Under Antigravity it holds the next call `agy/hooks.json` hooks (a command, a write or edit, an MCP call), not a read: `hooks/agy.py` rewrites the conversation's whole transcript on each call it gets.
 
 ### `pre-monitor-guard.py` (`reply`)
 

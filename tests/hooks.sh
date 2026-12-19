@@ -6468,12 +6468,14 @@ check "agy: a Stop no check refuses ends the turn ({})" '{} 0' "$(MERGEWORTHY_ST
 mt() { python3 -c 'import json, re, sys
 sys.path.insert(0, sys.argv[1] + "/hooks"); import agy
 mine = json.load(open(sys.argv[2]))["mergeworthy"]
+# the one exception: pre-answer-gate hooks every tool, and agy.py rewrites its whole transcript on each call it gets, so agy sends it only the calls its other checks take
+hooked = lambda ev, name: [a for a in agy.matched(ev, name) if a != ["pre-answer-gate.py"]]
 for ev in ("PreToolUse", "PostToolUse"):
     for name in [*agy.TOOLS, "swarm", "call_mcp_tool", "mcp_t3-code_delegate_task", "mcp_t3-code_t3_thread_launch", "mcp_t3-code_create_threads", "mcp_t3-code_tool_call"]:
-        wants = name in ("call_mcp_tool", "mcp_t3-code_tool_call") or name in agy.OWN_AGENTS and ev == "PreToolUse" or bool(agy.matched(ev, agy.claude_name(name))) or ev == "PostToolUse" and bool(agy.matched("PostToolUseFailure", agy.claude_name(name)))
+        wants = name in ("call_mcp_tool", "mcp_t3-code_tool_call") or name in agy.OWN_AGENTS and ev == "PreToolUse" or bool(hooked(ev, agy.claude_name(name))) or ev == "PostToolUse" and bool(agy.matched("PostToolUseFailure", agy.claude_name(name)))
         if wants != any(re.search(g["matcher"], name) for g in mine[ev]): print(ev, name, wants)
 if [h["command"] for h in mine.get("PostInvocation", [])] != ["python3 ../hooks/agy.py PostInvocation"]: print("PostInvocation", mine.get("PostInvocation"))' "$R" "$1" 2>&1; echo "exit $?"; }
-check "agy: the plugin's matchers send agy every tool hooks.json's matchers take, under its agy name" "exit 0" "$(mt "$R/agy/hooks.json")"
+check "agy: the plugin's matchers send agy every tool hooks.json's matchers take (pre-answer-gate's every-tool entry aside), under its agy name" "exit 0" "$(mt "$R/agy/hooks.json")"
 head -c 15 "$R/agy/hooks.json" > "$T/agy-hooks-cut.json"
 python3 -c 'import json, sys
 h = json.load(open(sys.argv[1])); h["mergeworthy"]["PreToolUse"] = [g for g in h["mergeworthy"]["PreToolUse"] if not __import__("re").search(g["matcher"], "run_command")]
@@ -6689,15 +6691,15 @@ shellcmd.rlines = counted
 sys.stdin = io.StringIO(json.dumps({"tool_name": "Read", "tool_use_id": "not-yet", "session_id": "ab", "transcript_path": sys.argv[2]}))
 try: runpy.run_path(sys.argv[1] + "/hooks/pre-answer-gate.py", run_name="__main__")
 except SystemExit as e: print(e.code, n[0])' "$R" "$T/ab-long.jsonl")"
-# under Antigravity: agy logs the planner step before its PreToolUse, and agy.py names the call by its result step, as the converted transcript does
-AR='{"name":"read_file","args":{"Path":"/tmp/a.txt"}}'
-agy_held() { # <the last planner step's text>: agy's verdict on its read_file call, after a message typed while a command ran
+# under Antigravity: agy logs the planner step before its PreToolUse, and agy.py names the call by its result step, as the converted transcript does; a read isn't hooked there
+AR='{"name":"run_command","args":{"CommandLine":"ls"}}'
+agy_held() { # <the last planner step's text>: agy's verdict on its next command, after a message typed while a command ran
   agt '{"type":"USER_INPUT","content":"<USER_REQUEST>fix it</USER_REQUEST>"}' '{"type":"PLANNER_RESPONSE","tool_calls":[{"name":"run_command","args":{"CommandLine":"true"}}]}' \
     '{"type":"TOOL","content":"Command exited with code 0.\nCommand output:\nok"}' "{\"type\":\"USER_INPUT\",\"created_at\":\"2026-11-25T10:0$2:00Z\",\"content\":\"<USER_REQUEST>why is it slow?</USER_REQUEST>\"}" \
     "{\"type\":\"PLANNER_RESPONSE\",\"content\":\"$1\",\"tool_calls\":[$AR]}"
   agy_ev PreToolUse "{\"id\":\"r1\",$(echo "$AR" | cut -c2-)" 5 | python3 -c 'import json, sys; v = json.loads(sys.stdin.read().rsplit(" ", 1)[0]); print(v["decision"] + ":" + str(v.get("reason", "").count("> why is it slow?")))'; }
 rm -f "$AG"/c1.*
-check "agy: a message typed while a command ran holds the next read_file once, quoted; text in the same response passes" "deny:1 allow:0 allow:0" \
+check "agy: a message typed while a command ran holds the next command once, quoted; text in the same response passes" "deny:1 allow:0 allow:0" \
   "$(agy_held '' 1) $(agy_held '' 1) $(rm -f "$AG"/c1.*; agy_held 'It is slow because of the lock.' 2)"
 rm -rf "$T"
 echo "failures: $fails"; [ "$fails" = 0 ]
