@@ -1,5 +1,5 @@
 """What a hook reads about its call that needs nothing heavy: the transcript's lines, last first, and whether a subagent makes the
-call. shellcmd re-exports both; a hook that runs on every tool imports this alone, as shellcmd's parser costs every call."""
+call. shellcmd re-exports both; a hook that runs on every tool imports this alone, as importing shellcmd costs every call."""
 import steward
 
 
