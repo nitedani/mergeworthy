@@ -952,11 +952,11 @@ class Where:
         return tuple(dict.fromkeys(os.path.join(os.path.dirname(v), NEW) for v in vals))
 
     def _var(self, n):
-        """The values variable n holds here (none set where it can't follow: Unseen, any)."""
+        """The values variable n holds here (none set where it can't follow: Unseen, any, but the environment's of one the line never assigns)."""
         if n in SPECIALS and n not in self.vars:
             return (PIECE,)
         v = self.vars.get(n, os.environ.get(n))
-        if isinstance(v, Unseen) or self.any and n not in self.vars:
+        if isinstance(v, Unseen) or self.any and n not in self.vars and n not in os.environ:
             return Unknown(f"`${n}` holds a value set where it can't follow" + (f" (a source, ., trap or eval may set any variable): set `${n}` after it, or write its value out" if self.any else ''))
         if v is None: return Unknown(f"`${n}` isn't set on this line")
         if isinstance(v, Many) and v.ok and any(x is v.ok[0] for x in self.after): return v.ok[1]
