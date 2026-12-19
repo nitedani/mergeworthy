@@ -8,7 +8,7 @@ nothing shows which skills are open."""
 import json, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import failclosed
-from shellcmd import segments, prog, script, opt, api_call, git_argv, rlines, transcript, by_agent, written_files, ssh_remote, in_place, Where
+from shellcmd import segments, prog, script, opt, api_call, git_argv, rlines, transcript, by_agent, written_files, ssh_remote, in_place, operands, reads_stdin, _nested, git_globals, Seg, SHELLS, Where
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WRITE = ('post', 'writing')
@@ -44,16 +44,17 @@ ACTIONS = {
     'starting an agent':     ('delegate',),
     'editing a brief or prompt file': ('delegate',),
     'editing a skill or rules file':  ('rules',),
-    'editing code':          ('code',),                     # an edit or command writing a source file, here or on a host over ssh
+    'editing code':          ('code',),                     # an edit or command writing a source file, here, over ssh or in docker
 }
 TEXT = ('--body', '-b', '--body-file', '-F', '--title', '-t')  # an issue edit that changes what a person reads
 # A source file by its name alone, as a path on another host can be told by nothing else; drafts, notes and logs aren't.
 # report.py's _NON_SRC_EXT differs on purpose: it tells a cited file:line in prose, where an .html is no source to cite
 SOURCE = r'\.(py|ipynb|[cm]?[jt]sx?|sh|bash|zsh|rs|go|java|kt|rb|php|c|h|cc|cpp|hpp|cs|swift|lua|pl|sql|vue|svelte|astro|html?|css|scss|sass|less)'
 CODE, NAMES_CODE = re.compile(SOURCE + '$'), re.compile(r'[\w*-]' + SOURCE + r'\b')
-# Programs that only look: a command naming a source file may write it unless its program is one of these
-READERS = {'cat', 'head', 'tail', 'less', 'grep', 'rg', 'ls', 'find', 'wc', 'diff', 'stat', 'file', 'sed', 'cd', 'echo', 'printf', 'sort', 'cut', 'jq', 'ssh'}
-GIT_READS = {'diff', 'log', 'show', 'status', 'blame', 'grep', 'ls-files'}
+# Programs that change the files a command names: these, perl -i, git apply or am, and an interpreter given its script inline (INLINE) or on stdin;
+# sed -i and tee are judged by the files written_files reports, as their words and input name other files too
+WRITERS = {'cp', 'mv', 'install', 'scp', 'rsync', 'dd', 'patch'}
+INLINE = {'python': r'-\w*c', 'node': r'-e|--eval|-p|--print', 'bun': r'-e|--eval', 'deno': r'eval', 'ruby': r'-\w*e', 'perl': r'-\w*[eE]', 'php': r'-r'}
 UNGATED = {'finality', 'docs'}  # finality is checked by what it leaves (pre-bash-guard: pr-steps finality's plan) and its agents need delegate; no tool call tells docs apart
 
 
@@ -66,40 +67,51 @@ def rows():
     return {m.group(2): m.group(1) for m in re.finditer(r'^\|\s*(.+?)\s*\|\s*`mergeworthy:([\w-]+)`\s*\|', text, re.M)}
 
 
-def docker_exec(t):
-    """The argv a `docker exec [options] <container> <command...>` (argv t, after prog) runs in the container; [] for another command."""
-    if not t or os.path.basename(t[0]) != 'docker' or t[1:2] != ['exec']:
+def docker_cmd(t):
+    """The argv a `docker exec` or `docker run [options] <container or image> <command...>` (argv t, after prog) runs in the container; [] else."""
+    if not t or os.path.basename(t[0]) != 'docker' or t[1:2] not in (['exec'], ['run']):
         return []
     i = 2
-    while i < len(t) and t[i].startswith('-'): i += 2 if re.fullmatch(r'-[ewu]|--(env|env-file|user|workdir|detach-keys)', t[i]) else 1
+    while i < len(t) and t[i].startswith('-'):
+        i += 2 if re.fullmatch(r'-[euwvplhm]|--(?!(rm|init|privileged|interactive|tty|detach|read-only)$)[\w-]+', t[i]) else 1
     return t[i + 1:]
 
 
-def reads(t, where):
-    """Argv t only looks at files (READERS; sed without -i, find without -exec or -delete, git's reading subcommands)."""
+def changes(t, fed):
+    """Argv t (after prog), fed the text fed (a heredoc or what is piped into it), is a program that changes files (WRITERS); an interpreter
+    running a script file it names (`python3 x.py`, `bash tests/all.sh`) is not one."""
     name, a = (os.path.basename(t[0]), t[1:]) if t else ('', [])
-    if name == 'git':
-        return git_argv(t, where)[2] in GIT_READS
-    if name == 'find' and {'-exec', '-execdir', '-ok', '-okdir', '-delete', '-fprint', '-fprintf', '-fls'} & set(a):
-        return False
-    return not t or name in READERS and not (name == 'sed' and in_place(a))
+    ops = operands(a)
+    if name in SHELLS:
+        return _nested(t) is not None or bool(fed) and reads_stdin(t)
+    if name == 'perl' and in_place(a):
+        return True
+    if (lang := re.sub(r'[\d.]+$', '', name)) in INLINE:
+        return any(re.fullmatch(INLINE[lang], x) for x in ops) or '-' in ops or bool(fed) and all(x.startswith('-') for x in ops)
+    return name in WRITERS or name == 'git' and t[1 + len(git_globals(t)):][:1] in (['apply'], ['am'])
 
 
-def edits(t, fed, where, expand):
-    """Argv t (after prog), fed the heredoc text fed, writes a source file: it writes one (expand reads each written word), or it names one, in
-    its words or what it is fed, and isn't a reader; each command ssh or docker exec runs is judged so, fed what they are fed."""
+def edits(s, fed, expand):
+    """Simple command s, fed the text fed, writes a source file: one is among its written files (expand reads each word), or it changes files
+    and names one in its words, heredoc or what it is fed; each command ssh or docker runs is judged so, fed what they are fed."""
+    t, fed = prog(s), s.heredoc + fed
     if any(CODE.search(expand(x)) for x in written_files(t)):
         return True
-    inner = [(prog(r), r.heredoc) for r in ssh_remote(t)] or [(x, '') for x in [docker_exec(t)] if x]
-    if inner:
-        return any(edits(r, h + fed, where, str) for r, h in inner)
-    return bool(NAMES_CODE.search(' '.join([*t, fed]))) and not reads(t, where)
+    if remote := ssh_remote(t) or ([Seg(d)] if (d := docker_cmd(t)) else []):
+        piped = ''
+        for r in remote:
+            if edits(r, fed + piped, str):
+                return True
+            piped = ' '.join(prog(r)) + r.heredoc if r.piped else ''
+        return False
+    return changes(t, fed) and bool(NAMES_CODE.search(' '.join([*t, fed])))
 
 
 def bash_actions(cmd, cwd='.'):
-    out, where, edit = [], Where(cwd), False
+    out, where, edit, piped = [], Where(cwd), False, ''
     for s in where.walk(segments(cmd)):
-        edit = edit or edits(prog(s), s.heredoc, where, where.expand)
+        edit = edit or edits(s, piped, where.expand)
+        piped = ' '.join(prog(s)) + s.heredoc if s.piped else ''  # what s writes into the next command's stdin
         t = script(prog(s))
         name = os.path.basename(t[0]) if t else ''
         a = t[1:]
