@@ -194,9 +194,15 @@ def _kind(x, k):
         return ISOLATING
     if t in ('WhileClause', 'ForClause'):
         return LOOP
-    if t in ('IfClause', 'CaseClause', 'FuncDecl') or k == 'Cmd' and x.get('Negated') or t == 'BinaryCmd' and x.get('Op') == '||' and k == 'Y':
+    if t == 'FuncDecl' or 'Cond' in x and 'Then' in x or 'Patterns' in x and k == 'Stmts' or k == 'Cmd' and x.get('Negated') or t == 'BinaryCmd' and x.get('Op') == '||' and k == 'Y':
         return CONDITIONAL
     return None
+
+
+def _arm(x, k, arms):
+    """The items of the branch scope node x's child k runs in, for one of the arms of an if or case, which Where starts each where the first did:
+    (the if or case, how many arms it has when one of them always runs, else None); () for any other branch. arms: each case arm's, by its id."""
+    return (id(x), 2 if x.get('Else') else None) if k in ('Then', 'Else') and 'Cond' in x else arms.get(id(x), ())
 
 
 SETTERS = ('read', 'mapfile', 'readarray', 'unset', 'getopts', 'wait')  # builtins that set the variables they name (printf: -v's)
@@ -343,7 +349,7 @@ def _passed(s, src):
 def _calls(node, src, effects={}):
     """(the argv of every simple command under node, in order, each a Seg with its effects (_effects'), and an empty one for any other statement that
     has one, `(( n++ ))`; the statements each heredoc of them is read by: (redirect, top statement, whether it is in a loop))."""
-    segs, docs, stack = [], [], [(node, None, (), False, (), False)]
+    segs, docs, stack, arms = [], [], [(node, None, (), False, (), False)], {}
     while stack:
         x, top, n, loop, after, piped = stack.pop()
         if isinstance(x, list):
@@ -355,7 +361,11 @@ def _calls(node, src, effects={}):
         var = ((x.get('Loop') or {}).get('Name') or {}).get('Value', '') if x.get('Type') == 'ForClause' else ''
         items = tuple(_word(w, src) for w in x['Loop'].get('Items') or []) if var else ()
         name = x['Name']['Value'] if x.get('Type') == 'FuncDecl' else var
-        inner = {k: n + _scope(kind, name, items) if (kind := _kind(x, k)) else n for k, v in x.items() if isinstance(v, (dict, list))}
+        if x.get('Type') == 'CaseClause':  # a `*)` arm makes one of them always run; after a `;&` or `;;&` the next arm may run too, so each is a branch of its own
+            cases, falls = x.get('Items') or [], any(i.get('Op') != ';;' for i in x.get('Items') or [])
+            every = any(_word(w, src).bare == '*' for i in cases for w in i.get('Patterns') or [])
+            arms |= {id(i): (id(i) if falls else id(x), len(cases) if every and not falls else None) for i in cases}
+        inner = {k: n + _scope(kind, name, items or _arm(x, k, arms)) if (kind := _kind(x, k)) else n for k, v in x.items() if isinstance(v, (dict, list))}
         cmd, redirs = x.get('Cmd') or {}, x.get('Redirs') or []
         words = [w for r in redirs for w in ((r.get('N') or {}).get('Value', '') + r['Op'], _word(r.get('Word') or {}, src))]
         if cmd.get('Type') == 'CallExpr':
@@ -657,8 +667,8 @@ class Where:
     (`D=~/x; cd "$D"`). It follows the forms agents write: a cd or pushd to a path (`cd /abs/dir && ...`, or relative to a dir it
     knows), a path holding `$(git rev-parse --show-toplevel)`, `git -C <dir>` and the commands of a file a `source` or `.` names. A cd holds for the later commands of its scope (Seg.scopes) and
     the scopes inside it; leaving an isolating scope restores the dir and the line's variables from before it, leaving a branch or
-    loop makes each variable set in it a Maybe, but leaving a branch gives each variable set in it what it held before the branch too,
-    and a cd in it adds the folders before it to those it left. After
+    loop makes each variable set in it a Maybe, but the arms of an if or case each start where the first did, and leaving them gives each
+    variable set and each folder left in any arm, with what it held before them too where no arm may run. After
     any other dir change (a call to a function the line defines, when one of their bodies changes dir; a loop's body that changes dir, at
     its start; a target holding an expansion it can't resolve; `cd -`, popd or a stack rotation) the dir is lost until a cd to an
     absolute path, and a check that needs it blocks.
@@ -674,7 +684,7 @@ class Where:
         self.wrote = set()  # the files the commands walked so far write (written_files), None for one it can't place
         self.args, self.called = {}, {}  # each function's calls, each (its dirs, the values of its parameters: _args, the names it sets for the body): from the dry walk before this one, and seen by this walk
         self.func_any = False  # whether a body may set any variable
-        self.dirs, self.moved, self.vars, self.scopes, self.any = (cwd,), False, {'PWD': cwd}, [], False  # any: whether a command may have set any variable; each scope entered: [(id, kind, name), dirs before it, whether a cd ran in it, variables before it, variables set in it, any before it]
+        self.dirs, self.moved, self.vars, self.scopes, self.any = (cwd,), False, {'PWD': cwd}, [], False  # any: whether a command may have set any variable; each scope entered: [(id, kind, name), dirs before it, whether a cd ran in it, variables before it, variables set in it, any before it, where each arm of its if or case before it ends]
 
     @property
     def dir(self):
@@ -1036,6 +1046,7 @@ class Where:
         """Make names, or with every each variable, unknown from here on: a command set them where it can't follow (Seg.sets)."""
         if every:
             self.any, self.vars = True, {k: Unseen(v) for k, v in self.vars.items()}
+            for k in self.vars: self.changed(k)
         for n in names:
             self.vars[n] = Unseen(self.vars.get(n, ''))
             self.changed(n)
@@ -1074,20 +1085,33 @@ class Where:
         """Leave the scopes not in scopes, innermost first, and enter the new ones."""
         n = 0
         while n < min(len(self.scopes), len(scopes)) and self.scopes[n][0] == scopes[n]: n += 1
-        for (_, kind, name, *_), before, moved, vars, set_in, any_ in reversed(self.scopes[n:]):
+        carry = None
+        for rec in reversed(self.scopes[n:]):
+            (sid, kind, name, items), before, moved, vars, set_in, any_, ends = rec
+            if kind == CONDITIONAL and not name:  # a branch: what follows runs where any arm of its if or case ends, or where it began when none may run
+                group, arms = items[:2] or (sid, None)
+                ends = ends + [(self.dirs, self.vars, self.any)]
+                if rec is self.scopes[n] and scopes[n:] and scopes[n][1] == CONDITIONAL and not scopes[n][2] and scopes[n][3][:1] == (group,):
+                    carry = before, vars, set_in, any_, ends  # the next arm starts where this one did
+                    self.dirs, self.vars, self.any = before, dict(vars), any_
+                    continue
+                states = ([(before, vars, any_)] if arms is None or len(ends) < arms else []) + ends  # an arm without a command isn't walked
+                self.dirs, self.any = _union(*(x[0] for x in states)), any(x[2] for x in states)
+                self.vars = {**vars, **{v: self._join(v, states) for v in set_in}}
+                continue
             if kind == ISOLATING or not moved or self.dry and kind == CONDITIONAL and name:  # a body takes its callers' dirs; a call's aren't lost to a body not yet called
                 self.dirs = before
-            elif moved and kind == CONDITIONAL and not name:  # a branch's cd may not run
-                self.dirs = before if not before else self.dirs if not self.dirs else tuple(dict.fromkeys(before + self.dirs))
             elif moved:
                 self.dirs = Lost('after a loop that runs a cd' if kind == LOOP else f'after the function `{name}`, whose body runs a cd')
-            branch = kind == CONDITIONAL and not name
-            self.vars = vars if kind == ISOLATING else {**self.vars, **{v: self._either(v, vars) if branch else Maybe(self.vars.get(v, '')) for v in set_in}}
+            self.vars = vars if kind == ISOLATING else {**self.vars, **{v: Maybe(self.vars.get(v, '')) for v in set_in}}
             self.any = any_ if kind == ISOLATING else self.any
         self.funcs |= {x[2] for x in scopes[n:] if x[2] and x[1] == CONDITIONAL}
         self.scopes = self.scopes[:n]
         for x in scopes[n:]:
-            self.scopes.append([x, self.dirs, False, dict(self.vars), set(), self.any])
+            if carry and x is scopes[n]:
+                self.scopes.append([x, carry[0], False, *carry[1:]])
+            else:
+                self.scopes.append([x, self.dirs, False, dict(self.vars), set(), self.any, []])
             if x[1] == LOOP:
                 words = x[2] and self._listed(x[3])  # its words are expanded once, before the first pass
                 self._repeat(x)
@@ -1098,15 +1122,18 @@ class Where:
             if x[2] in (STDIN, CHILD): self.vars = {k: Maybe(v) for k, v in self.vars.items()} | {'PWD': _dir(self.dirs)}  # a shell's PWD is where it starts
             if x[2] == CHILD: self.vars |= {n: Many(f'${n}', args[i] if i < len(args) else ('',)) for i, n in enumerate(PARAMS)}
 
-    def _either(self, n, before):
-        """Variable n on leaving a branch that set it, before: the variables before the branch: a Many over what it held then and holds now, a Maybe
-        where either can't be listed."""
-        now, was = self._var(n), self.vars
-        self.vars = before
-        try: then = ('',) if n not in before and n not in os.environ and not self.any else self._var(n)  # bash expands an unset one to nothing
-        finally: self.vars = was
-        text = self.vars.get(n, '')
-        return Maybe(text) if isinstance(now, Unknown) or isinstance(then, Unknown) else Many(text, tuple(dict.fromkeys(then + now)))
+    def _join(self, n, states):
+        """Variable n where the arms of an if or case meet, states: (dirs, variables, any) where each may end: a Many over what it holds in each, a Maybe
+        where one can't be listed."""
+        was, vals = (self.vars, self.any), []
+        try:
+            for _, self.vars, self.any in states:
+                v = ('',) if n not in self.vars and n not in os.environ and not self.any else self._var(n)  # bash expands an unset one to nothing
+                if isinstance(v, Unknown):
+                    return Maybe(was[0].get(n, ''))
+                vals += v
+        finally: self.vars, self.any = was
+        return Many(self.vars.get(n, ''), tuple(dict.fromkeys(vals)))
 
     def changed(self, var=None):
         """Record a cd (var None) or an assignment of var here in the scopes it changes what they leave behind, up to the innermost
@@ -1245,6 +1272,12 @@ def _replaced(v, pat, new, every):
             if not every:
                 break
     return out + v[i:]
+
+
+def _union(*dirs):
+    """Where.dirs of a command that may run where any of dirs says: their folders, or the first Lost."""
+    lost = [d for d in dirs if isinstance(d, Lost)]
+    return lost[0] if lost else tuple(dict.fromkeys(x for d in dirs for x in d))
 
 
 def _dir(dirs):
