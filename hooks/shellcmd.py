@@ -1260,7 +1260,10 @@ class Where:
         to = a[0] if a else '~' if p[0] == 'cd' else '-'
         self.changed()
         old, back, spots = self.dirs, p[0] == 'popd' or to[:1] in '-+', self._spots(p[0], to)
-        self.dirs = spots[0] or old if spots else old if not old else Lost(f"after `{' '.join(p)}`" + ('' if back else ", whose target it can't read"))  # a cd from a lost dir keeps the cause that lost it
+        if spots is not None:
+            self.dirs = spots[0] or old
+        elif old:  # a cd from a lost dir keeps the cause that lost it
+            self.dirs = Lost(f"after `{' '.join(p)}`" + ('' if back else ", whose target it can't read"))
         self.moves.add(id(t.stmt))
         stops = [self.started[id(x)] for x in t.after if id(x) not in self.moves and id(x) in self.started] + [old] * bool(spots and spots[1])
         self.skip = (t.stmt, _union(*stops), len(self.scopes)) if spots and spots[0] and stops else None
