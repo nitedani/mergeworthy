@@ -657,8 +657,10 @@ def _repos_below(folders):
 
 class Many(Maybe):
     """A variable's value that Where.values reads, and Where._before its end: the values it may hold here (vals), or Unknown; ok: (the statement that set it, the
-    values it holds once that statement exited 0), or None; end: for Unknown vals, what Where._before gives for the assigned word, or None.
-    As a str it is the text as written, so each other reader of a Maybe sees what it saw."""
+    values it holds once that statement exited 0), or None; end: for Unknown vals, what Where._before gives for the assigned word, or None;
+    unset: whether it may be unset, its '' then the nothing an unset one expands to. As a str it is the text as written, so each other reader
+    of a Maybe sees what it saw."""
+    unset = False
     def __new__(cls, text, vals, ok=None, end=None):
         m = super().__new__(cls, text)
         m.vals, m.ok, m.end = vals, ok, end
@@ -841,7 +843,7 @@ class Where:
         if op in ('-', ':-') and lost and n.isidentifier() and n not in self.vars and n not in os.environ and not self.any:
             return self.values(word)
         if op in ('-', ':-', '?', ':?'):
-            if lost or '' not in vals or op != ':-' and not (op == '-' and n in PARAMS):  # '' in a parameter may be a word the call left out
+            if lost or '' not in vals or op != ':-' and not (op == '-' and (n in PARAMS or getattr(self.vars.get(n), 'unset', False))):  # '' in a parameter may be a word the call left out
                 return vals
             other = self.values(word)
             return other if isinstance(other, Unknown) else (*(v for v in vals if v or op == '-'), *other)  # ${1-x} keeps a word given empty
@@ -1141,15 +1143,18 @@ class Where:
     def _join(self, n, states):
         """Variable n where the arms of an if or case meet, states: (dirs, variables, any) where each may end: a Many over what it holds in each, a Maybe
         where one can't be listed."""
-        was, vals = (self.vars, self.any), []
+        was, vals, unset = (self.vars, self.any), [], False
         try:
             for _, self.vars, self.any in states:
-                v = ('',) if n not in self.vars and n not in os.environ and not self.any else self._var(n)  # bash expands an unset one to nothing
+                gone = n not in self.vars and n not in os.environ and not self.any
+                v = ('',) if gone else self._var(n)  # bash expands an unset one to nothing
                 if isinstance(v, Unknown):
                     return Maybe(was[0].get(n, ''))
-                vals += v
+                vals, unset = vals + list(v), unset or gone or getattr(self.vars.get(n), 'unset', False)
         finally: self.vars, self.any = was
-        return Many(self.vars.get(n, ''), tuple(dict.fromkeys(vals)))
+        m = Many(self.vars.get(n, ''), tuple(dict.fromkeys(vals)))
+        m.unset = unset
+        return m
 
     def changed(self, var=None):
         """Record a cd (var None) or an assignment of var here in the scopes it changes what they leave behind, up to the innermost
