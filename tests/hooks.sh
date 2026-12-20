@@ -5274,6 +5274,10 @@ tr_cmd 'git stash push -u -m wip-tag'
 check "git stash push is no push: the session isn't a task's by it" 0 "$(slj)"
 tr_file 'README tidied.'
 check "words that only contain an offer (your callback, ping messages) aren't one" "0 0" "$(slj 'The new hook now fires your callback once per event.') $(slj 'The bot no longer sends duplicate ping messages.')"
+tr_file 'README tidied.' work
+check "BLOCK: an impersonal offer (if wanted, in a bold heading too); \"if needed\" and \"wanted\" alone pass" "2 2 0 0" \
+  "$(slj '**Structural repetition / tangles (bigger refactor if wanted):**') $(slj '**Fix, if wanted:** apply the clear in teardown.') $(slj 'Restart the watcher if needed.') $(slj 'The owner wanted one PR per fix.')"
+tr_file 'README tidied.'
 echo '{"number":42,"title":"a bug"}' > "$FX/repos_o_r_issues_42"
 check "a state with no PR in its sentence, local checks, or an issue's state is no PR claim" "0 0 0" \
   "$(slj 'Pushed the fix to o/r#12. Local checks are passing; CI is still running.') $(slj 'Fixes o/r#42 (the issue). The upstream fix is merged into main.') $(slj 'o/r#42 is merged.')"
