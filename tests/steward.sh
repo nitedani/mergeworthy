@@ -260,6 +260,8 @@ check "done: the pass's first read and summary end passes.txt, and the next wind
 printf '%s\n' '{"type":"user","timestamp":"'"$(iso now)"'","message":{"role":"user","content":"why did you remove the radar?"}}' > "$HOME/.claude/projects/p/s2.jsonl"
 sleep 1; PATH="$T/bin:$PATH" python3 "$R/bin/steward" done "$S" 1 reply  # the sessions call above was this pass's first read
 check "done: an owner turn typed after the pass's first read, before done, is in the next pass's window" 1 "$(python3 "$R/bin/steward" sessions "$S" | grep -c 's2.jsonl:1'$'\t''correction')"
+ST=$(cat "$S/pass-read"); PATH="$T/bin:$PATH" python3 "$R/bin/steward" done "$S" $'merged two PRs\nreviewed one'  # the check above was this pass's first read
+check "done: a two-line summary is written on one line, so the stamped time stays the next window's start" "1|$ST merged two PRs reviewed one" "$(python3 "$R/bin/steward" sessions "$S" | grep -c "^# feedback memory written since $ST:")|$(tail -1 "$S/passes.txt")"
 # round: gh-watch-start --round on the folder with each open PR of yours (steward_line adds the mergeworthy repo for a declared folder)
 SB="$T/sbin"; mkdir -p "$SB" "$T/hooks"; cp "$R/bin/steward" "$SB/"; cp "$R/hooks/gh_common.py" "$R/hooks/agy.py" "$R/hooks/steward.py" "$R/hooks/t3_tasks.py" "$R/hooks/session_catalog.py" "$T/hooks/"; printf '#!/bin/sh
 echo "$@" > "%s/args"

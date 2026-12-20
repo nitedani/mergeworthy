@@ -385,7 +385,7 @@ def main(a):
         return fired(int((opt('--days') or ['60'])[-1]))
     if a[:1] == ['done'] and folder and a[2:3]:
         with open(os.path.join(folder, 'passes.txt'), 'a') as f:  # the next pass's window starts at this pass's first read
-            f.write(f"{read(stamp).strip() or iso(NOW)} {' '.join(a[2:])}\n")
+            f.write(f"{read(stamp).strip() or iso(NOW)} {' '.join(' '.join(a[2:]).split())}\n")  # one line: last_pass() reads the last one
         if os.path.exists(stamp):
             os.remove(stamp)
         return
