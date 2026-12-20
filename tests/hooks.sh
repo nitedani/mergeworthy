@@ -4203,6 +4203,9 @@ check "after a cd to a quoted empty value, \$PWD holds where it began too, as th
   "$(ibash "$IT" "if [ -n \"\$X\" ]; then D=$T/nogit/a; fi; cd \"\$D\"; echo x > \"\$PWD/f\"") $(grep -c "follow them: $I/AGENTS.md" "$T/ierr") $(ibash "$IT" "if [ -n \"\$X\" ]; then D=$T/nogit/a; fi; cd \"\$D\" && echo x > \"\$PWD/f\"")"
 check "a variable a branch may leave unset gives \${D-x} its default there, unlike one every arm sets, empty too: BLOCK for a cd and a write to it when that default is the repo" "2 2 0" \
   "$(ibash "$IT" "if [ -n \"\$X\" ]; then D=$T/nogit/a; fi; cd \"\${D-$I}\"; echo x > f" "$T/nogit") $(ibash "$IT" "if [ -n \"\$X\" ]; then D=$T/nogit/a; fi; echo x > \"\${D-$I}/f\"" "$T/nogit") $(ibash "$IT" "if [ -n \"\$X\" ]; then D=$T/nogit/a; else D=; fi; echo x > \"\${D-$I}/f\"" "$T/nogit")"
+FR="$T/fresh"; mkdir -p "$FR/a" "$FR/c"; for x in b r; do git init -q "$FR/$x"; echo rules > "$FR/$x/AGENTS.md"; git -C "$FR/$x" remote add upstream https://github.com/example/example.git; done; echo 'cd ../b' | tee "$FR/a/env.sh" > "$FR/c/env.sh"
+check "BLOCK: a push to a remote's name from one of several checkouts names them" "2 1" \
+  "$(ibash "$IT" "if [ -n \"\$X\" ]; then D=b; else D=r; fi; git -C \"\$D\" push upstream main" "$FR") $(grep -cF "(it may run in any of \`$FR/b\`, \`$FR/r\`)" "$T/ierr")"
 mkdir -p "$T/plainrepo"; git -C "$T/plainrepo" init -q
 SRC="$T/opaque"; mkdir -p "$SRC"; echo . > "$SRC/p"; echo CI=1 > "$SRC/ok.sh"; echo "OUT=$I" > "$SRC/out.sh"
 check "after a source or eval it can't follow, HOME keeps its value: a cd to \$HOME/x and a relative write there pass, and a write through \$HOME/x; BLOCK: any other variable the line doesn't set may hold what the sourced file gave it, the repo here" "0 0 2 2" \
