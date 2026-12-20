@@ -4216,6 +4216,13 @@ check "a cd after a ; to a folder an earlier mkdir, git clone or git worktree ad
   "$(ibash "$IT" "mkdir -p ../new; cd ../new; echo hi > f" "$FR/r") $(ibash "$IT" "git clone https://github.com/example/x.git ../xx; cd ../xx; echo hi > f" "$FR/r") $(ibash "$IT" "git worktree add ../wt; cd ../wt; echo hi > f" "$FR/r") $(ibash "$IT" "cd ../missing; echo hi > f" "$FR/r")"
 check "a git clone under git -C makes its folder in the -C folder, and an option's value is no folder a clone or git worktree add makes; BLOCK: a git worktree subcommand other than add makes none" "0 0 0 2" \
   "$(ibash "$IT" "git -C ../a clone https://github.com/example/x.git; cd ../a/x; echo hi > f" "$FR/r") $(ibash "$IT" "git clone -b main --depth 1 https://github.com/example/x.git ../xc; cd ../xc; echo hi > f" "$FR/r") $(ibash "$IT" "git worktree add -b feat ../wb; cd ../wb; echo hi > f" "$FR/r") $(ibash "$IT" "git worktree remove ../wtx; cd ../wtx; echo hi > f" "$FR/r")"
+check "BLOCK: an assignment with a command substitution may fail, skipping the cd chained after it: the write may land in the repo" 2 \
+  "$(ibash "$IT" "if [ -d ../c ]; then version=\$(cat VERSION) && cd ../a; else cd ../c; fi; echo hi > result.log" "$FR/r")"
+check "BLOCK: a folder a mkdir makes in one arm, or after a test that may skip it, may not be there for a cd elsewhere: the write may land in the repo" "2 2" \
+  "$(ibash "$IT" "if [ -n \"\$X\" ]; then mkdir -p ../out/debug; cd ../out/debug; else cd ../out; fi; echo hi > result.log" "$FR/r") $(ibash "$IT" "[ -n \"\$X\" ] && mkdir -p ../o4; cd ../o4; echo hi > f" "$FR/r")"
+for x in b r; do git -C "$FR/$x" remote add team/fork https://github.com/example/example.git; done
+check "BLOCK: a push from one of several checkouts to a remote's name with a / names them; a local path stays exempt" "2 0" \
+  "$(ibash "$IT" "if [ -n \"\$X\" ]; then D=b; else D=r; fi; git -C \"\$D\" push --all team/fork" "$FR") $(ibash "$IT" "if [ -n \"\$X\" ]; then D=b; else D=r; fi; git -C \"\$D\" push ../somewhere main" "$FR")"
 check "a guarded assignment whose || continues the loop leaves no pass holding the value before it; BLOCK: one whose || breaks out goes on after the loop with it" "0 2" \
   "$(ibash "$IT" "for x in a c; do test -d \"\$x\" && D=\"\$x\" || continue; echo hi > \"\$D/out\"; done" "$FR") $(ibash "$IT" "for x in a c; do D=r; [ -d \$x ] && D=\$x || break; done; echo hi > \"\$D/f\"" "$FR")"
 check "an assignment a test may skip, with an || that exits or assigns, leaves no path holding the value before it: the write lands in the new folder; BLOCK: an || that does neither goes on with the value before it, the repo" "0 0 2" \

@@ -1434,7 +1434,7 @@ def check(t, has_cd):
         if sub == 'push' and (repo is None or not os.path.isdir(repo)) and '--help' not in rest:
             # a checkout the command makes first (`git clone ../o.git d && cd d`): a push to a local path, or to the local repo it was cloned from, publishes nothing
             to, made = next((x for x in operands(rest) if not x.startswith('-')), 'origin'), repo and os.path.normpath(repo)
-            if repo_of(to if to != 'origin' else clones.get(made, to)) is None and (to != 'origin' or made in clones) and not (isinstance(repo, shellcmd.Lost) and '/' not in to):  # a remote's name, which each of several checkouts may resolve elsewhere
+            if repo_of(to if to != 'origin' else clones.get(made, to)) is None and (to != 'origin' or made in clones) and not (isinstance(repo, shellcmd.Lost) and not to.startswith(('/', './', '../', '~/', 'file://'))):  # from several checkouts only a local path: a remote's name each may resolve elsewhere
                 return
             if made in worktrees:
                 block(f"{made} is made by this command's `git worktree add`, so the push can't be checked before it exists: "

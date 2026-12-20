@@ -695,7 +695,7 @@ class Where:
         self.wrote = set()  # the files the commands walked so far write (written_files), None for one it can't place
         self.args, self.called = {}, {}  # each function's calls, each (its dirs, the values of its parameters: _args, the names it sets for the body): from the dry walk before this one, and seen by this walk
         self.func_any = False  # whether a body may set any variable
-        self.started, self.sure, self.skip, self.dead, self.made = {}, set(), None, False, set()  # (dirs, variables, any) where each statement started; the statements that can't fail (a cd, an assignment); the pending Skip; whether an exit, return, continue or break ended this path; the folders the line's mkdir, git clone and git worktree add make
+        self.started, self.sure, self.skip, self.dead, self.made = {}, set(), None, False, {}  # (dirs, variables, any) where each statement started; the statements that can't fail (a cd, an assignment with no command substitution); the pending Skip; whether an exit, return, continue or break ended this path; the folders the line's mkdir, git clone and git worktree add make, each with the scopes it ran in
         self.dirs, self.moved, self.vars, self.scopes, self.any = (cwd,), False, {'PWD': cwd}, [], False  # any: whether a command may have set any variable; each scope entered: [(id, kind, name), dirs before it, whether a cd ran in it, variables before it, variables set in it, any before it, where each arm of its if or case before it ends]
 
     @property
@@ -1180,10 +1180,11 @@ class Where:
         self.dirs, self.any = _union(*(x[0] for x in states)), any(x[2] for x in states)
         for k in names: self.changed(k, scopes)
 
-    def _may_stop(self, t, before=None):
+    def _may_stop(self, t, before=None, sure=True):
         """After t, a cd or an assignment, what follows may run where its chain stopped (skip): at each command of the chain before it that
-        may fail, at a pending Skip it continues, and at before, the state before t, when t itself may fail."""
-        self.sure.add(id(t.stmt))
+        may fail, at a pending Skip it continues, and at before, the state before t, when t itself may fail; sure: whether t can't fail for a
+        command chained after it."""
+        if sure: self.sure.add(id(t.stmt))
         on = self.skip and any(x is self.skip.stmt for x in t.after)
         if self.skip and not on:  # a command of a scope inside the pending one's chain: that one still holds
             return
@@ -1262,7 +1263,7 @@ class Where:
                 self.vars[n] = text if vals == (text,) else Many(text, vals, ok and not isinstance(ok, Unknown) and ok != vals and (t.stmt, ok) or None, end)
                 self.changed(n)
             if self.in_body(): self.func_vars.update(x.split('=', 1)[0] for x in words)
-            self._may_stop(t)
+            self._may_stop(t, sure=not any('$(' in x or '`' in x for x in words))  # D=$(x) fails as x does
             return
         p = prog(t)
         self.dead = self.dead or p[:1] in (['exit'], ['return'], ['continue'], ['break']) and not t.after
@@ -1281,7 +1282,7 @@ class Where:
             for v in self.func_vars: self.vars[v] = Maybe(self.vars.get(v, '')); self.changed(v)
             if self.func_any: self._took((), True)
             return
-        self.made |= {x[1] for x in makes(p, self)}
+        if not t.after: self.made.update((m[1], [x[0] for x in self.scopes]) for m in makes(p, self))  # a mkdir a test may skip makes none
         if p[:1] not in (['cd'], ['pushd'], ['popd']):
             return
         self.moved, self.func_moves = True, self.func_moves or self.reaches_caller()
@@ -1303,7 +1304,7 @@ class Where:
     def _spots(self, verb, to):
         """(the folders a cd, verb to word to, may land in: each value it lists, from each of dirs; whether it may fail), or None for a target the
         line doesn't list or a piece may name. An empty value unquoted goes home, as a cd with no word; quoted, bash refuses it, as a
-        folder that isn't there and no mkdir, git clone or git worktree add before it on the line makes."""
+        folder that isn't there and no mkdir, git clone or git worktree add surely run before it on the line makes (unchained, in a scope it runs in)."""
         vals = None if verb == 'popd' or to[:1] in '-+' else self.values(to)
         if vals is None or isinstance(vals, Unknown):
             return None
@@ -1313,7 +1314,8 @@ class Where:
             if PIECE in v or not os.path.isabs(v) and not self.dirs:
                 return None
             out += [os.path.normpath(os.path.join(x, v)) for x in ((v,) if os.path.isabs(v) else self.dirs)]
-        there = lambda d: os.path.isdir(d) or any(m == d or m.startswith(d + '/') for m in self.made)
+        here = [x[0] for x in self.scopes]  # a folder made in a scope this command isn't in (an arm, a loop) may not be there
+        there = lambda d: os.path.isdir(d) or any((m == d or m.startswith(d + '/')) and here[:len(s)] == s for m, s in self.made.items())
         return tuple(dict.fromkeys(out)), '' in vals and not splits or not all(map(there, out))
 
 
