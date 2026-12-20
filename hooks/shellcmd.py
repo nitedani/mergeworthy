@@ -366,7 +366,7 @@ def _calls(node, src, effects={}):
         name = x['Name']['Value'] if x.get('Type') == 'FuncDecl' else var
         if x.get('Type') == 'CaseClause':  # a `*)` arm makes one of them always run; after a `;&` or `;;&` the next arm may run too, so each is a branch of its own
             cases, falls = x.get('Items') or [], any(i.get('Op') != ';;' for i in x.get('Items') or [])
-            every = any(_word(w, src).bare == '*' for i in cases for w in i.get('Patterns') or [])
+            every = any(p == '*' == p.bare for p in (_word(w, src) for i in cases for w in i.get('Patterns') or []))  # an unquoted * alone
             arms |= {id(i): (id(i) if falls else id(x), len(cases) if every and not falls else None) for i in cases}
         inner = {k: n + _scope(kind, name, items or _arm(x, k, arms, src)) if (kind := _kind(x, k)) else n for k, v in x.items() if isinstance(v, (dict, list))}
         cmd, redirs = x.get('Cmd') or {}, x.get('Redirs') or []
