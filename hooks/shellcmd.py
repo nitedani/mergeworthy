@@ -5,7 +5,8 @@ parse() reads a command with mvdan/sh, bash's syntax as shfmt parses it (hooks/r
 command that doesn't parse, or a parser that can't be installed, yields the command's words split roughly, with the error,
 so a hook checks what it can and blocks a guarded verb it can't check."""
 import fnmatch, functools, glob, hashlib, itertools, json, os, re, subprocess, sys
-import steward, work_folder
+import work_folder
+from hook_input import rlines, by_agent  # re-exported: the hooks import them from here
 
 
 def folder(path):
@@ -176,8 +177,8 @@ class Seg(list):
     runs inside a while or until loop; sets, sets_any: the names it sets where Where can't follow, and whether it may set any (_effects), which
     Where takes from then on; after: each statement that exited 0 if this
     one runs at all, being before it in a chain of && (_passed); stmt: the statement it runs as, for after to name; piped: whether its output
-    goes into a pipe, which also hides its exit."""
-    scopes, loop, sets, sets_any, after, stmt, piped = (), False, frozenset(), False, (), None, False
+    goes into a pipe, which also hides its exit; heredoc: the text of the heredocs it reads."""
+    scopes, loop, sets, sets_any, after, stmt, piped, heredoc = (), False, frozenset(), False, (), None, False, ''
 
 
 def _seg(argv, scopes=(), loop=False, after=(), stmt=None, piped=False):
@@ -359,6 +360,7 @@ def _calls(node, src, effects={}):
         words = [w for r in redirs for w in ((r.get('N') or {}).get('Value', '') + r['Op'], _word(r.get('Word') or {}, src))]
         if cmd.get('Type') == 'CallExpr':
             segs.append(_seg([_assign(a, src) for a in cmd.get('Assigns') or []] + [_word(a, src) for a in cmd.get('Args') or []] + words, inner['Cmd'], loop, after, x, piped))
+            segs[-1].heredoc = ''.join(_src(p, src) for r in redirs if r.get('Hdoc') for p in r['Hdoc'].get('Parts') or [])
         elif cmd.get('Type') == 'DeclClause':
             segs.append(_seg([cmd['Variant']['Value']] + [_assign(a, src) for a in cmd.get('Args') or []] + words, inner['Cmd'], loop, after, x, piped))
         elif id(x) in effects:
@@ -1527,29 +1529,11 @@ def new_post_drafts(t):
     return []
 
 
-def rlines(path, chunk=1 << 20):
-    """The file's lines, last first."""
-    with open(path, 'rb') as f:
-        f.seek(0, 2)
-        pos, rest = f.tell(), b''
-        while pos > 0:
-            n = min(chunk, pos); pos -= n; f.seek(pos)
-            lines = (f.read(n) + rest).split(b'\n')
-            rest = lines.pop(0)
-            yield from reversed(lines)
-        yield rest
-
-
 def transcript(d):
     path = d.get('transcript_path') or ''
     if d.get('agent_id'):  # a subagent's context holds only its own reads and skills
         path = d.get('agent_transcript_path') or os.path.join(os.path.dirname(path), d.get('session_id', ''), 'subagents', f"agent-{d['agent_id']}.jsonl")
     return path if path and os.path.isfile(path) else None
-
-
-def by_agent(d):
-    """A subagent's tool call: Claude Code's (agent_id), or a T3 child's (its thread has a parent)."""
-    return bool(d.get('agent_id')) or len(steward.threads(d.get('session_id'))) > 1
 
 
 def in_place(a):
@@ -1602,6 +1586,15 @@ def written_files(t):
     elif p in ('cp', 'mv', 'install'):
         out += opt(args, ['-t', '--target-directory'])[-1:] or files[-1:]
     return out
+
+
+def ssh_remote(t):
+    """The segments of the command an `ssh [options] <host> <command...>` (argv t, after prog) runs there; [] for a login or another command."""
+    if not t or os.path.basename(t[0]) != 'ssh':
+        return []
+    i = 1
+    while i < len(t) and t[i].startswith('-'): i += 2 if re.fullmatch(r'-[BbcDEeFIiJLlmOoPpQRSWw]', t[i]) else 1
+    return segments(' '.join(t[i + 1:])) if t[i + 1:] else []
 
 
 def no_instructions_read(path, d):

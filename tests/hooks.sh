@@ -2172,6 +2172,17 @@ OB="$T/orch-b"; MRB="$HOME/.mergeworthy/work/mem-b"; LB="$HOME/.claude/projects/
 mlog "$LB/ob.jsonl" 1 "a ruling an hour ago"; touch -d '1 hour ago' "$LB/ob.jsonl"
 printf '# Memory\n## Standing\n## Recent\n<!-- covered-until: %s -->\n' "$(date -u -d '3 hours ago' +%Y-%m-%dT%H:%M:%S.000Z)" > "$MRB/memory.md"
 check "memory.md written now but covering through 3 hours ago is behind a log line of an hour ago" True "$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import memory_file as mf; print(mf.behind(sys.argv[2]))' "$R/hooks" "$MRB")"
+# a scheduled task's tick, as Claude Code logs it under T3: its prompt, Stop hook feedback and a delegated task's notice
+: > "$LB/ob.jsonl"; mlog "$LB/ob.jsonl" 4 "a ruling before what memory.md covers"
+mlog "$LB/ob.jsonl" 1 '[T3 Code: scheduled task "scheduled-task:3h-check" sent this prompt, not the user.] Check the open PRs.'
+mlog "$LB/ob.jsonl" 1 $'Stop hook feedback:\n[stop-lint]: memory.md is behind your session log.' "" '{"promptSource":null,"isMeta":true}'
+mlog "$LB/ob.jsonl" 1 'Delegated task node:delegated-task:memory-refresh [completed]: notes written.'
+tr_file "Done."
+check "a scheduled task's prompt, Stop hook feedback and a delegated task's notice after what memory.md covers leave it current: stop-lint ends the turn, session-memory gives no order" "0 0" \
+  "$(SID=ob stop "$OB") $(ss_mem "$OB" ob | grep -c 'is behind')"
+mlog "$LB/ob.jsonl" 0.5 "keep the old API"
+check "BLOCK: a message the owner typed after them makes it behind: stop-lint repeats the order, and session-memory gives it" "2 1" "$(SID=ob stop "$OB") $(ss_mem "$OB" ob | grep -c 'is behind')"
+rm "$MRB/.memory-order-repeated"
 MF="$T/merge-fixture"; mkdir -p "$MF"; cp "$R/tests/fixtures/memory.md" "$MF/memory.md"
 printf '# Notes\nread-through: 2026-10-12T22:06:43.534Z\n- Rulings in force: **Already merged** (2026-10-12 22:00Z). The refresh wrote it in itself.\n' > "$MF/memory-notes.txt"; touch -d '1 hour ago' "$MF/memory-notes.txt"
 standing() { cat "$1"/memory.md "$1"/memory-archive-*.md 2>/dev/null | sed -n '/^## Standing/,/^## Recent/p' | grep -c '^- '; }
@@ -4511,13 +4522,32 @@ check "the skill-edit block names rules" "mergeworthy:rules" "$(grep -o '^- merg
 check "BLOCK: writing a brief" 2 "$(sg Write '{"file_path":"/w/drafts/impl-brief.md"}')"
 check "the brief block names delegate" "mergeworthy:delegate" "$(grep -o '^- mergeworthy:[a-z-]*' "$T/sg.err" | cut -c3- | xargs)"
 check "BLOCK: editing AGENTS.md" 2 "$(sg Edit '{"file_path":"/r/AGENTS.md"}')"
-check "an ordinary edit passes" 0 "$(sg Edit '{"file_path":"/r/src/debrief.ts"}')"
-sg_tr "$T/sg.jsonl" skill:mergeworthy:delegate skill:mergeworthy:rules
+check "BLOCK: a code edit (a file named debrief is no brief), naming code alone" "2 mergeworthy:code" "$(sg Edit '{"file_path":"/r/src/debrief.ts"}') $(grep -o '^- mergeworthy:[a-z-]*' "$T/sg.err" | cut -c3- | xargs)"
+check "BLOCK: a code edit, here and over ssh, without code" "2 2" "$(sg Edit '{"file_path":"/tmp/x.py"}') $(sgb 'ssh host sed -i s/a/b/ x.py')"
+check "a draft or note in a work folder, reading code, here or over ssh or docker exec, and a log write need no code" "0 0 0 0 0 0 0" "$(sg Write '{"file_path":"/w/drafts/reply.md"}') $(sg Write '{"file_path":"/w/scope.md"}') $(sgb 'cat x.py') $(sgb 'rg foo x.py') $(sgb 'ssh host cat x.py') $(sgb 'docker exec c cat /app/x.py') $(sgb "make > $T/build.log 2>&1")"
+check "BLOCK: a command writing code, a copy of code into a folder or to a host" "2 2 2 2" "$(sgb "cp $T/a.py $T/b.py") $(sgb 'cp a.py /opt/app/') $(sgb "ssh -p 22 host 'cat > /opt/a/b.ts' < $T/b.ts") $(sgb "scp $T/fix.py umbrel:/opt/app/")"
+check "BLOCK: a copy of code into a container or guest; a copy of a log out of one passes" "2 2 2 0" \
+  "$(sgb 'docker cp fix.py c:/app/x.py') $(sgb 'pct push 101 fix.py /opt/x.py') $(sgb 'kubectl cp fix.py pod:/app/x.py') $(sgb 'docker cp c:/var/log/app.log .')"
+check "BLOCK: a script fed to an interpreter that names a source file, over ssh and docker run or exec (#380's commands), or piped into ssh" "2 2 2 2 2 2 2" \
+  "$(sgb $'ssh -o BatchMode=yes umbrel \'docker stop ha; docker run --rm -i -v /d:/config python:3.13-alpine python3 - << "PY"\nopen("/config/www/radar.html", "w").write(x)\nPY\'') $(sgb $'ssh umbrel \'set -e\ndocker run --rm -i -v /d:/config python:3.13-alpine python3 - << "PY"\n(www / "radar.html").write_text(x)\nPY\'') $(sgb $'ssh umbrel \'docker run --rm -i -v /d:/config python:3.13-alpine python3 - && docker start ha\' <<\'PY\'\nopen("/config/www/radar.html", "w").write(x)\nPY') $(sgb $'ssh umbrel \'python3 - << "PY"\npath = "/d/custom_components/xiaomi_miot/core/device.py"\nopen(path, "w").write(txt)\nPY\' && ssh umbrel \'grep -n x /d/core/device.py | head -n 30\'') $(sgb $'ssh umbrel \'docker exec -i ha python3 - << "PY"\npath = "/config/custom_components/xiaomi_miot/core/device.py"\nopen(path, "w").write(txt)\nPY\'') $(sgb $'cat <<\'PY\' | ssh umbrel \'python3 -\'\nopen("/d/x.py", "w").write("")\nPY') $(sgb $'echo \'open("/d/x.py", "w").write("")\' | ssh umbrel python3 -')"
+check "a source file named by a command that changes no file passes, though another command of the line may" "0 0 0 0 0" \
+  "$(sgb 'journalctl -u x | grep main.py') $(sgb 'docker logs c 2>&1 | grep app.py') $(sgb 'gh pr diff 12 | rg x.py') $(sgb 'git worktree add /w/co main && cd /w/co && rg x.py') $(sgb "ssh host 'systemctl restart x && journalctl -u x | grep app.py'")"
+check "a search, URL, API read, staging and a run of a script or suite name a source file but change none: they pass" "0 0 0 0 0 0 0" \
+  "$(sgb 'pgrep -af tests/all.sh') $(sgb 'curl https://x/llama.cpp') $(sgb "curl -s http://box.tail1.ts.net/x | python3 -c 'import sys; print(sys.stdin.read())'") $(sgb 'gh api repos/o/r/contents/x.py') $(sgb 'git add x.py') $(sgb 'python3 x.py') $(sgb 'bash tests/all.sh')"
+check "a shell's script is judged command by command: reading code passes, here, in docker exec and over ssh" "0 0 0 0" \
+  "$(sgb "bash -c 'pytest tests/test_x.py'") $(sgb "docker exec c bash -c 'cat /app/x.py'") $(sgb $'ssh host bash -s <<\'SH\'\ngrep foo x.py\nSH') $(sgb $'cat <<\'SH\' | bash\ncat x.py\nSH')"
+check "BLOCK: a shell's script that writes code, here, in docker exec and over ssh, or a -c script fed one" "2 2 2 2" \
+  "$(sgb "bash -c 'sed -i s/a/b/ x.py'") $(sgb "docker exec c sh -c 'echo x > /app/x.py'") $(sgb $'ssh host bash -s <<\'SH\'\nsed -i s/a/b/ x.py\nSH') $(sgb $'docker exec -i c bash -lc \'python3 -\' <<\'PY\'\nopen("/app/x.py","w")\nPY')"
+check "BLOCK: a write run in a guest, VM or pod, also behind ssh; reading there passes" "2 2 2 2 0 0" \
+  "$(sgb $'ssh pve \'pct exec 105 -- python3 -I -c "open(\\"/opt/x.py\\",\\"w\\")"\'') $(sgb 'kubectl exec -n ns pod -- sed -i s/a/b/ /app/x.py') $(sgb 'docker compose exec web sed -i s/a/b/ /app/x.py') $(sgb 'qm guest exec 102 -- sed -i s/a/b/ /opt/x.py') $(sgb 'pct exec 105 -- cat /opt/x.py') $(sgb 'qm guest exec 102 -- cat /opt/x.py')"
+sg_tr "$T/sg.jsonl" skill:mergeworthy:delegate skill:mergeworthy:rules skill:mergeworthy:code
 check "the Agent tool passes once delegate was opened" 0 "$(sg Agent '{"prompt":"x"}')"
+check "a code edit, here and over ssh, passes once code was opened" "0 0" "$(sg Edit '{"file_path":"/tmp/x.py"}') $(sgb 'ssh host sed -i s/a/b/ x.py')"
 check "editing a skill passes once rules was opened" 0 "$(sg Edit '{"file_path":"/r/skills/writing/SKILL.md"}')"
 mkdir -p "$T/s1/subagents"; sg_tr "$T/s1/subagents/agent-a1.jsonl" text; sg_tr "$T/sg.jsonl" text; t3_child
 check "a subagent's git push passes without skills: Claude Code's (agent_id) and a T3 child's; the main session's, under T3 too, is blocked" "0 0 2 2" \
   "$(sg Bash '{"command":"git push"}' "$T/sg.jsonl" a1) $(sg Bash '{"command":"git push"}' "$T/sg.jsonl" '' t3-child) $(sg Bash '{"command":"git push"}') $(sg Bash '{"command":"git push"}' "$T/sg.jsonl" '' t3-main)"
+check "a subagent's code edit passes without code" 0 "$(sg Edit '{"file_path":"/r/src/x.py"}' "$T/sg.jsonl" a1)"
 rm "$HOME/.t3/userdata/statev2.sqlite"; sg_tr "$T/sg.jsonl" skill:mergeworthy:delegate
 check "BLOCK: a subagent starting an agent needs delegate in its own context, not the parent's" "2 1" "$(sg Agent '{"prompt":"x"}' "$T/sg.jsonl" a1) $(grep -c '^- mergeworthy:delegate, for starting an agent' "$T/sg.err")"
 check "BLOCK: a gated action whose transcript can't be read, saying so; a read-only one passes" "2 1 0" "$(sg Bash '{"command":"git push"}' "$T/none.jsonl") $(grep -c "transcript.*can't be read" "$T/sg.err") $(sg Bash '{"command":"git status"}' "$T/none.jsonl")"
@@ -6299,8 +6329,11 @@ check "agy: a refresh that stopped after the old conversation's answer: behind, 
   "True 0 Later former instruction|Later former answer|Unread new answer" "$(mem_at "$MH" "$(hd "$MH" 2)")"
 MH3="$T/agy-mem-hand3"; st "$AG/hold3.jsonl" "${OLD[@]}"; ev2 hold3; hinit "$MH3" hold3 thread-hand3; h4=$(hd "$MH3" 4); mem_at "$MH3" "$h4" >/dev/null
 st "$AG/hnew3.jsonl" "$(hand thread-hand3)" "PLANNER_RESPONSE:Unread new answer"; ev2 hnew3
-check "agy: a refresh that read the old conversation to its end before the handoff: behind, and the next prep has the new answer" \
-  "True 0 Unread new answer" "$(mem_at "$MH3" "$h4")"
+check "agy: a refresh that read the old conversation to its end before the handoff: not behind (no one typed since), and the next prep has the new answer" \
+  "False 0 Unread new answer" "$(mem_at "$MH3" "$h4")"
+st "$AG/hnew3.jsonl" "$(hand thread-hand3)" "PLANNER_RESPONSE:Unread new answer" $'USER_INPUT:<t3_code_instructions>\n## T3 Code interaction mode: Default\n</t3_code_instructions>\n\n<user_request>\nKeep the old API.\n</user_request><runtime_info>In case you\'re asked: you are running in T3 Code.</runtime_info>'; ev2 hnew3
+check "agy: an owner's message T3 sent, in T3's wrapping inside agy's tag, makes it behind, and prep has the typed text alone" \
+  "True 0 Unread new answer|Keep the old API." "$(mem_at "$MH3" "$h4")"
 times() { python3 -c 'import json, sys; print(" ".join(json.loads(l)["timestamp"] for l in open(sys.argv[1])))' "$HOME/.mergeworthy/agy/hold.jsonl"; }
 t1=$(times); ev2 hold
 check "agy: rebuilding the transcript at a later event keeps every entry's time, each after the one before" "same yes" \
@@ -6325,6 +6358,11 @@ mem_at "$MXB" "$(hd "$MXB" 2)" >/dev/null
 st "$AG/xb.jsonl" "$(hand thread-xb)" "USER_INPUT:Agy later" "PLANNER_RESPONSE:Agy later answer"; ev2 xb
 check "agy: memory set up under Claude Code follows the thread to Antigravity: behind, and prep has agy's prompt and answer" \
   "True 0 Agy later|Agy later answer" "$(mem_at "$MXB" "$(hd "$MXB" 2)")"
+# T3's handoff into an Antigravity conversation comes in its wrapping too; a log a cache from before marked as another session's is read again
+st "$AG/xb2.jsonl" $'USER_INPUT:<t3_code_instructions>\n## T3 Code interaction mode: Default\n</t3_code_instructions>\n\n<user_request>\nContext handoff (manual_context):\nThread: thread-xb\n</user_request>' "PLANNER_RESPONSE:Wrapped handoff answer"; ev2 xb2
+python3 -c 'import json, os, sys; c = json.load(open(sys.argv[2])); c.update({sys.argv[1]: [os.path.getsize(sys.argv[1]), False], "version": 3}); json.dump(c, open(sys.argv[2], "w"))' "$HOME/.mergeworthy/agy/xb2.jsonl" "$MXB/.memory-orchestrator-logs.json"
+check "agy: an Antigravity conversation that T3's wrapped handoff opens is the thread's, also where a cache from before marked it as none" 1 \
+  "$(python3 -c 'import os, sys; sys.path.insert(0, sys.argv[1]); import memory_file as mf; print(sum(os.path.basename(p) == "xb2.jsonl" for p in mf.thread_logs(sys.argv[2])))' "$R/hooks" "$MXB")"
 sed -i "\|^$MXA\$|d; \|^$MXB\$|d" "$HOME/.mergeworthy/memory-roots.txt"
 # a session in the other provider's folder joins the thread only by T3's handoff naming it, in an entry of the same checkout:
 # under Claude Code, an Antigravity conversation of this checkout that only mentions the thread, or one of another checkout
@@ -6484,12 +6522,14 @@ check "agy: a Stop no check refuses ends the turn ({})" '{} 0' "$(MERGEWORTHY_ST
 mt() { python3 -c 'import json, re, sys
 sys.path.insert(0, sys.argv[1] + "/hooks"); import agy
 mine = json.load(open(sys.argv[2]))["mergeworthy"]
+# the one exception: pre-answer-gate hooks every tool, and agy.py rewrites its whole transcript on each call it gets, so agy sends it only the calls its other checks take
+hooked = lambda ev, name: [a for a in agy.matched(ev, name) if a != ["pre-answer-gate.py"]]
 for ev in ("PreToolUse", "PostToolUse"):
     for name in [*agy.TOOLS, "swarm", "call_mcp_tool", "mcp_t3-code_delegate_task", "mcp_t3-code_t3_thread_launch", "mcp_t3-code_create_threads", "mcp_t3-code_tool_call"]:
-        wants = name in ("call_mcp_tool", "mcp_t3-code_tool_call") or name in agy.OWN_AGENTS and ev == "PreToolUse" or bool(agy.matched(ev, agy.claude_name(name))) or ev == "PostToolUse" and bool(agy.matched("PostToolUseFailure", agy.claude_name(name)))
+        wants = name in ("call_mcp_tool", "mcp_t3-code_tool_call") or name in agy.OWN_AGENTS and ev == "PreToolUse" or bool(hooked(ev, agy.claude_name(name))) or ev == "PostToolUse" and bool(agy.matched("PostToolUseFailure", agy.claude_name(name)))
         if wants != any(re.search(g["matcher"], name) for g in mine[ev]): print(ev, name, wants)
 if [h["command"] for h in mine.get("PostInvocation", [])] != ["python3 ../hooks/agy.py PostInvocation"]: print("PostInvocation", mine.get("PostInvocation"))' "$R" "$1" 2>&1; echo "exit $?"; }
-check "agy: the plugin's matchers send agy every tool hooks.json's matchers take, under its agy name" "exit 0" "$(mt "$R/agy/hooks.json")"
+check "agy: the plugin's matchers send agy every tool hooks.json's matchers take (pre-answer-gate's every-tool entry aside), under its agy name" "exit 0" "$(mt "$R/agy/hooks.json")"
 head -c 15 "$R/agy/hooks.json" > "$T/agy-hooks-cut.json"
 python3 -c 'import json, sys
 h = json.load(open(sys.argv[1])); h["mergeworthy"]["PreToolUse"] = [g for g in h["mergeworthy"]["PreToolUse"] if not __import__("re").search(g["matcher"], "run_command")]
@@ -6673,5 +6713,51 @@ entries, _ = agy.claude_transcript([
 print(r1.instance, r1.model, r1.effort, r2.effort, 0 if (r3.instance == "" and r4.effort is None and len(entries) == 2) else 1, end=" ")
 PY
   )$(python3 -c 'import json; print(json.dumps({"tool_name":"mcp__t3-code__delegate_task","tool_input":{"task":"Review it","title":"str-target-claude","role":"review","target":json.dumps({"providerInstanceId":"antigravity","model":"claude-opus-5-5"})}}))' | T3CODE_THREAD_ID=th MERGEWORTHY_HOST=antigravity python3 "$R/hooks/pre-agent-dedupe.py" 2>"$T/strt1.err" >/dev/null; echo $? $(grep -c 'first-party Claude' "$T/strt1.err")) $(python3 -c 'import json; print(json.dumps({"tool_name":"mcp__t3-code__delegate_task","tool_input":{"task":"Fan-out: finality step 3\nUnique task str-target-ok","title":"str-target-ok","role":"research","target":json.dumps({"providerInstanceId":"codex","model":"gpt-6.2-sol","options":{"reasoningEffort":"high"}})}}))' | T3CODE_THREAD_ID=th MERGEWORTHY_HOST=antigravity python3 "$R/hooks/pre-agent-dedupe.py" 2>"$T/strt2.err" >/dev/null; echo $?) $(python3 -c 'import json; print(json.dumps({"tool_name":"mcp__t3-code__delegate_task","tool_input":{"task":"Fan-out: finality step 3\nUnique task bare-target-agy","title":"bare-target-agy","role":"research","target":"codex"}}))' | T3CODE_THREAD_ID=th MERGEWORTHY_HOST=antigravity python3 "$R/hooks/pre-agent-dedupe.py" 2>"$T/strt3.err" >/dev/null; echo $? $(grep -c "with no target this launch would run on this session's Antigravity" "$T/strt3.err")) $(python3 -c 'import json; print(json.dumps({"tool_name":"mcp__t3-code__delegate_task","tool_input":{"task":"Fan-out: finality step 3\nUnique task bare-target","title":"bare-target","role":"research","target":"codex"}}))' | T3CODE_THREAD_ID=th MERGEWORTHY_HOST= python3 "$R/hooks/pre-agent-dedupe.py" 2>"$T/strt4.err" >/dev/null; echo $?) $(python3 -c 'import json; print(json.dumps({"tool_name":"mcp__t3-code__delegate_task","cwd":"/tmp","tool_input":json.dumps({"role":"research","task":"ok"})}))' | python3 "$R/hooks/pre-design-gate.py" 2>"$T/strt5.err" >/dev/null; echo $?)"
+# ---------- pre-answer-gate: a message typed while the agent worked holds its next tool call once, until it answers in words ----------
+ab() { # <name> <entries as JSON lines after the opening turn> [extra hook input as JSON]: the exit code for tool call "c" ($AB_TOOL, Read by default), its message in $T/ab.err
+  { python3 -c 'import json
+print(json.dumps({"type":"user","uuid":"u0","message":{"content":"fix the build"}}))
+print(json.dumps({"type":"assistant","uuid":"a0","message":{"content":[{"type":"tool_use","id":"t0","name":"Bash","input":{}}]}}))
+print(json.dumps({"type":"user","uuid":"r0","message":{"content":[{"type":"tool_result","tool_use_id":"t0","content":"ok"}]}}))'; printf '%s\n' "$2"
+    echo '{"type":"assistant","uuid":"ac","message":{"content":[{"type":"tool_use","id":"c","name":"'"${AB_TOOL:-Read}"'","input":{}}]}}'; } > "$T/ab-$1.jsonl"
+  python3 -c 'import json,sys; d={"tool_name":"Read","tool_use_id":"c","session_id":"ab","transcript_path":sys.argv[1]}; d.update(json.loads(sys.argv[2])); print(json.dumps(d))' "$T/ab-$1.jsonl" "${3:-{\}}" \
+    | python3 "$R/hooks/pre-answer-gate.py" 2>"$T/ab.err"; echo $?; }
+q() { python3 -c 'import json,sys; print(json.dumps({"type":"attachment","uuid":sys.argv[1],"attachment":{"type":"queued_command","commandMode":"prompt","prompt":sys.argv[2]}}))' "$@"; }
+said='{"type":"assistant","uuid":"s1","message":{"content":[{"type":"text","text":"No: Tailscale only covers the tailnet name."}]}}'
+check "BLOCK once: an owner message queued after the agent's last text, quoted, then the same message passes" "2 1 1 0" \
+  "$(ab q1 "$(q m1 'why do we need lets encrypt? i thought tailscale handled that automatically?')") $(grep -c '^> why do we need lets encrypt' "$T/ab.err") $(grep -c 'Answer it first, in words' "$T/ab.err") $(ab q1 "$(q m1 'why do we need lets encrypt? i thought tailscale handled that automatically?')")"
+check "text after the queued message passes, and so does a message typed after a tool call (T3's and Antigravity's form) only until answered" "0 2 0" \
+  "$(ab q2 "$(q m2 'and the cert?')
+$said") $(ab q3 '{"type":"user","uuid":"m3","promptSource":"typed","message":{"content":"thats weird"}}
+{"type":"assistant","uuid":"a3","message":{"content":[{"type":"tool_use","id":"t3","name":"Bash","input":{}}]}}
+{"type":"user","uuid":"r3","message":{"content":[{"type":"tool_result","tool_use_id":"t3","content":"ok"}]}}') $(ab q4 '{"type":"user","uuid":"m4","message":{"content":"thats weird"}}
+'"$said")"
+check "the turn's opening message, a message typed after the user interrupted the turn, a meta entry, a notice (T3's, a delegated task's, stop hook feedback, a scheduled task) and a sub-agent's call pass" "0 0 0 0 0 0 0 0" \
+  "$(echo '{"type":"user","uuid":"o1","message":{"content":"fix it"}}' > "$T/ab-open.jsonl"; echo '{"type":"assistant","uuid":"o2","message":{"content":[{"type":"tool_use","id":"c","name":"Read","input":{}}]}}' >> "$T/ab-open.jsonl"; python3 -c 'import json,sys; print(json.dumps({"tool_name":"Read","tool_use_id":"c","session_id":"ab","transcript_path":sys.argv[1]}))' "$T/ab-open.jsonl" | python3 "$R/hooks/pre-answer-gate.py" 2>/dev/null; echo $?) $(ab n1 "$(q n1 '[T3 Code: the agent in T3 thread "x" sent this message, not the user.] done')") $(ab n2 "$(q n2 'Delegated task t-1 [completed]: ok')") $(ab n3 '{"type":"user","uuid":"n3","message":{"content":"Stop hook feedback:\nanswer the user"}}') $(ab n4 "$(q n4 '[T3 Code: scheduled task "nightly"] run the pass')") $(ab sub "$(q sb 'why?')" '{"agent_id":"a1"}') $(ab int '{"type":"assistant","uuid":"ai","message":{"content":[{"type":"tool_use","id":"ti","name":"Bash","input":{}}]}}
+{"type":"user","uuid":"ii","message":{"content":[{"type":"text","text":"[Request interrupted by user for tool use]"}]}}
+{"type":"user","uuid":"mi","message":{"content":"do X instead"}}') $(ab meta '{"type":"user","uuid":"mm","isMeta":true,"message":{"content":"[Image: original 1905x2053, displayed at 1000x1000]"}}')"
+check "a call that asks the user (AskUserQuestion, T3's send_to_user) answers in words, so it passes" "0 0" \
+  "$(AB_TOOL=AskUserQuestion ab ask1 "$(q k1 'which one should I keep?')") $(AB_TOOL=mcp__t3-code__send_to_user ab ask2 "$(q k2 'which one should I keep?')")"
+{ for i in $(seq 500); do q "old$i" 'and this?'; echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"o'$i'","name":"Read","input":{}}]}}'; done
+  echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"newest","name":"Read","input":{}}]}}'; } > "$T/ab-long.jsonl"
+check "a call the transcript doesn't show yet passes, reading back only to the newest tool call" "0 2" "$(python3 -c 'import io, json, runpy, sys
+sys.path.insert(0, sys.argv[1] + "/hooks"); import hook_input
+n, rl = [0], hook_input.rlines
+def counted(p):
+    for l in rl(p): n[0] += 1; yield l
+hook_input.rlines = counted
+sys.stdin = io.StringIO(json.dumps({"tool_name": "Read", "tool_use_id": "not-yet", "session_id": "ab", "transcript_path": sys.argv[2]}))
+try: runpy.run_path(sys.argv[1] + "/hooks/pre-answer-gate.py", run_name="__main__")
+except SystemExit as e: print(e.code, n[0])' "$R" "$T/ab-long.jsonl")"
+# under Antigravity: agy logs the planner step before its PreToolUse, and agy.py names the call by its result step, as the converted transcript does; a read isn't hooked there
+AR='{"name":"run_command","args":{"CommandLine":"ls"}}'
+agy_held() { # <the last planner step's text>: agy's verdict on its next command, after a message typed while a command ran
+  agt '{"type":"USER_INPUT","content":"<USER_REQUEST>fix it</USER_REQUEST>"}' '{"type":"PLANNER_RESPONSE","tool_calls":[{"name":"run_command","args":{"CommandLine":"true"}}]}' \
+    '{"type":"TOOL","content":"Command exited with code 0.\nCommand output:\nok"}' "{\"type\":\"USER_INPUT\",\"created_at\":\"2026-11-25T10:0$2:00Z\",\"content\":\"<USER_REQUEST>why is it slow?</USER_REQUEST>\"}" \
+    "{\"type\":\"PLANNER_RESPONSE\",\"content\":\"$1\",\"tool_calls\":[$AR]}"
+  agy_ev PreToolUse "{\"id\":\"r1\",$(echo "$AR" | cut -c2-)" 5 | python3 -c 'import json, sys; v = json.loads(sys.stdin.read().rsplit(" ", 1)[0]); print(v["decision"] + ":" + str(v.get("reason", "").count("> why is it slow?")))'; }
+rm -f "$AG"/c1.*
+check "agy: a message typed while a command ran holds the next command once, quoted; text in the same response passes" "deny:1 allow:0 allow:0" \
+  "$(agy_held '' 1) $(agy_held '' 1) $(rm -f "$AG"/c1.*; agy_held 'It is slow because of the lock.' 2)"
 rm -rf "$T"
 echo "failures: $fails"; [ "$fails" = 0 ]

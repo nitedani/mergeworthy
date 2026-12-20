@@ -443,7 +443,7 @@ if (opened_task or acted) and not child and not headless:
               "an agent), arm a Monitor or a background command that ends when it lands, and continue then. Only what the user alone "
               "can decide ends the turn, as a GENUINE-FORK line (always-on: Every session).", file=sys.stderr)
         sys.exit(2)
-# The main session's memory.md is behind and covers nothing from the last 2 hours: the session-start order is repeated, at most hourly
+# A person typed in the main session's log after what its memory.md covers, which is nothing from the last 2 hours: the session-start order is repeated, at most hourly
 if not child:
     sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
     import time, memory_file as mf
