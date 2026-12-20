@@ -831,7 +831,8 @@ def check_compose(env, t):
         v = x[len(o) + 1:] if eq else x
         if eq and o in paths or not o and i and glob[i - 1] in paths:
             if (f := where.path(v)) is None:
-                block(f"can't tell the path `{v}` this compose command reads, so its ports can't be checked: write it out, or set its variable on this line")
+                why = fs if isinstance(fs := where.files(v), shellcmd.Unknown) else 'it may be any of ' + ', '.join(f'`{x}`' for x in fs)
+                block(f"can't tell the path `{v}` this compose command reads ({why}), so its ports can't be checked: write it out, or set its variable on this line")
             files += [f] if (o or glob[i - 1]) in ('-f', '--file') else []
             glob[i] = o + eq + f
     listed, sep = (env.get(k, os.environ.get(k, default)) for k, default in (('COMPOSE_FILE', ''), ('COMPOSE_PATH_SEPARATOR', ':')))
@@ -1406,7 +1407,8 @@ def check(t, has_cd):
     if p == 'git':
         repo, overrides, sub, rest = git_argv(t, where)
         if writes_drift_notes(overrides, sub, rest): block_record_write(f'drift records in {DRIFT_REF}')
-        if sub in ('commit', 'push') and repo is not None:
+        if sub == 'commit' and isinstance(repo, shellcmd.Lost): known(repo)  # its checks need one checkout
+        if sub in ('commit', 'push') and repo:
             check_steward(repo)
         if sub == 'commit' and repo is not None and os.path.isdir(repo):  # in a folder this hook can't resolve (`cd "$(mktemp -d)"`), a commit stays local
             for step, missing in (('preflight', no_preflight), ('approach', no_approach)):
@@ -1437,7 +1439,7 @@ def check(t, has_cd):
             if made in worktrees:
                 block(f"{made} is made by this command's `git worktree add`, so the push can't be checked before it exists: "
                       "add the worktree in one command and push from it in the next")
-            block(f"can't tell which checkout this push runs in ({'a cd to ' + repo if repo else 'a dir change it can' + chr(39) + 't follow'}), so what it publishes can't be checked: cd to an absolute path first")
+            block(f"can't tell which checkout this push runs in ({repo if isinstance(repo, shellcmd.Lost) else 'a cd to ' + repo if repo else 'a dir change it can' + chr(39) + 't follow'}), so what it publishes can't be checked: cd to an absolute path first")
         if sub == 'stash':
             first = rest[0] if rest else ''
             ok = first in ('list', 'show', 'apply', 'branch', 'create', 'store') or \
@@ -1711,7 +1713,7 @@ for s in where.walk(segs):
     if run_dir is not None and prog(s)[:2] == ['git', 'clone'] and (ops := [where.expand(x) for x in operands(prog(s)[2:]) if not x.startswith('-')]):
         src = ops[0] if repo_of(ops[0]) else os.path.join(run_dir, os.path.expanduser(ops[0]))
         clones[os.path.normpath(os.path.join(run_dir, ops[1] if ops[1:] else re.sub(r'(\.git)?/*$', '', ops[0]).rsplit('/', 1)[-1]))] = src
-    if prog(s)[:1] and os.path.basename(prog(s)[0]) == 'git' and (g := git_argv(prog(s), where))[0] is not None and g[2] == 'worktree' \
+    if prog(s)[:1] and os.path.basename(prog(s)[0]) == 'git' and (g := git_argv(prog(s), where))[0] and g[2] == 'worktree' \
             and g[3][:1] == ['add'] and (a := operands(g[3][1:])) and \
             (ops := [where.expand(x) for i, x in enumerate(a) if not x.startswith('-') and a[i - 1:i] not in (['-b'], ['-B'], ['--reason'])]):
         worktrees.add(os.path.normpath(os.path.join(g[0], os.path.expanduser(ops[0]))))

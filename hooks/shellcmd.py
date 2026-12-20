@@ -692,8 +692,7 @@ class Where:
 
     @property
     def dir(self):
-        d = self.dirs
-        return d if isinstance(d, Lost) else d[0] if len(d) == 1 else Lost('it may run in any of ' + ', '.join(f'`{x}`' for x in d))
+        return self.dirs if isinstance(self.dirs, Lost) else _one(self.dirs)
 
     def expand(self, w, fill=None):
         """Word w with what it can read put in (_read), every other part as written, or as fill."""
@@ -1302,6 +1301,11 @@ def _union(*dirs):
     return lost[0] if lost else tuple(dict.fromkeys(x for d in dirs for x in d))
 
 
+def _one(dirs):
+    """The one folder of dirs, else a Lost naming them."""
+    return dirs[0] if len(dirs) == 1 else Lost('it may run in any of ' + ', '.join(f'`{x}`' for x in dirs))
+
+
 def _dir(dirs):
     """Where.dirs as $PWD's value: its one folder, a Many over several, a Maybe when they can't be told."""
     return Maybe('') if not dirs else dirs[0] if len(dirs) == 1 else Many('$PWD', dirs)
@@ -1313,13 +1317,17 @@ def _toplevel(d):
 
 def git_argv(t, where):
     """(git dir, -c overrides, subcommand, its arguments) of a git argv run at where (a Where), past its global options (each -C
-    applies in turn; the dir is None when Where can't tell it); a configured alias (`git config alias.p push`, or `-c alias.p=push`)
-    is expanded, so `git p` is checked as the push it runs."""
+    applies in turn, from each folder the one before may name; the dir is a Lost naming them when it may be several, None when Where can't
+    tell it); a configured alias (`git config alias.p push`, or `-c alias.p=push`) is expanded, so `git p` is checked as the push it runs."""
     g = git_globals(t)
     overrides = dict(g[i + 1].split('=', 1) for i in range(len(g) - 1) if g[i] == '-c' and '=' in g[i + 1])
-    git_dir = where.dir or None
+    dirs = where.dirs
     for i in range(len(g) - 1):
-        if g[i] == '-C': git_dir = where.path(g[i + 1], git_dir)
+        if g[i] == '-C' and dirs is not None:
+            vals = where.values(g[i + 1])
+            vals = None if isinstance(vals, Unknown) or any(PIECE in v or NEW in v for v in vals) else [os.path.expanduser(v) for v in vals]
+            dirs = None if vals is None or not dirs and not all(map(os.path.isabs, vals)) else tuple(dict.fromkeys(os.path.normpath(os.path.join(d, v)) for v in vals for d in ((v,) if os.path.isabs(v) else dirs)))
+    git_dir = _one(dirs) if dirs else None
     a = t[1 + len(g):]
     if not a:
         return git_dir, overrides, '', []
