@@ -1097,7 +1097,7 @@ class Where:
         carry = None
         for i in range(len(self.scopes) - 1, n - 1, -1):
             if lingers and i < self.skip[2]:  # leaving the scope the cd ran in: the chain stopped in it
-                self.dirs, self.skip, lingers = _union(self.dirs, self.skip[1]), None, None
+                self.skip, lingers = self._stopped(self.scopes[:i + 1]), None
             rec = self.scopes[i]
             (sid, kind, name, items), before, moved, vars, set_in, any_, ends = rec
             if kind == CONDITIONAL and not name:  # a branch: what follows runs where any arm of its if or case ends, or where it began when none may run
@@ -1118,7 +1118,7 @@ class Where:
                 self.dirs = Lost('after a loop that runs a cd' if kind == LOOP else f'after the function `{name}`, whose body runs a cd')
             self.vars = vars if kind == ISOLATING else {**self.vars, **{v: Maybe(self.vars.get(v, '')) for v in set_in}}
             self.any, self.dead = any_ if kind == ISOLATING else self.any, False
-        if lingers and len(scopes) == n: self.dirs, self.skip, lingers = _union(self.dirs, self.skip[1]), None, None
+        if lingers and len(scopes) == n: self.skip, lingers = self._stopped(self.scopes[:n]), None
         self.funcs |= {x[2] for x in scopes[n:] if x[2] and x[1] == CONDITIONAL}
         self.scopes = self.scopes[:n]
         for x in scopes[n:]:
@@ -1138,7 +1138,7 @@ class Where:
             if x[2] == CHILD: args = [Unknown('a word the command starting this shell may give it')] * CAP if x[3] is None else self._args(x[3])[1:]  # past its $0
             if x[2] in (STDIN, CHILD): self.vars = {k: Maybe(v) for k, v in self.vars.items()} | {'PWD': _dir(self.dirs)}  # a shell's PWD is where it starts
             if x[2] == CHILD: self.vars |= {n: Many(f'${n}', args[i] if i < len(args) else ('',)) for i, n in enumerate(PARAMS)}
-        if lingers: self.dirs = _union(self.dirs, self.skip[1])  # a scope it enters, whose leaving restores the cd's dirs, or the cd's own substitution
+        if lingers: self._stopped(self.scopes)  # a scope it enters, whose leaving restores the cd's dirs, or the cd's own substitution
 
     def _join(self, n, states):
         """Variable n where the arms of an if or case meet, states: (dirs, variables, any) where each may end: a Many over what it holds in each, a Maybe
@@ -1156,10 +1156,17 @@ class Where:
         m.unset = unset
         return m
 
-    def changed(self, var=None):
-        """Record a cd (var None) or an assignment of var here in the scopes it changes what they leave behind, up to the innermost
-        isolating one."""
-        for x in reversed(self.scopes):
+    def _stopped(self, scopes):
+        """What follows a cd that may not have run (skip) runs where its chain may have stopped too: dirs, PWD and OLDPWD as either leaves
+        them, recorded in scopes, the ones it runs in."""
+        self.dirs = _union(self.dirs, self.skip[1])
+        self.vars['PWD'], self.vars['OLDPWD'] = _dir(self.dirs), Maybe('')
+        self.changed('PWD', scopes); self.changed('OLDPWD', scopes)
+
+    def changed(self, var=None, scopes=None):
+        """Record a cd (var None) or an assignment of var here in the scopes it changes what they leave behind (scopes: those it runs in, by
+        default all entered), up to the innermost isolating one."""
+        for x in reversed(self.scopes if scopes is None else scopes):
             if var is None: x[2] = True
             else: x[4].add(var)
             if x[0][1] == ISOLATING: return
