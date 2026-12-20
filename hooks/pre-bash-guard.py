@@ -1711,7 +1711,7 @@ for s in where.walk(segs):
     if run_dir is not None and (a := script(prog(s)))[:1] and os.path.basename(a[0]) == 'pr-steps' and a[1:2] in (['approach'], ['preflight']) and a[2:]:
         records[id(s.stmt)] = branch_record(run_dir, a[1])
     for kind, f, base, src in shellcmd.makes(prog(s), where):
-        if kind == 'clone': clones[f] = src if repo_of(src) else os.path.join(base, src)
+        if kind == 'clone' and not repo_of(clones.get(f, '')): clones[f] = src if repo_of(src) else os.path.join(base, src)  # local only when every source is
         if kind == 'worktree': worktrees.add(f)
     # a command named by a variable this command set (`G="git -C x"; $G commit`) is checked as what it runs
     if prog(s)[:1] and (v := re.fullmatch(r'\$\{?(\w+)\}?', prog(s)[0])) and (x := where.vars.get(v[1])) is not None and not isinstance(x, Unseen):

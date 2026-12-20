@@ -4218,6 +4218,10 @@ check "a git clone under git -C makes its folder in the -C folder, and an option
   "$(ibash "$IT" "git -C ../a clone https://github.com/example/x.git; cd ../a/x; echo hi > f" "$FR/r") $(ibash "$IT" "git clone -b main --depth 1 https://github.com/example/x.git ../xc; cd ../xc; echo hi > f" "$FR/r") $(ibash "$IT" "git worktree add -b feat ../wb; cd ../wb; echo hi > f" "$FR/r") $(ibash "$IT" "git worktree remove ../wtx; cd ../wtx; echo hi > f" "$FR/r")"
 check "BLOCK: an assignment with a command substitution may fail, skipping the cd chained after it: the write may land in the repo" 2 \
   "$(ibash "$IT" "if [ -d ../c ]; then version=\$(cat VERSION) && cd ../a; else cd ../c; fi; echo hi > result.log" "$FR/r")"
+check "BLOCK: an assignment whose command substitution fails still assigns: where its chain stops the variable may be empty, so \${D:-b} may write in the repo b" 2 \
+  "$(ibash "$IT" "D=a; if [ -d a ]; then D=\$(cat VERSION) && D=c; else D=c; fi; echo hi > \"\${D:-b}/result.log\"" "$FR")"
+check "BLOCK: a clone whose source may be a GitHub URL or a local repo is no local clone: a push to its origin is checked, in either arm order" "2 2" \
+  "$(ibash "$IT" "if [ -n \"\$X\" ]; then src=https://github.com/example/project.git; else src=../b; fi; git clone --depth 1 \"\$src\" d && git -C d push origin main" "$FR") $(ibash "$IT" "if [ -n \"\$X\" ]; then src=../b; else src=https://github.com/example/project.git; fi; git clone --depth 1 \"\$src\" d && git -C d push origin main" "$FR")"
 check "BLOCK: a folder a mkdir makes in one arm, or after a test that may skip it, may not be there for a cd elsewhere: the write may land in the repo" "2 2" \
   "$(ibash "$IT" "if [ -n \"\$X\" ]; then mkdir -p ../out/debug; cd ../out/debug; else cd ../out; fi; echo hi > result.log" "$FR/r") $(ibash "$IT" "[ -n \"\$X\" ] && mkdir -p ../o4; cd ../o4; echo hi > f" "$FR/r")"
 for x in b r; do git -C "$FR/$x" remote add team/fork https://github.com/example/example.git; done

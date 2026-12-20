@@ -695,7 +695,7 @@ class Where:
         self.wrote = set()  # the files the commands walked so far write (written_files), None for one it can't place
         self.args, self.called = {}, {}  # each function's calls, each (its dirs, the values of its parameters: _args, the names it sets for the body): from the dry walk before this one, and seen by this walk
         self.func_any = False  # whether a body may set any variable
-        self.started, self.sure, self.skip, self.dead, self.made = {}, set(), None, False, {}  # (dirs, variables, any) where each statement started; the statements that can't fail (a cd, an assignment with no command substitution); the pending Skip; whether an exit, return, continue or break ended this path; the folders the line's mkdir, git clone and git worktree add make, each with the scopes it ran in
+        self.started, self.sure, self.skip, self.dead, self.made = {}, set(), None, False, {}  # (dirs, variables, any) where a chain stops when each statement fails: where it started, an assignment's after it; the statements that can't fail (a cd, an assignment with no command substitution); the pending Skip; whether an exit, return, continue or break ended this path; the folders the line's mkdir, git clone and git worktree add make, each with the scopes it ran in
         self.dirs, self.moved, self.vars, self.scopes, self.any = (cwd,), False, {'PWD': cwd}, [], False  # any: whether a command may have set any variable; each scope entered: [(id, kind, name), dirs before it, whether a cd ran in it, variables before it, variables set in it, any before it, where each arm of its if or case before it ends]
 
     @property
@@ -1263,7 +1263,9 @@ class Where:
                 self.vars[n] = text if vals == (text,) else Many(text, vals, ok and not isinstance(ok, Unknown) and ok != vals and (t.stmt, ok) or None, end)
                 self.changed(n)
             if self.in_body(): self.func_vars.update(x.split('=', 1)[0] for x in words)
-            self._may_stop(t, sure=not any('$(' in x or '`' in x for x in words))  # D=$(x) fails as x does
+            sure = not any('$(' in x or '`' in x for x in words)  # D=$(x) fails as x does, and D is assigned all the same
+            if not sure: self.started[id(t.stmt)] = (self.dirs, dict(self.vars), self.any)
+            self._may_stop(t, sure=sure)
             return
         p = prog(t)
         self.dead = self.dead or p[:1] in (['exit'], ['return'], ['continue'], ['break']) and not t.after
