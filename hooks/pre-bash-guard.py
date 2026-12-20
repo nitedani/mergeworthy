@@ -294,7 +294,7 @@ def known(d, word=None):
         if err:
             why, fix = err, '' if 'shell parser' in err else ": backticks or `$(` in an unquoted heredoc usually cause it, so quote its delimiter (`<<'EOF'`) or escape them"
         elif d is None or isinstance(d, shellcmd.Lost):
-            why, fix = where.lost if d is None else d, ": cd to an absolute path first (`cd /abs/dir && <command>`), or pass absolute paths"
+            why, fix = where.dir if d is None else d, ": cd to an absolute path first (`cd /abs/dir && <command>`), or pass absolute paths"
         else:
             why, fix = d, ''
         block(f"can't tell which dir {'this command runs in' if word is None else f'`{word}` lands in'} ({why}), so its checks can't run{fix}")
@@ -831,7 +831,8 @@ def check_compose(env, t):
         v = x[len(o) + 1:] if eq else x
         if eq and o in paths or not o and i and glob[i - 1] in paths:
             if (f := where.path(v)) is None:
-                block(f"can't tell the path `{v}` this compose command reads, so its ports can't be checked: write it out, or set its variable on this line")
+                why = fs if isinstance(fs := where.files(v), shellcmd.Unknown) else 'it may be any of ' + ', '.join(f'`{x}`' for x in fs)
+                block(f"can't tell the path `{v}` this compose command reads ({why}), so its ports can't be checked: write it out, or set its variable on this line")
             files += [f] if (o or glob[i - 1]) in ('-f', '--file') else []
             glob[i] = o + eq + f
     listed, sep = (env.get(k, os.environ.get(k, default)) for k, default in (('COMPOSE_FILE', ''), ('COMPOSE_PATH_SEPARATOR', ':')))
@@ -1406,7 +1407,8 @@ def check(t, has_cd):
     if p == 'git':
         repo, overrides, sub, rest = git_argv(t, where)
         if writes_drift_notes(overrides, sub, rest): block_record_write(f'drift records in {DRIFT_REF}')
-        if sub in ('commit', 'push') and repo is not None:
+        if sub == 'commit' and isinstance(repo, shellcmd.Lost): known(repo)  # its checks need one checkout
+        if sub in ('commit', 'push') and repo:
             check_steward(repo)
         if sub == 'commit' and repo is not None and os.path.isdir(repo):  # in a folder this hook can't resolve (`cd "$(mktemp -d)"`), a commit stays local
             for step, missing in (('preflight', no_preflight), ('approach', no_approach)):
@@ -1432,12 +1434,12 @@ def check(t, has_cd):
         if sub == 'push' and (repo is None or not os.path.isdir(repo)) and '--help' not in rest:
             # a checkout the command makes first (`git clone ../o.git d && cd d`): a push to a local path, or to the local repo it was cloned from, publishes nothing
             to, made = next((x for x in operands(rest) if not x.startswith('-')), 'origin'), repo and os.path.normpath(repo)
-            if repo_of(to if to != 'origin' else clones.get(made, to)) is None and (to != 'origin' or made in clones):
+            if repo_of(to if to != 'origin' else clones.get(made, to)) is None and (to != 'origin' or made in clones) and not (isinstance(repo, shellcmd.Lost) and not to.startswith(('/', './', '../', '~/', 'file://'))):  # from several checkouts only a local path: a remote's name each may resolve elsewhere
                 return
             if made in worktrees:
                 block(f"{made} is made by this command's `git worktree add`, so the push can't be checked before it exists: "
                       "add the worktree in one command and push from it in the next")
-            block(f"can't tell which checkout this push runs in ({'a cd to ' + repo if repo else 'a dir change it can' + chr(39) + 't follow'}), so what it publishes can't be checked: cd to an absolute path first")
+            block(f"can't tell which checkout this push runs in ({repo if isinstance(repo, shellcmd.Lost) else 'a cd to ' + repo if repo else 'a dir change it can' + chr(39) + 't follow'}), so what it publishes can't be checked: cd to an absolute path first")
         if sub == 'stash':
             first = rest[0] if rest else ''
             ok = first in ('list', 'show', 'apply', 'branch', 'create', 'store') or \
@@ -1705,16 +1707,12 @@ worktrees = set()  # the folders a `git worktree add` in this command makes
 launches = []  # the review outputs of the reviewers this command starts (check)
 records = {}  # each `pr-steps approach|preflight ...` walked so far, by its statement (Seg.stmt): the record it writes
 for s in where.walk(segs):
-    run_dir, has_cd = where.dir, where.moved
+    run_dir, has_cd = where.dir or None, where.moved
     if run_dir is not None and (a := script(prog(s)))[:1] and os.path.basename(a[0]) == 'pr-steps' and a[1:2] in (['approach'], ['preflight']) and a[2:]:
         records[id(s.stmt)] = branch_record(run_dir, a[1])
-    if run_dir is not None and prog(s)[:2] == ['git', 'clone'] and (ops := [where.expand(x) for x in operands(prog(s)[2:]) if not x.startswith('-')]):
-        src = ops[0] if repo_of(ops[0]) else os.path.join(run_dir, os.path.expanduser(ops[0]))
-        clones[os.path.normpath(os.path.join(run_dir, ops[1] if ops[1:] else re.sub(r'(\.git)?/*$', '', ops[0]).rsplit('/', 1)[-1]))] = src
-    if prog(s)[:1] and os.path.basename(prog(s)[0]) == 'git' and (g := git_argv(prog(s), where))[0] is not None and g[2] == 'worktree' \
-            and g[3][:1] == ['add'] and (a := operands(g[3][1:])) and \
-            (ops := [where.expand(x) for i, x in enumerate(a) if not x.startswith('-') and a[i - 1:i] not in (['-b'], ['-B'], ['--reason'])]):
-        worktrees.add(os.path.normpath(os.path.join(g[0], os.path.expanduser(ops[0]))))
+    for kind, f, base, src in shellcmd.makes(prog(s), where):
+        if kind == 'clone' and not repo_of(clones.get(f, '')): clones[f] = src if repo_of(src) else os.path.join(base, src)  # local only when every source is
+        if kind == 'worktree': worktrees.add(f)
     # a command named by a variable this command set (`G="git -C x"; $G commit`) is checked as what it runs
     if prog(s)[:1] and (v := re.fullmatch(r'\$\{?(\w+)\}?', prog(s)[0])) and (x := where.vars.get(v[1])) is not None and not isinstance(x, Unseen):
         s = ((segments(where.vars[v[1]]) or [[]])[0]) + prog(s)[1:]

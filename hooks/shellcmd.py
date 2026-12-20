@@ -4,7 +4,7 @@ parse() reads a command with mvdan/sh, bash's syntax as shfmt parses it (hooks/r
 ~/.mergeworthy/pydeps): every simple command it runs, in substitutions, heredocs a shell reads, `bash -c` and `eval` too. A
 command that doesn't parse, or a parser that can't be installed, yields the command's words split roughly, with the error,
 so a hook checks what it can and blocks a guarded verb it can't check."""
-import fnmatch, functools, glob, hashlib, itertools, json, os, re, subprocess, sys
+import collections, fnmatch, functools, glob, hashlib, itertools, json, os, re, subprocess, sys
 import work_folder
 from hook_input import rlines, by_agent  # re-exported: the hooks import them from here
 
@@ -175,11 +175,10 @@ def _scope(kind, name='', items=()):
 class Seg(list):
     """A simple command's argv; scopes: the (id, kind, function name) of each scope it runs in, outermost first, for Where; loop: whether it
     runs inside a while or until loop; sets, sets_any: the names it sets where Where can't follow, and whether it may set any (_effects), which
-    Where takes from then on; nested: whether
-    it is in a script the line runs (`eval`'s included), where a plain walk loses the dir (Where); after: each statement that exited 0 if this
+    Where takes from then on; after: each statement that exited 0 if this
     one runs at all, being before it in a chain of && (_passed); stmt: the statement it runs as, for after to name; piped: whether its output
     goes into a pipe, which also hides its exit; heredoc: the text of the heredocs it reads."""
-    scopes, loop, sets, sets_any, nested, after, stmt, piped, heredoc = (), False, frozenset(), False, False, (), None, False, ''
+    scopes, loop, sets, sets_any, after, stmt, piped, heredoc = (), False, frozenset(), False, (), None, False, ''
 
 
 def _seg(argv, scopes=(), loop=False, after=(), stmt=None, piped=False):
@@ -195,9 +194,18 @@ def _kind(x, k):
         return ISOLATING
     if t in ('WhileClause', 'ForClause'):
         return LOOP
-    if t in ('IfClause', 'CaseClause', 'FuncDecl') or k == 'Cmd' and x.get('Negated') or t == 'BinaryCmd' and x.get('Op') == '||' and k == 'Y':
+    if t == 'FuncDecl' or 'Cond' in x and 'Then' in x or 'Patterns' in x and k == 'Stmts' or k == 'Cmd' and x.get('Negated') or t == 'BinaryCmd' and x.get('Op') == '||' and k == 'Y':
         return CONDITIONAL
     return None
+
+
+def _arm(x, k, arms, src):
+    """The items of the branch scope node x's child k runs in, for one of the arms of an if or case, which Where starts each where the first did:
+    (the if or case, how many arms it has when one of them always runs, else None); for the right side of a ||, also the statements of its left
+    side whose failure runs it (_passed), which Where starts it where those started; () for any other branch. arms: each case arm's, by its id."""
+    if x.get('Op') == '||' and k == 'Y':
+        return (id(x), None, _passed(x['X'], src))
+    return (id(x), 2 if x.get('Else') else None) if k in ('Then', 'Else') and 'Cond' in x else arms.get(id(x), ())
 
 
 SETTERS = ('read', 'mapfile', 'readarray', 'unset', 'getopts', 'wait')  # builtins that set the variables they name (printf: -v's)
@@ -344,7 +352,7 @@ def _passed(s, src):
 def _calls(node, src, effects={}):
     """(the argv of every simple command under node, in order, each a Seg with its effects (_effects'), and an empty one for any other statement that
     has one, `(( n++ ))`; the statements each heredoc of them is read by: (redirect, top statement, whether it is in a loop))."""
-    segs, docs, stack = [], [], [(node, None, (), False, (), False)]
+    segs, docs, stack, arms = [], [], [(node, None, (), False, (), False)], {}
     while stack:
         x, top, n, loop, after, piped = stack.pop()
         if isinstance(x, list):
@@ -356,7 +364,11 @@ def _calls(node, src, effects={}):
         var = ((x.get('Loop') or {}).get('Name') or {}).get('Value', '') if x.get('Type') == 'ForClause' else ''
         items = tuple(_word(w, src) for w in x['Loop'].get('Items') or []) if var else ()
         name = x['Name']['Value'] if x.get('Type') == 'FuncDecl' else var
-        inner = {k: n + _scope(kind, name, items) if (kind := _kind(x, k)) else n for k, v in x.items() if isinstance(v, (dict, list))}
+        if x.get('Type') == 'CaseClause':  # a `*)` arm makes one of them always run; after a `;&` or `;;&` the next arm may run too, so each is a branch of its own
+            cases, falls = x.get('Items') or [], any(i.get('Op') != ';;' for i in x.get('Items') or [])
+            every = any(p == '*' == p.bare for p in (_word(w, src) for i in cases for w in i.get('Patterns') or []))  # an unquoted * alone
+            arms |= {id(i): (id(i) if falls else id(x), len(cases) if every and not falls else None) for i in cases}
+        inner = {k: n + _scope(kind, name, items or _arm(x, k, arms, src)) if (kind := _kind(x, k)) else n for k, v in x.items() if isinstance(v, (dict, list))}
         cmd, redirs = x.get('Cmd') or {}, x.get('Redirs') or []
         words = [w for r in redirs for w in ((r.get('N') or {}).get('Value', '') + r['Op'], _word(r.get('Word') or {}, src))]
         if cmd.get('Type') == 'CallExpr':
@@ -498,7 +510,7 @@ def parse(cmd, depth=0, scopes=(), loop=False):
             args = next((operands(t[i + 1:]) for i, x in enumerate(t) if x is script), None) if os.path.basename(t[0]) in SHELLS and not wrapped & {'xargs', 'parallel', 'watch'} else None
             inner, e = parse(_marked(script) if isinstance(script, Word) and not stdin else script, depth + 1,
                              s.scopes + (() if same else _scope(ISOLATING, STDIN) if stdin else _scope(ISOLATING, CHILD, args)), s.loop)
-            for x in inner: x.nested, x.piped = True, x.piped or s.piped
+            for x in inner: x.piped = x.piped or s.piped
             out += inner
             err = err or e
     return out, err
@@ -645,12 +657,20 @@ def _repos_below(folders):
 
 class Many(Maybe):
     """A variable's value that Where.values reads, and Where._before its end: the values it may hold here (vals), or Unknown; ok: (the statement that set it, the
-    values it holds once that statement exited 0), or None; end: for Unknown vals, what Where._before gives for the assigned word, or None.
-    As a str it is the text as written, so each other reader of a Maybe sees what it saw."""
+    values it holds once that statement exited 0), or None; end: for Unknown vals, what Where._before gives for the assigned word, or None;
+    unset: whether it may be unset, its '' then the nothing an unset one expands to; empty: whether it may also be set to ''. As a str it is the text as written, so each other reader
+    of a Maybe sees what it saw."""
+    unset, empty = False, True
     def __new__(cls, text, vals, ok=None, end=None):
         m = super().__new__(cls, text)
         m.vals, m.ok, m.end = vals, ok, end
         return m
+
+
+# A cd or an assignment that runs only once the commands of its chain before it exited 0, or a cd that may fail: what follows runs where the chain
+# may have stopped too. stops: (dirs, variables, any) at each place it may stop; depth: how many scopes it ran in; after: the statements it runs
+# after (Seg.after); sure: whether only they may stop it.
+Skip = collections.namedtuple('Skip', 'stmt stops depth after sure')
 
 
 class Where:
@@ -658,63 +678,55 @@ class Where:
     (`D=~/x; cd "$D"`). It follows the forms agents write: a cd or pushd to a path (`cd /abs/dir && ...`, or relative to a dir it
     knows), a path holding `$(git rev-parse --show-toplevel)`, `git -C <dir>` and the commands of a file a `source` or `.` names. A cd holds for the later commands of its scope (Seg.scopes) and
     the scopes inside it; leaving an isolating scope restores the dir and the line's variables from before it, leaving a branch or
-    loop makes each variable set in it a Maybe. After any other dir change (a cd in a scope that may run it or not, once the scope
-    is left; a call to a function the line defines, when one of their bodies changes dir; a loop's body that changes dir, at its start; a target
-    holding an expansion it can't resolve; `cd -`, popd or a stack rotation) the dir is None until a cd to an absolute path, and a
-    check that needs it blocks.
-    That following is trust a plain walk doesn't give, so it is spent only where its variables are proven (strict expansion: Maybe,
-    Unseen): a cd nested in a scope or once the plain walk lost the dir, and a written file (files). The
-    plain walk (main_dir, main_vars: every NAME=value the line runs, but an isolating scope's once it is left, then the environment's)
-    decides each other cd, at the top level while it knows the dir, and every other expansion, as it did before scopes: a nested cd,
-    `cd -` or popd loses its dir for good.
-    spots: the dirs a relative write may start from, a written file's only read of where it runs: the dir when it is known, else each
-    target a cd the dir can't follow has listed (_spots), and None where a target or the dir before it can't be told. lost: while the dir
-    or spots is None, a Lost naming the command that lost it.
-    A function's body is walked where it is defined, so its $1.. and spots hold what the line's calls of it give them: two dry walks first
-    (walk), the second for a call in another body, each recording every call's spots and words (called)."""
+    loop makes each variable set in it a Maybe, but the arms of an if or case each start where the first did, and leaving them gives each
+    variable set and each folder left in any arm, with what it held before them too where no arm may run. After
+    any other dir change (a call to a function the line defines, when one of their bodies changes dir; a loop's body that changes dir, at
+    its start; a target holding an expansion it can't resolve; `cd -`, popd or a stack rotation) the dir is lost until a cd to an
+    absolute path, and a check that needs it blocks.
+    dirs: the folders the current command may run in, each judged for a relative write: each value a cd's target lists (_spots), each
+    folder a branch's cd may leave, each caller's in a function's body; a Lost naming the command that lost them where it can't list them.
+    dir: the one folder a check that needs one reads, else a Lost saying why.
+    A function's body is walked where it is defined, so its $1.. and dirs hold what the line's calls of it give them: two dry walks first
+    (walk), the second for a call in another body, each recording every call's dirs and words (called)."""
     def __init__(self, cwd):
         self.funcs, self.func_vars, self.func_moves = set(), set(), False  # the functions the line defines, the variables their bodies set, whether one changes dir
         self.dry, self.depth = False, 0  # depth: the `source`s the walk is in
         self.after, self.passed = (), False  # the current command's Seg.after; whether the values read are of a command that exited 0
         self.wrote = set()  # the files the commands walked so far write (written_files), None for one it can't place
-        self.args, self.called = {}, {}  # each function's calls, each (its spots, the values of its parameters: _args, the names it sets for the body): from the dry walk before this one, and seen by this walk
-        self.main_dir, self.main_vars = cwd, {'PWD': cwd}
+        self.args, self.called = {}, {}  # each function's calls, each (its dirs, the values of its parameters: _args, the names it sets for the body): from the dry walk before this one, and seen by this walk
         self.func_any = False  # whether a body may set any variable
-        self.dir, self.moved, self.vars, self.scopes, self.any, self.spots, self.lost = cwd, False, {'PWD': cwd}, [], False, (cwd,), None  # any: whether a command may have set any variable; each scope entered: [(id, kind, name), dir before it, whether a cd ran in it, variables before it, variables set in it, main_vars before it, spots before it, any before it, lost before it]
+        self.started, self.sure, self.skip, self.dead, self.made = {}, set(), None, False, {}  # (dirs, variables, any) where a chain stops when each statement fails: where it started, an assignment's after it; the statements that can't fail (a cd, an assignment with no command substitution); the pending Skip; whether an exit, return, continue or break ended this path; the folders the line's mkdir, git clone and git worktree add make, each with the scopes it ran in
+        self.dirs, self.moved, self.vars, self.scopes, self.any = (cwd,), False, {'PWD': cwd}, [], False  # any: whether a command may have set any variable; each scope entered: [(id, kind, name), dirs before it, whether a cd ran in it, variables before it, variables set in it, any before it, where each arm of its if or case before it ends]
 
-    def expand(self, w, strict=False, fill=None):
+    @property
+    def dir(self):
+        return self.dirs if isinstance(self.dirs, Lost) else _one(self.dirs)
+
+    def expand(self, w, fill=None):
         """Word w with what it can read put in (_read), every other part as written, or as fill."""
         w = _plain(w)
-        return ''.join((text if fill is None else fill) if (v := self._read(p, strict)) is None else v for p, text in zip(w.parts, w.written))
+        return ''.join((text if fill is None else fill) if (v := self._read(p)) is None else v for p, text in zip(w.parts, w.written))
 
-    def path(self, w, base='', strict=False):
+    def path(self, w, base=''):
         """Word w resolved from base (default: the dir), or None when it can't be told (a part it can't read, or no base)."""
-        base = self.dir if base == '' else base
-        vals = [self._read(p, strict, base) for p in _plain(w).parts]
+        base = (self.dir or None) if base == '' else base
+        vals = [self._read(p) for p in _plain(w).parts]
         if None in vals:
             return None
         p = os.path.expanduser(''.join(vals))
         return p if os.path.isabs(p) else None if base is None else os.path.join(base, p)
 
-    def _read(self, part, strict, base=None):
-        """The text of a part of a word (Word.parts): a literal, or a variable the plain walk knows (main_vars), else the environment's; strict: the scoped
-        ones (vars) instead, none set where it can't follow (Unseen, any). None for a value it can't tell (a Maybe) and any other part, but TOPLEVEL run in base."""
-        kind, x = part[0], part[1:2] and part[1]
-        if kind == 'lit': return x
-        if kind == 'outer':
-            v = self._in_parent(lambda: self._read(x, strict, base))
-            return None if v is None or SOURCE.search(v) else v
-        if kind == 'sub': return _toplevel(base) if base and x == TOPLEVEL else None
-        if kind != 'var': return None
-        v = (self.vars if strict else self.main_vars).get(x, os.environ.get(x))
-        return None if isinstance(v, Maybe) or strict and self.any and x not in self.vars else v
+    def _read(self, part):
+        """The text of a part of a word (Word.parts) when it holds one value (_part) that is all text, else None."""
+        vals = self._part(*part)
+        return None if isinstance(vals, Unknown) or len(vals) != 1 or PIECE in vals[0] or NEW in vals[0] else vals[0]
 
     def _in_parent(self, read):
-        """What read gives in the shell that started the current child shell, with its variables, dir and spots as they stood then."""
-        was = self.vars, self.any, self.dir, self.spots
-        self.vars, self.any, self.dir, self.spots = next(((x[3], x[7], x[1], x[6]) for x in reversed(self.scopes) if x[0][2] == CHILD), was)
+        """What read gives in the shell that started the current child shell, with its variables and dirs as they stood then."""
+        was = self.vars, self.any, self.dirs
+        self.vars, self.any, self.dirs = next(((x[3], x[5], x[1]) for x in reversed(self.scopes) if x[0][2] == CHILD), was)
         try: return read()
-        finally: self.vars, self.any, self.dir, self.spots = was
+        finally: self.vars, self.any, self.dirs = was
 
     def reach(self, w, redirect=False):
         """files(w) for a check that reads only the folder a written file lands in: a folder name holding a piece beside other text, which
@@ -733,10 +745,10 @@ class Where:
         out = []
         for v in map(os.path.expanduser, vals):
             *dirs, name = v.split('/')
-            if not os.path.isabs(v) and self.spots is None or not any(PIECE in d for d in dirs) or any(not d.strip(PIECE + NEW + '.') for d in dirs if PIECE in d):
+            if not os.path.isabs(v) and not self.dirs or not any(PIECE in d for d in dirs) or any(not d.strip(PIECE + NEW + '.') for d in dirs if PIECE in d):
                 out.append(v)  # files tells why it can't place it, or places it
                 continue
-            heads = [''] if os.path.isabs(v) else [x + '/' for x in self.spots]
+            heads = [''] if os.path.isabs(v) else [x + '/' for x in self.dirs]
             for d in dirs:
                 heads = [h + x + '/' for h in heads for x in ([d] if PIECE not in d else [d.replace(PIECE, '_'), *(
                     os.path.basename(g[:-1]) for g in glob.glob(glob.escape(h) + glob.escape(d).replace(PIECE, '*') + '/', include_hidden=True))])]
@@ -780,8 +792,8 @@ class Where:
         return f"; if `{w.written[i]}` only names the file, {f'`${{{w.parts[i][1]}##*/}}`' if w.parts[i][0] == 'var' else 'its `basename`'} passes"
 
     def files(self, w, vals=None):
-        """The paths a file the current command names, word w, may be, each resolved from each of spots. An Unknown when one's folder can't be told:
-        no spots for a relative one, a piece in its folder, or a value the line doesn't list."""
+        """The paths a file the current command names, word w, may be, each resolved from each of dirs. An Unknown when one's folder can't be told:
+        lost dirs for a relative one, a piece in its folder, or a value the line doesn't list."""
         vals = self.values(w) if vals is None else vals
         if isinstance(vals, Unknown):
             return vals
@@ -796,10 +808,10 @@ class Where:
             v = v.replace(PIECE, '_')
             if os.path.isabs(v):
                 out.append(v)
-            elif self.spots is None:
-                return self.lost
+            elif not self.dirs:
+                return self.dirs
             else:
-                out += [os.path.join(x, v) for x in self.spots]
+                out += [os.path.join(x, v) for x in self.dirs]
         return CAPPED if len(out) > CAP else [x.replace(NEW, '_') for x in out]
 
     def values(self, w):
@@ -837,10 +849,11 @@ class Where:
         if op in ('-', ':-') and lost and n.isidentifier() and n not in self.vars and n not in os.environ and not self.any:
             return self.values(word)
         if op in ('-', ':-', '?', ':?'):
-            if lost or '' not in vals or op != ':-' and not (op == '-' and n in PARAMS):  # '' in a parameter may be a word the call left out
+            if lost or '' not in vals or op != ':-' and not (op == '-' and (n in PARAMS or getattr(self.vars.get(n), 'unset', False))):  # '' in a parameter may be a word the call left out
                 return vals
             other = self.values(word)
-            return other if isinstance(other, Unknown) else (*(v for v in vals if v or op == '-'), *other)  # ${1-x} keeps a word given empty
+            keep = op == '-' and (n in PARAMS or getattr(self.vars.get(n), 'empty', True))  # ${1-x} keeps a word given empty
+            return other if isinstance(other, Unknown) else (*(v for v in vals if v or keep), *other)
         pat = self.values(word)
         if op not in ('#', '##', '%', '%%') or isinstance(pat, Unknown) or len(pat) != 1:
             return UNKNOWN
@@ -861,6 +874,9 @@ class Where:
         """A substitution's values: basename and dirname per value; the place mktemp makes, and the one realpath, readlink -f or pwd prints; a
         piece for what can't print a /; else unknown, as any other command's output."""
         t, names = stages[0], [os.path.basename(x[0]) if x else '' for x in stages]
+        if stages == TOPLEVEL:
+            vals = tuple(_toplevel(d) for d in self.dirs) if self.dirs else (None,)
+            return UNKNOWN if None in vals else tuple(dict.fromkeys(vals))
         if names in (['mktemp'], ['pwd'], ['realpath'], ['readlink']):
             return self._place(names[0], self._argv(t[1:], ('-p', '--tmpdir=', '--suffix=') if names == ['mktemp'] else ()))
         if names in (['basename'], ['dirname']):
@@ -896,7 +912,7 @@ class Where:
             return UNKNOWN
         opts, ops = argv
         if name == 'pwd':
-            return UNKNOWN if ops or opts not in ([], ['-L'], ['-P']) else self._resolved(('.',)) if opts == ['-P'] else self.spots or UNKNOWN
+            return UNKNOWN if ops or opts not in ([], ['-L'], ['-P']) else self._resolved(('.',)) if opts == ['-P'] else self.dirs or UNKNOWN
         vals = self._mktemp(opts, ops) if name == 'mktemp' else UNKNOWN if len(ops) != 1 or not (
             set(opts) <= {'-e', '-m', '-q'} if name == 'realpath' else opts in (['-f'], ['-e'], ['-m'])) else self._resolved(ops[0])
         return vals if isinstance(vals, Unknown) or self.passed else (*vals, '')
@@ -929,10 +945,10 @@ class Where:
         return opts, ops
 
     def _resolved(self, vals):
-        """What realpath prints for vals, relative ones from each of spots; unknown when a link lies on its way, which may lead anywhere."""
-        if isinstance(vals, Unknown) or any(PIECE in v for v in vals) or self.spots is None and not all(os.path.isabs(os.path.expanduser(v)) for v in vals):
+        """What realpath prints for vals, relative ones from each of dirs; unknown when a link lies on its way, which may lead anywhere."""
+        if isinstance(vals, Unknown) or any(PIECE in v for v in vals) or not self.dirs and not all(os.path.isabs(os.path.expanduser(v)) for v in vals):
             return UNKNOWN
-        out = [os.path.join(x, os.path.expanduser(v)) for v in vals for x in self.spots or ('/',)]
+        out = [os.path.join(x, os.path.expanduser(v)) for v in vals for x in self.dirs or ('/',)]
         return tuple(dict.fromkeys(map(os.path.normpath, out))) if all(os.path.realpath(p) == os.path.normpath(p) for p in out) else UNKNOWN
 
     def _mktemp(self, opts, ops):
@@ -960,11 +976,11 @@ class Where:
         return tuple(dict.fromkeys(os.path.join(os.path.dirname(v), NEW) for v in vals))
 
     def _var(self, n):
-        """The values variable n holds here (none set where it can't follow: Unseen, any)."""
+        """The values variable n holds here (none set where it can't follow: Unseen, any, but the HOME of a line that never assigns it)."""
         if n in SPECIALS and n not in self.vars:
             return (PIECE,)
         v = self.vars.get(n, os.environ.get(n))
-        if isinstance(v, Unseen) or self.any and n not in self.vars:
+        if isinstance(v, Unseen) or self.any and n not in self.vars and n != 'HOME':
             return Unknown(f"`${n}` holds a value set where it can't follow" + (f" (a source, ., trap or eval may set any variable): set `${n}` after it, or write its value out" if self.any else ''))
         if v is None: return Unknown(f"`${n}` isn't set on this line")
         if isinstance(v, Many) and v.ok and any(x is v.ok[0] for x in self.after): return v.ok[1]
@@ -983,9 +999,9 @@ class Where:
                 return Many('', UNKNOWN)
             for v in (y for x in vals for y in (x.split() if w.splits else [x])):
                 if (w.splits or re.search(r'[*?[]', w.bare)) and re.search(r'[*?[]', v) and PIECE not in v:
-                    if not os.path.isabs(os.path.expanduser(v)) and self.dir is None:
+                    if not os.path.isabs(os.path.expanduser(v)) and not self.dirs:
                         return Many('', UNKNOWN)
-                    out += glob.glob(os.path.expanduser(v), root_dir=self.dir) or [v]
+                    out += [x for d in self.dirs or (None,) for x in glob.glob(os.path.expanduser(v), root_dir=d)] or [v]
                 else:
                     out.append(v)
         return Many('', tuple(dict.fromkeys(out)) if words else UNKNOWN)
@@ -1006,11 +1022,16 @@ class Where:
         for self.at, t in enumerate(segs):
             self.after = t.after
             self.enter(t.scopes)
+            if t.stmt is not None: self.started[id(t.stmt)] = (self.dirs, dict(self.vars), self.any)
             yield t
             for x in written_files(prog(t)):
                 self.wrote |= {None} if isinstance(fs := self.files(x), Unknown) else set(map(os.path.normpath, fs))  # an empty name writes nothing
             self.step(t)
             if (inner := self._sourced(t)) is None:
+                a = operands(prog(t)[1:])
+                if prog(t)[:1] in (['source'], ['.']) and a and not isinstance(self.dirs, Lost) and len(self.dirs) > 1 and not os.path.isabs(os.path.expanduser(self.expand(a[0]))):  # which file runs, and where it may cd, depends on the folder
+                    self.dirs, self.vars['PWD'] = Lost(f"after `{' '.join(prog(t))}`, a file in any of several folders"), Maybe('')
+                    self.changed(); self.changed('PWD')
                 self._took(t.sets, t.sets_any)
                 continue
             self._took(t.sets)
@@ -1028,20 +1049,21 @@ class Where:
             return None
         if t.after and (self.depth or any(not any(y is t.stmt for y in x.after) for x in self.segs[self.at + 1:])):
             return None
-        f = self.path(a[0], strict=True)
+        f = self.path(a[0])
         f = f and os.path.normpath(f)
-        if not f or '/' not in self.expand(a[0], True) or None in self.wrote or any(f == w or f.startswith(w + '/') for w in self.wrote):
+        if not f or '/' not in self.expand(a[0]) or None in self.wrote or any(f == w or f.startswith(w + '/') for w in self.wrote):
             return None
         try: text = open(f, errors='replace').read()
         except OSError: return None
         segs, err = parse(text, self.depth + 1, t.scopes, t.loop)
-        for x in segs: x.nested, x.piped = True, x.piped or t.piped
+        for x in segs: x.piped = x.piped or t.piped
         return None if err or any(prog(x)[:1] in (['return'], ['exit']) for x in segs) else segs
 
     def _took(self, names, every=False):
         """Make names, or with every each variable, unknown from here on: a command set them where it can't follow (Seg.sets)."""
         if every:
             self.any, self.vars = True, {k: Unseen(v) for k, v in self.vars.items()}
+            for k in self.vars: self.changed(k)
         for n in names:
             self.vars[n] = Unseen(self.vars.get(n, ''))
             self.changed(n)
@@ -1066,8 +1088,7 @@ class Where:
             for n in names: self.vars[n] = Maybe(self.vars.get(n, '')); self.changed(n)
             self._took(t.sets, t.sets_any or call and self.func_any)
             if p[:1] in (['cd'], ['pushd'], ['popd']) or call and self.func_moves:
-                self.dir, self.spots, self.vars['PWD'], self.vars['OLDPWD'] = None, None, Maybe(''), Maybe('')
-                self.lost = Lost(f"the loop around it runs `{' '.join(p)}`" + (', a function that runs a cd' if call else ''))
+                self.dirs, self.vars['PWD'], self.vars['OLDPWD'] = Lost(f"the loop around it runs `{' '.join(p)}`" + (', a function that runs a cd' if call else '')), Maybe(''), Maybe('')
                 self.changed(); self.changed('PWD'); self.changed('OLDPWD')
         calls = False
         for t in body:
@@ -1081,31 +1102,99 @@ class Where:
         """Leave the scopes not in scopes, innermost first, and enter the new ones."""
         n = 0
         while n < min(len(self.scopes), len(scopes)) and self.scopes[n][0] == scopes[n]: n += 1
-        for (_, kind, name, *_), before, moved, vars, set_in, main_vars, spots, any_, lost in reversed(self.scopes[n:]):
-            self.dir = before if kind == ISOLATING else None if moved else self.dir
-            self.spots = None if moved and kind != ISOLATING and not (self.dry and kind == CONDITIONAL and name) else spots  # a call's spots aren't lost to a body not yet called
-            self.lost = lost if kind == ISOLATING or not moved else Lost('after a loop that runs a cd' if kind == LOOP else
-                f'after the function `{name}`, whose body runs a cd' if name else 'after a cd that may not run: in an if, case, `||` or `!`')
+        ran = scopes[n][3][2] if scopes[n:] and scopes[n][1] == CONDITIONAL and not scopes[n][2] and len(scopes[n][3]) > 2 else None  # entering the right side of a ||
+        k = self.skip
+        lingers = k and not any(x is k.stmt for x in self.after) and not (k.sure and _within(k.after, self.after))  # a command not run only after it runs where its chain may stop too
+        if lingers and ran is not None: self.skip = lingers = None  # the right side of an || runs only where it stopped
+        carry = None
+        for i in range(len(self.scopes) - 1, n - 1, -1):
+            if lingers and i < k.depth:  # leaving the scope it ran in: the chain stopped in it
+                self.skip, lingers = self._stopped(self.scopes[:i + 1]), None
+            rec = self.scopes[i]
+            (sid, kind, name, items), before, moved, vars, set_in, any_, ends = rec
+            if kind == CONDITIONAL and not name:  # a branch: what follows runs where any arm of its if or case ends, or where it began when none may run
+                group, arms = items[:2] or (sid, None)
+                ends, self.dead = ends + [None if self.dead else (self.dirs, self.vars, self.any)], False
+                if i == n and scopes[n:] and scopes[n][1] == CONDITIONAL and not scopes[n][2] and scopes[n][3][:1] == (group,):
+                    carry = before, vars, set_in, any_, ends  # the next arm starts where this one did
+                    self.dirs, self.vars, self.any = before, dict(vars), any_
+                    continue
+                states = ([(before, vars, any_)] if arms is None or len(ends) < arms else []) + [x for x in ends if x]  # an arm without a command isn't walked
+                states = states or [(before, vars, any_)]  # every arm exits: nothing after it runs
+                self.dirs, self.any = _union(*(x[0] for x in states)), any(x[2] for x in states)
+                self.vars = {**vars, **{v: self._join(v, states) for v in set_in}}
+                continue
+            if kind == ISOLATING or not moved or self.dry and kind == CONDITIONAL and name:  # a body takes its callers' dirs; a call's aren't lost to a body not yet called
+                self.dirs = before
+            elif moved:
+                self.dirs = Lost('after a loop that runs a cd' if kind == LOOP else f'after the function `{name}`, whose body runs a cd')
             self.vars = vars if kind == ISOLATING else {**self.vars, **{v: Maybe(self.vars.get(v, '')) for v in set_in}}
-            self.main_vars, self.any = (main_vars, any_) if kind == ISOLATING else (self.main_vars, self.any)
+            self.any, self.dead = any_ if kind == ISOLATING else self.any, False
+        if lingers and len(scopes) == n: self.skip, lingers = self._stopped(self.scopes[:n]), None
         self.funcs |= {x[2] for x in scopes[n:] if x[2] and x[1] == CONDITIONAL}
         self.scopes = self.scopes[:n]
         for x in scopes[n:]:
-            self.scopes.append([x, self.dir, False, dict(self.vars), set(), dict(self.main_vars), self.spots, self.any, self.lost])
+            if carry and x is scopes[n]:
+                self.scopes.append([x, carry[0], False, *carry[1:]])
+            else:
+                self.scopes.append([x, self.dirs, False, dict(self.vars), set(), self.any, []])
+            if ran is not None and x is scopes[n] and (starts := [self.started[id(s)] for s in ran if id(s) in self.started]):  # where the left side may have failed
+                self._resume(starts)
             if x[1] == LOOP:
                 words = x[2] and self._listed(x[3])  # its words are expanded once, before the first pass
                 self._repeat(x)
                 if x[2]: self.vars[x[2]] = words; self.changed(x[2])  # each pass gives it another of its words
             if x[1] == CONDITIONAL and x[2]: self._bind(x[2]); self._at_calls(x[2])
-            if x[2] == STDIN: self.dir, self.spots, self.lost = None, None, Lost('in a script a shell reads from a heredoc or <<<')
+            if x[2] == STDIN: self.dirs = Lost('in a script a shell reads from a heredoc or <<<')
             if x[2] == CHILD: args = [Unknown('a word the command starting this shell may give it')] * CAP if x[3] is None else self._args(x[3])[1:]  # past its $0
-            if x[2] in (STDIN, CHILD): self.vars = {k: Maybe(v) for k, v in self.vars.items()} | {'PWD': _dir(self.dir if self.spots == (self.dir,) else None)}  # a shell's PWD is where it starts
+            if x[2] in (STDIN, CHILD): self.vars = {k: Maybe(v) for k, v in self.vars.items()} | {'PWD': _dir(self.dirs)}  # a shell's PWD is where it starts
             if x[2] == CHILD: self.vars |= {n: Many(f'${n}', args[i] if i < len(args) else ('',)) for i, n in enumerate(PARAMS)}
+        if lingers: self._stopped(self.scopes)  # a scope it enters, whose leaving restores the cd's dirs, or the cd's own substitution
 
-    def changed(self, var=None):
-        """Record a cd (var None) or an assignment of var here in the scopes it changes what they leave behind, up to the innermost
-        isolating one."""
-        for x in reversed(self.scopes):
+    def _join(self, n, states):
+        """Variable n where the arms of an if or case meet, states: (dirs, variables, any) where each may end: a Many over what it holds in each, a Maybe
+        where one can't be listed."""
+        was, vals, unset, empty = (self.vars, self.any), [], False, False
+        try:
+            for _, self.vars, self.any in states:
+                gone = n not in self.vars and n not in os.environ and not self.any
+                v = ('',) if gone else self._var(n)  # bash expands an unset one to nothing
+                if isinstance(v, Unknown):
+                    return Maybe(was[0].get(n, ''))
+                prev = self.vars.get(n)
+                vals, unset = vals + list(v), unset or gone or getattr(prev, 'unset', False)
+                empty = empty or not gone and '' in v and getattr(prev, 'empty', True)
+        finally: self.vars, self.any = was
+        m = Many(self.vars.get(n, ''), tuple(dict.fromkeys(vals)))
+        m.unset, m.empty = unset, empty
+        return m
+
+    def _stopped(self, scopes):
+        """What follows the pending Skip runs where its chain may have stopped too, recorded in scopes, the ones it runs in."""
+        self._resume([(self.dirs, self.vars, self.any), *self.skip.stops], scopes)
+
+    def _resume(self, states, scopes=None):
+        """Go on where any of states, (dirs, variables, any), may stand: their dirs, each variable as any of them holds it (_join), recorded in scopes."""
+        names = {k for x in states for k in {*x[1], *self.vars} if x[1].get(k) is not self.vars.get(k)}
+        self.vars = {**self.vars, **{k: self._join(k, states) for k in names}}
+        self.dirs, self.any = _union(*(x[0] for x in states)), any(x[2] for x in states)
+        for k in names: self.changed(k, scopes)
+
+    def _may_stop(self, t, before=None, sure=True):
+        """After t, a cd or an assignment, what follows may run where its chain stopped (skip): at each command of the chain before it that
+        may fail, at a pending Skip it continues, and at before, the state before t, when t itself may fail; sure: whether t can't fail for a
+        command chained after it."""
+        if sure: self.sure.add(id(t.stmt))
+        on = self.skip and any(x is self.skip.stmt for x in t.after)
+        if self.skip and not on:  # a command of a scope inside the pending one's chain: that one still holds
+            return
+        stops = [self.started[id(x)] for x in t.after if id(x) not in self.sure and id(x) in self.started] + (self.skip.stops if on else []) + [before] * bool(before)
+        self.skip = Skip(t.stmt, stops, len(self.scopes), t.after, not before and (not on or self.skip.sure)) if stops else None
+
+    def changed(self, var=None, scopes=None):
+        """Record a cd (var None) or an assignment of var here in the scopes it changes what they leave behind (scopes: those it runs in, by
+        default all entered), up to the innermost isolating one."""
+        for x in reversed(self.scopes if scopes is None else scopes):
             if var is None: x[2] = True
             else: x[4].add(var)
             if x[0][1] == ISOLATING: return
@@ -1133,12 +1222,11 @@ class Where:
             self.changed(n)
 
     def _at_calls(self, f):
-        """Function f's body writes from where its calls run: every call's spots, None when one's can't be told, the definition's without a call."""
-        spots = [s for s, *_ in self.args.get(f, ())]
-        spots = None if None in spots else tuple(dict.fromkeys(x for s in spots for x in s)) or self.spots
-        if spots != self.spots:
-            self.spots, self.vars['PWD'], self.vars['OLDPWD'] = spots, Many('$PWD', spots or UNKNOWN), Maybe('')
-            if spots is None: self.lost = Lost(f"in the function `{f}`, called where it can't tell the dir")
+        """Function f's body runs where its calls run: every call's dirs, lost when one's are, the definition's without a call."""
+        dirs = [d for d, *_ in self.args.get(f, ())]
+        dirs = Lost(f"in the function `{f}`, called where it can't tell the dir") if not all(dirs) else tuple(dict.fromkeys(x for d in dirs for x in d)) or self.dirs
+        if dirs != self.dirs:
+            self.dirs, self.vars['PWD'], self.vars['OLDPWD'] = dirs, Many('$PWD', dirs or UNKNOWN), Maybe('')
             self.changed('PWD'); self.changed('OLDPWD')
 
     def _args(self, words):
@@ -1166,18 +1254,21 @@ class Where:
             for x in words:  # each value expanded as it is assigned
                 n = x.split('=', 1)[0]
                 v, vals = x[len(n) + 1:], self.values(x)
-                text, main = self.expand(v, True), self.expand(v)
+                text = self.expand(v)
                 vals = vals if isinstance(vals, Unknown) else tuple(y[len(n) + 1:] for y in vals)
                 self.passed = words is t and len(t) == 1  # D=$(x) exits as x does: what runs only after it exited 0 reads x's output
                 ok = self.passed and self.values(v)
                 self.passed = False
                 end = self._before(v, True, None) if isinstance(vals, Unknown) else None  # bash doesn't split an assigned value
                 self.vars[n] = text if vals == (text,) else Many(text, vals, ok and not isinstance(ok, Unknown) and ok != vals and (t.stmt, ok) or None, end)
-                self.main_vars[n] = main if None not in [self._read(p, False) for p in v.parts] else Maybe(main)
                 self.changed(n)
             if self.in_body(): self.func_vars.update(x.split('=', 1)[0] for x in words)
+            sure = not any('$(' in x or '`' in x for x in words)  # D=$(x) fails as x does, and D is assigned all the same
+            if not sure: self.started[id(t.stmt)] = (self.dirs, dict(self.vars), self.any)
+            self._may_stop(t, sure=sure)
             return
         p = prog(t)
+        self.dead = self.dead or p[:1] in (['exit'], ['return'], ['continue'], ['break']) and not t.after
         if p[:1] == ['shift'] and self.scopes and self.scopes[-1][0][2] in self.funcs:  # any other shift is unseen
             f, a = self.scopes[-1][0][2], operands(p[1:])
             n = int(a[0]) if a and a[0].isdigit() else 1
@@ -1186,53 +1277,48 @@ class Where:
             return
         if p[:1] and p[0] in self.funcs:  # a call runs a body here, maybe calling another: what any of them changes can't be told
             env = [x.split('=', 1)[0] for x in t[:len(t) - len(p)] if re.match(r'^\w+=', x)]
-            self.called.setdefault(p[0], []).append((self.spots, self._args(operands(p[1:])), env))
+            self.called.setdefault(p[0], []).append((self.dirs, self._args(operands(p[1:])), env))
             if self.func_moves:
-                self.dir, self.moved, self.spots, self.lost = None, True, None, Lost(f'after `{p[0]}`, a function that runs a cd')
+                self.dirs, self.moved = Lost(f'after `{p[0]}`, a function that runs a cd'), True
                 self.changed()
             for v in self.func_vars: self.vars[v] = Maybe(self.vars.get(v, '')); self.changed(v)
             if self.func_any: self._took((), True)
             return
+        if not t.after: self.made.update((m[1], [x[0] for x in self.scopes]) for m in makes(p, self))  # a mkdir a test may skip makes none
         if p[:1] not in (['cd'], ['pushd'], ['popd']):
             return
         self.moved, self.func_moves = True, self.func_moves or self.reaches_caller()
         a = [x for x in operands(p[1:]) if x not in ('-P', '-L', '-e', '--')]
         to = a[0] if a else '~' if p[0] == 'cd' else '-'
         self.changed()
-        old, here, back = (self.dir, self.main_dir), self.spots == (self.dir,), p[0] == 'popd' or to[:1] in '-+'
-        was_lost = self.dir is None or self.spots is None  # a cd from a lost dir keeps the cause that lost it
-        relative = not os.path.isabs(os.path.expanduser(self.expand(to, True)))
-        nested = t.nested or bool(t.scopes)
-        main = None if nested or back or self.main_dir is None else (q := self.path(to, self.main_dir)) and os.path.normpath(q)
-        if not nested and self.main_dir is not None:
-            self.dir = main
-        elif back:
-            self.dir = None
-        else:
-            self.dir = (q := self.path(to, strict=True)) and os.path.normpath(q)
-        self.main_dir, self.spots = main, (self.dir,) if self.dir is not None and (old[0] is None or self.spots == (old[0],)) else self._spots(p[0], to)  # a body's spots aren't its dir
-        if (self.dir is None or self.spots is None) and not was_lost:
-            self.lost = Lost(f"after `{' '.join(p)}`" + ('' if back else ", whose target it can't read"))
-        for n, dirs in (('OLDPWD', old), ('PWD', (self.dir, self.main_dir))):
-            self.vars[n], self.main_vars[n] = map(_dir, dirs)
+        old, back, spots, before = self.dirs, p[0] == 'popd' or to[:1] in '-+', self._spots(p[0], to), (self.dirs, dict(self.vars), self.any)
+        if spots is not None:
+            self.dirs = spots[0] or old
+        elif old:  # a cd from a lost dir keeps the cause that lost it
+            self.dirs = Lost(f"after `{' '.join(p)}`" + ('' if back else ", whose target it can't read"))
+        for n, dirs in (('OLDPWD', old), ('PWD', self.dirs)):
+            self.vars[n] = _dir(dirs)
             self.changed(n)
+        if spots and spots[0]: self._may_stop(t, spots[1] and before)
+        else: self.sure.add(id(t.stmt)); self.skip = None
         if self.reaches_caller(): self.func_vars.update(('PWD', 'OLDPWD'))
-        if not here:  # a body whose calls run elsewhere: dir is the definition's
-            for n in ('PWD', 'OLDPWD') if relative else ('OLDPWD',):
-                self.vars[n] = Maybe('')
 
     def _spots(self, verb, to):
-        """Where a cd the dir can't follow may have gone, verb to word to: each value it lists, from each spot; None for a target the line
-        doesn't list or a piece may name."""
+        """(the folders a cd, verb to word to, may land in: each value it lists, from each of dirs; whether it may fail), or None for a target the
+        line doesn't list or a piece may name. An empty value unquoted goes home, as a cd with no word; quoted, bash refuses it, as a
+        folder that isn't there and no mkdir, git clone or git worktree add surely run before it on the line makes (unchained, in a scope it runs in)."""
         vals = None if verb == 'popd' or to[:1] in '-+' else self.values(to)
         if vals is None or isinstance(vals, Unknown):
             return None
+        splits = getattr(to, 'splits', False)
         out = []
-        for v in map(os.path.expanduser, vals):
-            if PIECE in v or not os.path.isabs(v) and self.spots is None:
+        for v in (os.path.expanduser(v or '~') for v in vals if v or splits):
+            if PIECE in v or not os.path.isabs(v) and not self.dirs:
                 return None
-            out += [os.path.normpath(os.path.join(x, v)) for x in ((v,) if os.path.isabs(v) else self.spots)]
-        return tuple(dict.fromkeys(out))
+            out += [os.path.normpath(os.path.join(x, v)) for x in ((v,) if os.path.isabs(v) else self.dirs)]
+        here = [x[0] for x in self.scopes]  # a folder made in a scope this command isn't in (an arm, a loop) may not be there
+        there = lambda d: os.path.isdir(d) or any((m == d or m.startswith(d + '/')) and here[:len(s)] == s for m, s in self.made.items())
+        return tuple(dict.fromkeys(out)), '' in vals and not splits or not all(map(there, out))
 
 
 def _trim(v, op, pat):
@@ -1258,9 +1344,25 @@ def _replaced(v, pat, new, every):
     return out + v[i:]
 
 
-def _dir(d):
-    """A dir as a variable's value: a Maybe when it can't be told (None)."""
-    return Maybe('') if d is None else d
+def _union(*dirs):
+    """Where.dirs of a command that may run where any of dirs says: their folders, or the first Lost."""
+    lost = [d for d in dirs if isinstance(d, Lost)]
+    return lost[0] if lost else tuple(dict.fromkeys(x for d in dirs for x in d))
+
+
+def _within(guard, after):
+    """Whether a command running after the statements after (Seg.after) only runs once every statement of guard exited 0."""
+    return all(any(y is x for y in after) for x in guard)
+
+
+def _one(dirs):
+    """The one folder of dirs, else a Lost naming them."""
+    return dirs[0] if len(dirs) == 1 else Lost('it may run in any of ' + ', '.join(f'`{x}`' for x in dirs))
+
+
+def _dir(dirs):
+    """Where.dirs as $PWD's value: its one folder, a Many over several, a Maybe when they can't be told."""
+    return Maybe('') if not dirs else dirs[0] if len(dirs) == 1 else Many('$PWD', dirs)
 
 
 def _toplevel(d):
@@ -1269,13 +1371,17 @@ def _toplevel(d):
 
 def git_argv(t, where):
     """(git dir, -c overrides, subcommand, its arguments) of a git argv run at where (a Where), past its global options (each -C
-    applies in turn; the dir is None when Where can't tell it); a configured alias (`git config alias.p push`, or `-c alias.p=push`)
-    is expanded, so `git p` is checked as the push it runs."""
+    applies in turn, from each folder the one before may name; the dir is a Lost naming them when it may be several, None when Where can't
+    tell it); a configured alias (`git config alias.p push`, or `-c alias.p=push`) is expanded, so `git p` is checked as the push it runs."""
     g = git_globals(t)
     overrides = dict(g[i + 1].split('=', 1) for i in range(len(g) - 1) if g[i] == '-c' and '=' in g[i + 1])
-    git_dir = where.dir
+    dirs = where.dirs
     for i in range(len(g) - 1):
-        if g[i] == '-C': git_dir = where.path(g[i + 1], git_dir)
+        if g[i] == '-C' and dirs is not None:
+            vals = where.values(g[i + 1])
+            vals = None if isinstance(vals, Unknown) or any(PIECE in v or NEW in v for v in vals) else [os.path.expanduser(v) for v in vals]
+            dirs = None if vals is None or not dirs and not all(map(os.path.isabs, vals)) else tuple(dict.fromkeys(os.path.normpath(os.path.join(d, v)) for v in vals for d in ((v,) if os.path.isabs(v) else dirs)))
+    git_dir = _one(dirs) if dirs else None
     a = t[1 + len(g):]
     if not a:
         return git_dir, overrides, '', []
@@ -1290,6 +1396,34 @@ def git_argv(t, where):
         if inner[:1] == ['git']:
             return git_argv(inner + rest, where)
     return git_dir, overrides, sub, rest
+
+
+VALUED = {'mkdir': ('-m', '--mode', '--context'), 'worktree': ('-b', '-B', '--reason'),
+          'clone': ('-b', '--branch', '-o', '--origin', '-c', '--config', '-u', '--upload-pack', '-j', '--jobs', '--depth', '--reference', '--reference-if-able',
+                    '--separate-git-dir', '--template', '--shallow-since', '--shallow-exclude', '--filter', '--server-option', '--bundle-uri', '--ref-format', '--revision')}  # the options that take the next word
+
+
+def makes(t, where):
+    """The folders argv t makes, run at where (a Where): a mkdir's, a git clone's (its folder, else its source's name) and a git worktree add's,
+    each read from the folder git -C names, as (kind, folder, base, source): base the folder it is read from, source a clone's URL or path as
+    written; none for a word or a folder it can't tell."""
+    g = git_argv(t, where) if t[:1] and os.path.basename(t[0]) == 'git' and {'clone', 'worktree'} & set(t) else (None, {}, '', [])
+    if t[:1] == ['mkdir']:
+        kind, bases, a = 'mkdir', where.dirs or (), t[1:]
+    elif g[2] == 'clone' or g[2] == 'worktree' and g[3][:1] == ['add']:
+        kind, bases, a = g[2], (g[0],) if g[0] else (), g[3][g[2] == 'worktree':]
+    else:
+        return []
+    a = operands(a)
+    words = [x for i, x in enumerate(a) if x[:1] != '-' and (a[i - 1] if i else '') not in VALUED[kind]]
+    vals = [() if isinstance(v := where.values(x), Unknown) else [os.path.expanduser(y) for y in v] for x in words]
+    if kind == 'mkdir':
+        pairs = [('', x) for v in vals for x in v]
+    elif kind == 'worktree':
+        pairs = [('', x) for x in vals[0]] if vals else []
+    else:  # git clone's folder, else its source's name
+        pairs = [(src, x) for src in vals[0] for x in (vals[1] if vals[1:] else [re.sub(r'(\.git)?/*$', '', src).rsplit('/', 1)[-1]])] if vals else []
+    return [(kind, os.path.normpath(os.path.join(d, x)), d, src) for d in bases or ('',) for src, x in pairs if d or os.path.isabs(x)]
 
 
 def opt(t, names):

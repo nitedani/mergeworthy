@@ -8,7 +8,7 @@ nothing shows which skills are open."""
 import json, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import failclosed
-from shellcmd import segments, prog, script, opt, api_call, git_argv, rlines, transcript, by_agent, written_files, ssh_remote, in_place, operands, reads_stdin, _nested, git_globals, Seg, SHELLS, Where
+from shellcmd import segments, prog, script, opt, api_call, git_argv, rlines, transcript, by_agent, written_files, ssh_remote, in_place, operands, reads_stdin, _nested, git_globals, Seg, SHELLS, Unknown, Where
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WRITE = ('post', 'writing')
@@ -98,12 +98,12 @@ def changes(t, fed):
     return name in WRITERS or (name, a[0] if a else '') in COPIES or name == 'git' and t[1 + len(git_globals(t)):][:1] in (['apply'], ['am'])
 
 
-def edits(s, fed, expand):
-    """Simple command s, fed the text fed, writes a source file: one is among its written files (expand reads each word), or it changes files
+def edits(s, fed, names):
+    """Simple command s, fed the text fed, writes a source file: one is among its written files (names gives the names each word may be), or it changes files
     and names one in its words, heredoc or what it is fed. The script a shell is given (-c, or fed on stdin) and what ssh or exec_cmd runs are
     judged command by command, fed what they are fed."""
     t, fed = prog(s), '\n'.join(x for x in (s.heredoc, fed) if x)
-    if any(CODE.search(expand(x)) for x in written_files(t)):
+    if any(CODE.search(v) for x in written_files(t) for v in names(x)):
         return True
     if t and os.path.basename(t[0]) in SHELLS:
         c = _nested(t)
@@ -117,7 +117,7 @@ def any_edits(segs, fed):
     """Whether one of segs, a script's commands, edits() a source file, each fed fed and what the one before pipes into it."""
     piped = ''
     for s in segs:
-        if edits(s, '\n'.join(x for x in (fed, piped) if x), str):
+        if edits(s, '\n'.join(x for x in (fed, piped) if x), lambda x: (x,)):
             return True
         piped = (s.heredoc or ' '.join(prog(s)[1:])) if s.piped else ''
     return False
@@ -126,7 +126,7 @@ def any_edits(segs, fed):
 def bash_actions(cmd, cwd='.'):
     out, where, edit, piped = [], Where(cwd), False, ''
     for s in where.walk(segments(cmd)):
-        edit = edit or edits(s, piped, where.expand)
+        edit = edit or edits(s, piped, lambda x: (where.expand(x),) if isinstance(v := where.values(x), Unknown) else v)
         piped = (s.heredoc or ' '.join(prog(s)[1:])) if s.piped else ''  # what s writes into the next command's stdin
         t = script(prog(s))
         name = os.path.basename(t[0]) if t else ''
@@ -153,7 +153,7 @@ def bash_actions(cmd, cwd='.'):
             elif sub == 'comment' or (sub == 'edit' and text) or (sub == 'close' and opt(rest, ['--comment', '-c'])):
                 out.append('a post in a thread')
         elif name == 'gh' and a[:1] == ['api']:
-            method, ep, fields, inputs, posts = api_call(a[1:], where.dir)
+            method, ep, fields, inputs, posts = api_call(a[1:], where.dir or None)
             if not posts:
                 continue
             if ep == 'graphql':
