@@ -1710,13 +1710,9 @@ for s in where.walk(segs):
     run_dir, has_cd = where.dir or None, where.moved
     if run_dir is not None and (a := script(prog(s)))[:1] and os.path.basename(a[0]) == 'pr-steps' and a[1:2] in (['approach'], ['preflight']) and a[2:]:
         records[id(s.stmt)] = branch_record(run_dir, a[1])
-    if run_dir is not None and prog(s)[:2] == ['git', 'clone'] and (ops := [where.expand(x) for x in operands(prog(s)[2:]) if not x.startswith('-')]):
-        src = ops[0] if repo_of(ops[0]) else os.path.join(run_dir, os.path.expanduser(ops[0]))
-        clones[os.path.normpath(os.path.join(run_dir, ops[1] if ops[1:] else re.sub(r'(\.git)?/*$', '', ops[0]).rsplit('/', 1)[-1]))] = src
-    if prog(s)[:1] and os.path.basename(prog(s)[0]) == 'git' and (g := git_argv(prog(s), where))[0] and g[2] == 'worktree' \
-            and g[3][:1] == ['add'] and (a := operands(g[3][1:])) and \
-            (ops := [where.expand(x) for i, x in enumerate(a) if not x.startswith('-') and a[i - 1:i] not in (['-b'], ['-B'], ['--reason'])]):
-        worktrees.add(os.path.normpath(os.path.join(g[0], os.path.expanduser(ops[0]))))
+    for kind, f, base, src in shellcmd.makes(prog(s), where):
+        if kind == 'clone': clones[f] = src if repo_of(src) else os.path.join(base, src)
+        if kind == 'worktree': worktrees.add(f)
     # a command named by a variable this command set (`G="git -C x"; $G commit`) is checked as what it runs
     if prog(s)[:1] and (v := re.fullmatch(r'\$\{?(\w+)\}?', prog(s)[0])) and (x := where.vars.get(v[1])) is not None and not isinstance(x, Unseen):
         s = ((segments(where.vars[v[1]]) or [[]])[0]) + prog(s)[1:]

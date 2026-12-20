@@ -695,7 +695,7 @@ class Where:
         self.wrote = set()  # the files the commands walked so far write (written_files), None for one it can't place
         self.args, self.called = {}, {}  # each function's calls, each (its dirs, the values of its parameters: _args, the names it sets for the body): from the dry walk before this one, and seen by this walk
         self.func_any = False  # whether a body may set any variable
-        self.started, self.sure, self.skip, self.dead, self.made = {}, set(), None, False, set()  # (dirs, variables, any) where each statement started; the statements that can't fail (a cd, an assignment); the pending Skip; whether an exit or return ended this path; the folders the line's mkdir, git clone and git worktree add make
+        self.started, self.sure, self.skip, self.dead, self.made = {}, set(), None, False, set()  # (dirs, variables, any) where each statement started; the statements that can't fail (a cd, an assignment); the pending Skip; whether an exit, return, continue or break ended this path; the folders the line's mkdir, git clone and git worktree add make
         self.dirs, self.moved, self.vars, self.scopes, self.any = (cwd,), False, {'PWD': cwd}, [], False  # any: whether a command may have set any variable; each scope entered: [(id, kind, name), dirs before it, whether a cd ran in it, variables before it, variables set in it, any before it, where each arm of its if or case before it ends]
 
     @property
@@ -1265,7 +1265,7 @@ class Where:
             self._may_stop(t)
             return
         p = prog(t)
-        self.dead = self.dead or p[:1] in (['exit'], ['return']) and not t.after
+        self.dead = self.dead or p[:1] in (['exit'], ['return'], ['continue'], ['break']) and not t.after
         if p[:1] == ['shift'] and self.scopes and self.scopes[-1][0][2] in self.funcs:  # any other shift is unseen
             f, a = self.scopes[-1][0][2], operands(p[1:])
             n = int(a[0]) if a and a[0].isdigit() else 1
@@ -1281,11 +1281,7 @@ class Where:
             for v in self.func_vars: self.vars[v] = Maybe(self.vars.get(v, '')); self.changed(v)
             if self.func_any: self._took((), True)
             return
-        if p[:1] == ['mkdir'] or p[:1] == ['git'] and {'clone', 'worktree'} & set(p) and (g := git_argv(p, self))[2] in ('clone', 'worktree'):
-            for w in [x for x in operands(p[1:] if p[0] == 'mkdir' else g[3]) if x[:1] != '-' and x != 'add']:
-                vals = () if isinstance(v := self.values(w), Unknown) else v
-                names = [y for x in vals for y in (x, re.sub(r'(\.git)?/*$', '', x).rsplit('/', 1)[-1])]  # git clone's default folder too
-                self.made |= {os.path.normpath(os.path.join(d, os.path.expanduser(x))) for x in names for d in (self.dirs or ('/',))}
+        self.made |= {x[1] for x in makes(p, self)}
         if p[:1] not in (['cd'], ['pushd'], ['popd']):
             return
         self.moved, self.func_moves = True, self.func_moves or self.reaches_caller()
@@ -1396,6 +1392,34 @@ def git_argv(t, where):
         if inner[:1] == ['git']:
             return git_argv(inner + rest, where)
     return git_dir, overrides, sub, rest
+
+
+VALUED = {'mkdir': ('-m', '--mode', '--context'), 'worktree': ('-b', '-B', '--reason'),
+          'clone': ('-b', '--branch', '-o', '--origin', '-c', '--config', '-u', '--upload-pack', '-j', '--jobs', '--depth', '--reference', '--reference-if-able',
+                    '--separate-git-dir', '--template', '--shallow-since', '--shallow-exclude', '--filter', '--server-option', '--bundle-uri', '--ref-format', '--revision')}  # the options that take the next word
+
+
+def makes(t, where):
+    """The folders argv t makes, run at where (a Where): a mkdir's, a git clone's (its folder, else its source's name) and a git worktree add's,
+    each read from the folder git -C names, as (kind, folder, base, source): base the folder it is read from, source a clone's URL or path as
+    written; none for a word or a folder it can't tell."""
+    g = git_argv(t, where) if t[:1] and os.path.basename(t[0]) == 'git' and {'clone', 'worktree'} & set(t) else (None, {}, '', [])
+    if t[:1] == ['mkdir']:
+        kind, bases, a = 'mkdir', where.dirs or (), t[1:]
+    elif g[2] == 'clone' or g[2] == 'worktree' and g[3][:1] == ['add']:
+        kind, bases, a = g[2], (g[0],) if g[0] else (), g[3][g[2] == 'worktree':]
+    else:
+        return []
+    a = operands(a)
+    words = [x for i, x in enumerate(a) if x[:1] != '-' and (a[i - 1] if i else '') not in VALUED[kind]]
+    vals = [() if isinstance(v := where.values(x), Unknown) else [os.path.expanduser(y) for y in v] for x in words]
+    if kind == 'mkdir':
+        pairs = [('', x) for v in vals for x in v]
+    elif kind == 'worktree':
+        pairs = [('', x) for x in vals[0]] if vals else []
+    else:  # git clone's folder, else its source's name
+        pairs = [(src, x) for src in vals[0] for x in (vals[1] if vals[1:] else [re.sub(r'(\.git)?/*$', '', src).rsplit('/', 1)[-1]])] if vals else []
+    return [(kind, os.path.normpath(os.path.join(d, x)), d, src) for d in bases or ('',) for src, x in pairs if d or os.path.isabs(x)]
 
 
 def opt(t, names):
