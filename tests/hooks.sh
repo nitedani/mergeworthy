@@ -4212,6 +4212,10 @@ check "BLOCK: a relative source from one of several folders may cd anywhere: the
   "$(ibash "$IT" "if [ -d a ]; then cd a; else cd c; fi; source ./env.sh; echo hi > result.log" "$FR") $(grep -cF "after \`source ./env.sh\`, a file in any of several folders" "$T/ierr")"
 check "BLOCK: an assignment in an arm that a test may skip leaves the value before it, the repo" 2 \
   "$(ibash "$IT" "D=b; if [ -d a ]; then [ -d absent ] && D=a; else D=c; fi; echo hi > \"\$D/result.log\"" "$FR")"
+check "a cd after a ; to a folder an earlier mkdir, git clone or git worktree add of the line makes lands there; BLOCK: one nothing makes may fail, leaving the shell in the repo" "0 0 0 2" \
+  "$(ibash "$IT" "mkdir -p ../new; cd ../new; echo hi > f" "$FR/r") $(ibash "$IT" "git clone https://github.com/example/x.git ../xx; cd ../xx; echo hi > f" "$FR/r") $(ibash "$IT" "git worktree add ../wt; cd ../wt; echo hi > f" "$FR/r") $(ibash "$IT" "cd ../missing; echo hi > f" "$FR/r")"
+check "an assignment a test may skip, with an || that exits or assigns, leaves no path holding the value before it: the write lands in the new folder; BLOCK: an || that does neither goes on with the value before it, the repo" "0 0 2" \
+  "$(ibash "$IT" "D=r; [ -d c ] && D=c || exit 1; echo hi > \"\$D/f\"" "$FR") $(ibash "$IT" "D=r; [ -d c ] && D=c || D=a; echo hi > \"\$D/f\"" "$FR") $(ibash "$IT" "D=r; [ -d c ] && D=c || echo no; echo hi > \"\$D/f\"" "$FR")"
 check "a command that runs only once the test guarding a cd or an assignment passed sees what they did: a write in the folder the cd went to, or through the value assigned" "0 0" \
   "$(ibash "$IT" "[ -d $T/nogit/a ] && { cd $T/nogit/a; echo x > f; }") $(ibash "$IT" "D=$I; [ -d $T/nogit/a ] && { D=$T/nogit/a; echo x > \"\$D/f\"; }")"
 check "\${D-x} where a branch may leave D unset gives x there, and no empty value no arm sets: the cd lands in a or c, never the repo it started in" 0 \

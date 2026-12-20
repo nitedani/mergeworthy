@@ -4,7 +4,7 @@ parse() reads a command with mvdan/sh, bash's syntax as shfmt parses it (hooks/r
 ~/.mergeworthy/pydeps): every simple command it runs, in substitutions, heredocs a shell reads, `bash -c` and `eval` too. A
 command that doesn't parse, or a parser that can't be installed, yields the command's words split roughly, with the error,
 so a hook checks what it can and blocks a guarded verb it can't check."""
-import fnmatch, functools, glob, hashlib, itertools, json, os, re, subprocess, sys
+import collections, fnmatch, functools, glob, hashlib, itertools, json, os, re, subprocess, sys
 import work_folder
 from hook_input import rlines, by_agent  # re-exported: the hooks import them from here
 
@@ -658,14 +658,19 @@ def _repos_below(folders):
 class Many(Maybe):
     """A variable's value that Where.values reads, and Where._before its end: the values it may hold here (vals), or Unknown; ok: (the statement that set it, the
     values it holds once that statement exited 0), or None; end: for Unknown vals, what Where._before gives for the assigned word, or None;
-    unset: whether it may be unset, its '' then the nothing an unset one expands to; empty: whether it may also be set to ''; guard: (the statements an
-    assignment ran after, the values it holds for a command that runs only once they exited 0), or None. As a str it is the text as written, so each other reader
+    unset: whether it may be unset, its '' then the nothing an unset one expands to; empty: whether it may also be set to ''. As a str it is the text as written, so each other reader
     of a Maybe sees what it saw."""
-    unset, empty, guard = False, True, None
+    unset, empty = False, True
     def __new__(cls, text, vals, ok=None, end=None):
         m = super().__new__(cls, text)
         m.vals, m.ok, m.end = vals, ok, end
         return m
+
+
+# A cd or an assignment that runs only once the commands of its chain before it exited 0, or a cd that may fail: what follows runs where the chain
+# may have stopped too. stops: (dirs, variables, any) at each place it may stop; depth: how many scopes it ran in; after: the statements it runs
+# after (Seg.after); sure: whether only they may stop it.
+Skip = collections.namedtuple('Skip', 'stmt stops depth after sure')
 
 
 class Where:
@@ -690,7 +695,7 @@ class Where:
         self.wrote = set()  # the files the commands walked so far write (written_files), None for one it can't place
         self.args, self.called = {}, {}  # each function's calls, each (its dirs, the values of its parameters: _args, the names it sets for the body): from the dry walk before this one, and seen by this walk
         self.func_any = False  # whether a body may set any variable
-        self.started, self.moves, self.skip, self.dead = {}, set(), None, False  # the dirs each statement started in; the cds' statements; (a cd that may not run, the dirs where its chain may stop, how many scopes it ran in, the statements it runs after, whether only they may stop it); whether an exit or return ended this path
+        self.started, self.sure, self.skip, self.dead, self.made = {}, set(), None, False, set()  # (dirs, variables, any) where each statement started; the statements that can't fail (a cd, an assignment); the pending Skip; whether an exit or return ended this path; the folders the line's mkdir, git clone and git worktree add make
         self.dirs, self.moved, self.vars, self.scopes, self.any = (cwd,), False, {'PWD': cwd}, [], False  # any: whether a command may have set any variable; each scope entered: [(id, kind, name), dirs before it, whether a cd ran in it, variables before it, variables set in it, any before it, where each arm of its if or case before it ends]
 
     @property
@@ -979,7 +984,6 @@ class Where:
             return Unknown(f"`${n}` holds a value set where it can't follow" + (f" (a source, ., trap or eval may set any variable): set `${n}` after it, or write its value out" if self.any else ''))
         if v is None: return Unknown(f"`${n}` isn't set on this line")
         if isinstance(v, Many) and v.ok and any(x is v.ok[0] for x in self.after): return v.ok[1]
-        if isinstance(v, Many) and v.guard and _within(v.guard[0], self.after): return v.guard[1]
         if isinstance(v, Many): return Unknown(f'`${n}` holds {v.vals}') if isinstance(v.vals, Unknown) else v.vals
         if isinstance(v, Maybe): return Unknown(f'`${n}` may hold another value here: a branch, loop or function sets it, or a child shell reads it')
         return (v,)
@@ -1018,7 +1022,7 @@ class Where:
         for self.at, t in enumerate(segs):
             self.after = t.after
             self.enter(t.scopes)
-            if t.stmt is not None: self.started[id(t.stmt)] = self.dirs
+            if t.stmt is not None: self.started[id(t.stmt)] = (self.dirs, dict(self.vars), self.any)
             yield t
             for x in written_files(prog(t)):
                 self.wrote |= {None} if isinstance(fs := self.files(x), Unknown) else set(map(os.path.normpath, fs))  # an empty name writes nothing
@@ -1099,11 +1103,12 @@ class Where:
         n = 0
         while n < min(len(self.scopes), len(scopes)) and self.scopes[n][0] == scopes[n]: n += 1
         ran = scopes[n][3][2] if scopes[n:] and scopes[n][1] == CONDITIONAL and not scopes[n][2] and len(scopes[n][3]) > 2 else None  # entering the right side of a ||
-        lingers = self.skip and not any(x is self.skip[0] for x in self.after) and not (self.skip[4] and _within(self.skip[3], self.after))  # a command not run only after the cd runs where its chain may stop too
+        k = self.skip
+        lingers = k and not any(x is k.stmt for x in self.after) and not (k.sure and _within(k.after, self.after))  # a command not run only after it runs where its chain may stop too
         if lingers and ran is not None: self.skip = lingers = None  # the right side of an || runs only where it stopped
         carry = None
         for i in range(len(self.scopes) - 1, n - 1, -1):
-            if lingers and i < self.skip[2]:  # leaving the scope the cd ran in: the chain stopped in it
+            if lingers and i < k.depth:  # leaving the scope it ran in: the chain stopped in it
                 self.skip, lingers = self._stopped(self.scopes[:i + 1]), None
             rec = self.scopes[i]
             (sid, kind, name, items), before, moved, vars, set_in, any_, ends = rec
@@ -1134,8 +1139,7 @@ class Where:
             else:
                 self.scopes.append([x, self.dirs, False, dict(self.vars), set(), self.any, []])
             if ran is not None and x is scopes[n] and (starts := [self.started[id(s)] for s in ran if id(s) in self.started]):  # where the left side may have failed
-                self.dirs, self.vars['PWD'] = _union(*starts), _dir(_union(*starts))
-                self.changed('PWD')
+                self._resume(starts)
             if x[1] == LOOP:
                 words = x[2] and self._listed(x[3])  # its words are expanded once, before the first pass
                 self._repeat(x)
@@ -1166,11 +1170,25 @@ class Where:
         return m
 
     def _stopped(self, scopes):
-        """What follows a cd that may not have run (skip) runs where its chain may have stopped too: dirs, PWD and OLDPWD as either leaves
-        them, recorded in scopes, the ones it runs in."""
-        self.dirs = _union(self.dirs, self.skip[1])
-        self.vars['PWD'], self.vars['OLDPWD'] = _dir(self.dirs), Maybe('')
-        self.changed('PWD', scopes); self.changed('OLDPWD', scopes)
+        """What follows the pending Skip runs where its chain may have stopped too, recorded in scopes, the ones it runs in."""
+        self._resume([(self.dirs, self.vars, self.any), *self.skip.stops], scopes)
+
+    def _resume(self, states, scopes=None):
+        """Go on where any of states, (dirs, variables, any), may stand: their dirs, each variable as any of them holds it (_join), recorded in scopes."""
+        names = {k for x in states for k in {*x[1], *self.vars} if x[1].get(k) is not self.vars.get(k)}
+        self.vars = {**self.vars, **{k: self._join(k, states) for k in names}}
+        self.dirs, self.any = _union(*(x[0] for x in states)), any(x[2] for x in states)
+        for k in names: self.changed(k, scopes)
+
+    def _may_stop(self, t, before=None):
+        """After t, a cd or an assignment, what follows may run where its chain stopped (skip): at each command of the chain before it that
+        may fail, at a pending Skip it continues, and at before, the state before t, when t itself may fail."""
+        self.sure.add(id(t.stmt))
+        on = self.skip and any(x is self.skip.stmt for x in t.after)
+        if self.skip and not on:  # a command of a scope inside the pending one's chain: that one still holds
+            return
+        stops = [self.started[id(x)] for x in t.after if id(x) not in self.sure and id(x) in self.started] + (self.skip.stops if on else []) + [before] * bool(before)
+        self.skip = Skip(t.stmt, stops, len(self.scopes), t.after, not before and (not on or self.skip.sure)) if stops else None
 
     def changed(self, var=None, scopes=None):
         """Record a cd (var None) or an assignment of var here in the scopes it changes what they leave behind (scopes: those it runs in, by
@@ -1241,14 +1259,10 @@ class Where:
                 ok = self.passed and self.values(v)
                 self.passed = False
                 end = self._before(v, True, None) if isinstance(vals, Unknown) else None  # bash doesn't split an assigned value
-                was = dict(self.vars)
                 self.vars[n] = text if vals == (text,) else Many(text, vals, ok and not isinstance(ok, Unknown) and ok != vals and (t.stmt, ok) or None, end)
-                if t.after and not isinstance(vals, Unknown):  # a command before it may fail: it may still hold what it held, but not for what runs only after it
-                    m = self._join(n, [((), was, self.any), ((), self.vars, self.any)])
-                    self.vars[n] = m if isinstance(m, Many) else Many(m, Unknown(f'`${n}` may hold another value here: a command before its assignment may fail'))
-                    self.vars[n].guard = (t.after, vals)
                 self.changed(n)
             if self.in_body(): self.func_vars.update(x.split('=', 1)[0] for x in words)
+            self._may_stop(t)
             return
         p = prog(t)
         self.dead = self.dead or p[:1] in (['exit'], ['return']) and not t.after
@@ -1267,29 +1281,33 @@ class Where:
             for v in self.func_vars: self.vars[v] = Maybe(self.vars.get(v, '')); self.changed(v)
             if self.func_any: self._took((), True)
             return
+        if p[:1] == ['mkdir'] or p[:1] == ['git'] and {'clone', 'worktree'} & set(p) and (g := git_argv(p, self))[2] in ('clone', 'worktree'):
+            for w in [x for x in operands(p[1:] if p[0] == 'mkdir' else g[3]) if x[:1] != '-' and x != 'add']:
+                vals = () if isinstance(v := self.values(w), Unknown) else v
+                names = [y for x in vals for y in (x, re.sub(r'(\.git)?/*$', '', x).rsplit('/', 1)[-1])]  # git clone's default folder too
+                self.made |= {os.path.normpath(os.path.join(d, os.path.expanduser(x))) for x in names for d in (self.dirs or ('/',))}
         if p[:1] not in (['cd'], ['pushd'], ['popd']):
             return
         self.moved, self.func_moves = True, self.func_moves or self.reaches_caller()
         a = [x for x in operands(p[1:]) if x not in ('-P', '-L', '-e', '--')]
         to = a[0] if a else '~' if p[0] == 'cd' else '-'
         self.changed()
-        old, back, spots = self.dirs, p[0] == 'popd' or to[:1] in '-+', self._spots(p[0], to)
+        old, back, spots, before = self.dirs, p[0] == 'popd' or to[:1] in '-+', self._spots(p[0], to), (self.dirs, dict(self.vars), self.any)
         if spots is not None:
             self.dirs = spots[0] or old
         elif old:  # a cd from a lost dir keeps the cause that lost it
             self.dirs = Lost(f"after `{' '.join(p)}`" + ('' if back else ", whose target it can't read"))
-        self.moves.add(id(t.stmt))
-        stops = [self.started[id(x)] for x in t.after if id(x) not in self.moves and id(x) in self.started] + [old] * bool(spots and spots[1])
-        self.skip = (t.stmt, _union(*stops), len(self.scopes), t.after, not spots[1]) if spots and spots[0] and stops else None
         for n, dirs in (('OLDPWD', old), ('PWD', self.dirs)):
             self.vars[n] = _dir(dirs)
             self.changed(n)
+        if spots and spots[0]: self._may_stop(t, spots[1] and before)
+        else: self.sure.add(id(t.stmt)); self.skip = None
         if self.reaches_caller(): self.func_vars.update(('PWD', 'OLDPWD'))
 
     def _spots(self, verb, to):
         """(the folders a cd, verb to word to, may land in: each value it lists, from each of dirs; whether it may fail), or None for a target the
         line doesn't list or a piece may name. An empty value unquoted goes home, as a cd with no word; quoted, bash refuses it, as a
-        folder that isn't there yet, which the line may make."""
+        folder that isn't there and no mkdir, git clone or git worktree add before it on the line makes."""
         vals = None if verb == 'popd' or to[:1] in '-+' else self.values(to)
         if vals is None or isinstance(vals, Unknown):
             return None
@@ -1299,7 +1317,8 @@ class Where:
             if PIECE in v or not os.path.isabs(v) and not self.dirs:
                 return None
             out += [os.path.normpath(os.path.join(x, v)) for x in ((v,) if os.path.isabs(v) else self.dirs)]
-        return tuple(dict.fromkeys(out)), '' in vals and not splits or not all(map(os.path.isdir, out))
+        there = lambda d: os.path.isdir(d) or any(m == d or m.startswith(d + '/') for m in self.made)
+        return tuple(dict.fromkeys(out)), '' in vals and not splits or not all(map(there, out))
 
 
 def _trim(v, op, pat):
