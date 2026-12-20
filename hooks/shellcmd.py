@@ -199,9 +199,12 @@ def _kind(x, k):
     return None
 
 
-def _arm(x, k, arms):
+def _arm(x, k, arms, src):
     """The items of the branch scope node x's child k runs in, for one of the arms of an if or case, which Where starts each where the first did:
-    (the if or case, how many arms it has when one of them always runs, else None); () for any other branch. arms: each case arm's, by its id."""
+    (the if or case, how many arms it has when one of them always runs, else None); for the right side of a ||, also the statements of its left
+    side whose failure runs it (_passed), which Where starts it where those started; () for any other branch. arms: each case arm's, by its id."""
+    if x.get('Op') == '||' and k == 'Y':
+        return (id(x), None, _passed(x['X'], src))
     return (id(x), 2 if x.get('Else') else None) if k in ('Then', 'Else') and 'Cond' in x else arms.get(id(x), ())
 
 
@@ -365,7 +368,7 @@ def _calls(node, src, effects={}):
             cases, falls = x.get('Items') or [], any(i.get('Op') != ';;' for i in x.get('Items') or [])
             every = any(_word(w, src).bare == '*' for i in cases for w in i.get('Patterns') or [])
             arms |= {id(i): (id(i) if falls else id(x), len(cases) if every and not falls else None) for i in cases}
-        inner = {k: n + _scope(kind, name, items or _arm(x, k, arms)) if (kind := _kind(x, k)) else n for k, v in x.items() if isinstance(v, (dict, list))}
+        inner = {k: n + _scope(kind, name, items or _arm(x, k, arms, src)) if (kind := _kind(x, k)) else n for k, v in x.items() if isinstance(v, (dict, list))}
         cmd, redirs = x.get('Cmd') or {}, x.get('Redirs') or []
         words = [w for r in redirs for w in ((r.get('N') or {}).get('Value', '') + r['Op'], _word(r.get('Word') or {}, src))]
         if cmd.get('Type') == 'CallExpr':
@@ -684,6 +687,7 @@ class Where:
         self.wrote = set()  # the files the commands walked so far write (written_files), None for one it can't place
         self.args, self.called = {}, {}  # each function's calls, each (its dirs, the values of its parameters: _args, the names it sets for the body): from the dry walk before this one, and seen by this walk
         self.func_any = False  # whether a body may set any variable
+        self.started, self.moves, self.skip, self.dead = {}, set(), None, False  # the dirs each statement started in; the cds' statements; (a cd that may not run, the dirs where its chain may stop, how many scopes it ran in); whether an exit or return ended this path
         self.dirs, self.moved, self.vars, self.scopes, self.any = (cwd,), False, {'PWD': cwd}, [], False  # any: whether a command may have set any variable; each scope entered: [(id, kind, name), dirs before it, whether a cd ran in it, variables before it, variables set in it, any before it, where each arm of its if or case before it ends]
 
     @property
@@ -1010,6 +1014,7 @@ class Where:
         for self.at, t in enumerate(segs):
             self.after = t.after
             self.enter(t.scopes)
+            if t.stmt is not None: self.started[id(t.stmt)] = self.dirs
             yield t
             for x in written_files(prog(t)):
                 self.wrote |= {None} if isinstance(fs := self.files(x), Unknown) else set(map(os.path.normpath, fs))  # an empty name writes nothing
@@ -1085,17 +1090,24 @@ class Where:
         """Leave the scopes not in scopes, innermost first, and enter the new ones."""
         n = 0
         while n < min(len(self.scopes), len(scopes)) and self.scopes[n][0] == scopes[n]: n += 1
+        ran = scopes[n][3][2] if scopes[n:] and scopes[n][1] == CONDITIONAL and not scopes[n][2] and len(scopes[n][3]) > 2 else None  # entering the right side of a ||
+        lingers = self.skip and not any(x is self.skip[0] for x in self.after)  # a command not run only after the cd runs where its chain may stop too
+        if lingers and ran is not None: self.skip = lingers = None  # the right side of an || runs only where it stopped
         carry = None
-        for rec in reversed(self.scopes[n:]):
+        for i in range(len(self.scopes) - 1, n - 1, -1):
+            if lingers and i < self.skip[2]:  # leaving the scope the cd ran in: the chain stopped in it
+                self.dirs, self.skip, lingers = _union(self.dirs, self.skip[1]), None, None
+            rec = self.scopes[i]
             (sid, kind, name, items), before, moved, vars, set_in, any_, ends = rec
             if kind == CONDITIONAL and not name:  # a branch: what follows runs where any arm of its if or case ends, or where it began when none may run
                 group, arms = items[:2] or (sid, None)
-                ends = ends + [(self.dirs, self.vars, self.any)]
-                if rec is self.scopes[n] and scopes[n:] and scopes[n][1] == CONDITIONAL and not scopes[n][2] and scopes[n][3][:1] == (group,):
+                ends, self.dead = ends + [None if self.dead else (self.dirs, self.vars, self.any)], False
+                if i == n and scopes[n:] and scopes[n][1] == CONDITIONAL and not scopes[n][2] and scopes[n][3][:1] == (group,):
                     carry = before, vars, set_in, any_, ends  # the next arm starts where this one did
                     self.dirs, self.vars, self.any = before, dict(vars), any_
                     continue
-                states = ([(before, vars, any_)] if arms is None or len(ends) < arms else []) + ends  # an arm without a command isn't walked
+                states = ([(before, vars, any_)] if arms is None or len(ends) < arms else []) + [x for x in ends if x]  # an arm without a command isn't walked
+                states = states or [(before, vars, any_)]  # every arm exits: nothing after it runs
                 self.dirs, self.any = _union(*(x[0] for x in states)), any(x[2] for x in states)
                 self.vars = {**vars, **{v: self._join(v, states) for v in set_in}}
                 continue
@@ -1104,7 +1116,8 @@ class Where:
             elif moved:
                 self.dirs = Lost('after a loop that runs a cd' if kind == LOOP else f'after the function `{name}`, whose body runs a cd')
             self.vars = vars if kind == ISOLATING else {**self.vars, **{v: Maybe(self.vars.get(v, '')) for v in set_in}}
-            self.any = any_ if kind == ISOLATING else self.any
+            self.any, self.dead = any_ if kind == ISOLATING else self.any, False
+        if lingers and len(scopes) == n: self.dirs, self.skip, lingers = _union(self.dirs, self.skip[1]), None, None
         self.funcs |= {x[2] for x in scopes[n:] if x[2] and x[1] == CONDITIONAL}
         self.scopes = self.scopes[:n]
         for x in scopes[n:]:
@@ -1112,6 +1125,9 @@ class Where:
                 self.scopes.append([x, carry[0], False, *carry[1:]])
             else:
                 self.scopes.append([x, self.dirs, False, dict(self.vars), set(), self.any, []])
+            if ran is not None and x is scopes[n] and (starts := [self.started[id(s)] for s in ran if id(s) in self.started]):  # where the left side may have failed
+                self.dirs, self.vars['PWD'] = _union(*starts), _dir(_union(*starts))
+                self.changed('PWD')
             if x[1] == LOOP:
                 words = x[2] and self._listed(x[3])  # its words are expanded once, before the first pass
                 self._repeat(x)
@@ -1121,6 +1137,7 @@ class Where:
             if x[2] == CHILD: args = [Unknown('a word the command starting this shell may give it')] * CAP if x[3] is None else self._args(x[3])[1:]  # past its $0
             if x[2] in (STDIN, CHILD): self.vars = {k: Maybe(v) for k, v in self.vars.items()} | {'PWD': _dir(self.dirs)}  # a shell's PWD is where it starts
             if x[2] == CHILD: self.vars |= {n: Many(f'${n}', args[i] if i < len(args) else ('',)) for i, n in enumerate(PARAMS)}
+        if lingers: self.dirs = _union(self.dirs, self.skip[1])  # a scope it enters, whose leaving restores the cd's dirs, or the cd's own substitution
 
     def _join(self, n, states):
         """Variable n where the arms of an if or case meet, states: (dirs, variables, any) where each may end: a Many over what it holds in each, a Maybe
@@ -1209,6 +1226,7 @@ class Where:
             if self.in_body(): self.func_vars.update(x.split('=', 1)[0] for x in words)
             return
         p = prog(t)
+        self.dead = self.dead or p[:1] in (['exit'], ['return']) and not t.after
         if p[:1] == ['shift'] and self.scopes and self.scopes[-1][0][2] in self.funcs:  # any other shift is unseen
             f, a = self.scopes[-1][0][2], operands(p[1:])
             n = int(a[0]) if a and a[0].isdigit() else 1
@@ -1230,25 +1248,29 @@ class Where:
         a = [x for x in operands(p[1:]) if x not in ('-P', '-L', '-e', '--')]
         to = a[0] if a else '~' if p[0] == 'cd' else '-'
         self.changed()
-        old, back = self.dirs, p[0] == 'popd' or to[:1] in '-+'
-        self.dirs = self._spots(p[0], to) or (old if not old else Lost(f"after `{' '.join(p)}`" + ('' if back else ", whose target it can't read")))  # a cd from a lost dir keeps the cause that lost it
+        old, back, spots = self.dirs, p[0] == 'popd' or to[:1] in '-+', self._spots(p[0], to)
+        self.dirs = spots[0] or old if spots else old if not old else Lost(f"after `{' '.join(p)}`" + ('' if back else ", whose target it can't read"))  # a cd from a lost dir keeps the cause that lost it
+        self.moves.add(id(t.stmt))
+        stops = [self.started[id(x)] for x in t.after if id(x) not in self.moves and id(x) in self.started] + [old] * bool(spots and spots[1])
+        self.skip = (t.stmt, _union(*stops), len(self.scopes)) if spots and spots[0] and stops else None
         for n, dirs in (('OLDPWD', old), ('PWD', self.dirs)):
             self.vars[n] = _dir(dirs)
             self.changed(n)
         if self.reaches_caller(): self.func_vars.update(('PWD', 'OLDPWD'))
 
     def _spots(self, verb, to):
-        """The folders a cd, verb to word to, may land in: each value it lists, from each of dirs; None for a target the line doesn't list or a
-        piece may name. An empty value lands where bash takes it: unquoted, home, as a cd with no word; quoted, where it is."""
+        """(the folders a cd, verb to word to, may land in: each value it lists, from each of dirs; whether it may fail), or None for a target the
+        line doesn't list or a piece may name. An empty value unquoted goes home, as a cd with no word; quoted, bash refuses it."""
         vals = None if verb == 'popd' or to[:1] in '-+' else self.values(to)
         if vals is None or isinstance(vals, Unknown):
             return None
+        splits = getattr(to, 'splits', False)
         out = []
-        for v in (os.path.expanduser(v or ('~' if getattr(to, 'splits', False) else v)) for v in vals):
+        for v in (os.path.expanduser(v or '~') for v in vals if v or splits):
             if PIECE in v or not os.path.isabs(v) and not self.dirs:
                 return None
             out += [os.path.normpath(os.path.join(x, v)) for x in ((v,) if os.path.isabs(v) else self.dirs)]
-        return tuple(dict.fromkeys(out))
+        return tuple(dict.fromkeys(out)), '' in vals and not splits
 
 
 def _trim(v, op, pat):
