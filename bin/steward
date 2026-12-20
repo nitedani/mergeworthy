@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """steward round <folder> | owed | fired [--days N] | sessions [<folder>] [--since ISO] | metrics <folder> [--since ISO] [--author LOGIN]... | done <folder> <summary>:
 the numbers and lists one on-demand steward pass reads (mergeworthy:steward), <folder> being the steward's. Reads only, except
-that `round` writes <folder>'s watcher files, `metrics` appends its records to <folder>/metrics.jsonl and `done` appends
-`<UTC time> <summary>` to <folder>/passes.txt.
+that `round` writes <folder>'s watcher files, `metrics` appends its records to <folder>/metrics.jsonl, `sessions` and `metrics` with
+<folder> stamp the pass's first read in <folder>/pass-read unless it is there, and `done` appends `<that read's UTC time> <summary>`
+(the current time without a stamp) to <folder>/passes.txt and removes the stamp.
 
 - fired [--days N]: the hook checks the block log (hooks/blocklog.py) holds, each with its last day, and the checks of the hooks
   with no block in N days (default 60): the removal candidates.
@@ -12,12 +13,12 @@ that `round` writes <folder>'s watcher files, `metrics` appends its records to <
 - owed: the leftovers of every work folder whose session is idle (its log unwritten for 2 hours, or unknown): replies-owed.md
   lines not done nor held (a holding or drafting line whose ETA is ahead), FOLLOW-UP and MAINTAINER REVIEW events without a verdict in followups-sorted.txt, PROMISED lines not DONE.
   One `<folder> (<watcher>, <session>)\t<kind>\t<line>` per item.
-- sessions: this machine's Claude Code, Codex and Antigravity logs written since --since (default: the folder's last pass, else 7 days):
+- sessions: this machine's Claude Code, Codex and Antigravity logs written since --since (default: the folder's last pass's first read, else 7 days):
   tokens, turns, hours, the PRs they name, and each message the owner typed since --since (Codex's archived logs too), with its line, marked `correction` when it likely
   corrects the agent, else `turn`; then the feedback memory files (~/.claude/projects/*/memory/feedback_*.md) written since. Paths relative to ~.
 - metrics: the PRs the author opened (default: each github.com account gh is logged in to; of the active one's, only those whose body
   starts with an agent's badge) settled (merged or closed)
-  since --since (default: the last line of <folder>/passes.txt, else 60 days), in the window as long before it, and still open:
+  since --since (default: the time on the last line of <folder>/passes.txt, the last pass's first read, else 60 days), in the window as long before it, and still open:
   outcome, hours to merge, corrections (the human comments, reviews with a body and inline review comments posted after it opened,
   an agent's badged post and a bot's left out), first-pass acceptance (merged with no change request, no correction and no commit
   after the first maintainer review or correction but a merge of the base; unknown when its author or an account in ~/.mergeworthy/own-accounts merged it with no other maintainer's review nor correction, and left out of the count), review rounds, a maintainer's asks for a pass (a refactor, simplify or review round, or a linked prompt; quotes and code left out),
@@ -366,6 +367,10 @@ def main(a):
     if a[:1] == ['owed']:
         return owed()
     folder = os.path.realpath(os.path.expanduser(a[1])) if a[1:2] and not a[1].startswith('--') else None
+    stamp = folder and os.path.join(folder, 'pass-read')
+    if a[:1] in (['sessions'], ['metrics']) and folder and not os.path.exists(stamp):
+        with open(stamp, 'w') as f:  # the pass's first read: the next pass's window starts here
+            f.write(iso(NOW) + '\n')
     if a[:1] == ['sessions']:
         return sessions(epoch(since[-1]) if since else folder and last_pass(folder) or NOW - 7 * 86400)
     if a[:1] == ['metrics'] and folder:
@@ -379,8 +384,10 @@ def main(a):
     if a[:1] == ['fired']:
         return fired(int((opt('--days') or ['60'])[-1]))
     if a[:1] == ['done'] and folder and a[2:3]:
-        with open(os.path.join(folder, 'passes.txt'), 'a') as f:  # the next pass's window starts here
-            f.write(f"{iso(NOW)} {' '.join(a[2:])}\n")
+        with open(os.path.join(folder, 'passes.txt'), 'a') as f:  # the next pass's window starts at this pass's first read
+            f.write(f"{read(stamp).strip() or iso(NOW)} {' '.join(a[2:])}\n")
+        if os.path.exists(stamp):
+            os.remove(stamp)
         return
     sys.exit(__doc__)
 

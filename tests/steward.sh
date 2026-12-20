@@ -254,9 +254,12 @@ check "metrics: the per-PR table shows each PR's corrections" "| o/r#14 | merged
 check "metrics: the summary counts corrections per merged PR" "| corrections per merged PR | - | 0.7 |" "$(echo "$out" | grep 'corrections per merged')"
 
 check "sessions <folder>: the window starts at the folder's last pass" 2 "$(python3 "$R/bin/steward" sessions "$S" | grep -c "^~")"
-touch -d '-1 minute' "$HOME/.claude/projects/p/s1.jsonl" "$HOME/.codex/sessions/2026/c1.jsonl"  # written before the pass ends
+touch -d '-1 minute' "$HOME/.claude/projects/p/s1.jsonl" "$HOME/.codex/sessions/2026/c1.jsonl"  # written before the pass's first read (metrics above)
 PATH="$T/bin:$PATH" python3 "$R/bin/steward" done "$S" 2 replies, 1 PR
-check "done: the pass's time and summary end passes.txt, and the next window starts there" "2 replies, 1 PR|0" "$(tail -1 "$S/passes.txt" | cut -d' ' -f2-)|$(python3 "$R/bin/steward" sessions "$S" | grep -c "^~")"
+check "done: the pass's first read and summary end passes.txt, and the next window starts there" "2 replies, 1 PR|0" "$(tail -1 "$S/passes.txt" | cut -d' ' -f2-)|$(python3 "$R/bin/steward" sessions "$S" | grep -c "^~")"
+printf '%s\n' '{"type":"user","timestamp":"'"$(iso now)"'","message":{"role":"user","content":"why did you remove the radar?"}}' > "$HOME/.claude/projects/p/s2.jsonl"
+sleep 1; PATH="$T/bin:$PATH" python3 "$R/bin/steward" done "$S" 1 reply  # the sessions call above was this pass's first read
+check "done: an owner turn typed after the pass's first read, before done, is in the next pass's window" 1 "$(python3 "$R/bin/steward" sessions "$S" | grep -c 's2.jsonl:1'$'\t''correction')"
 # round: gh-watch-start --round on the folder with each open PR of yours (steward_line adds the mergeworthy repo for a declared folder)
 SB="$T/sbin"; mkdir -p "$SB" "$T/hooks"; cp "$R/bin/steward" "$SB/"; cp "$R/hooks/gh_common.py" "$R/hooks/agy.py" "$R/hooks/steward.py" "$R/hooks/t3_tasks.py" "$R/hooks/session_catalog.py" "$T/hooks/"; printf '#!/bin/sh
 echo "$@" > "%s/args"
