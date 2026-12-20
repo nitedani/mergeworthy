@@ -4204,8 +4204,18 @@ check "after a cd to a quoted empty value, \$PWD holds where it began too, as th
 check "a variable a branch may leave unset gives \${D-x} its default there, unlike one every arm sets, empty too: BLOCK for a cd and a write to it when that default is the repo" "2 2 0" \
   "$(ibash "$IT" "if [ -n \"\$X\" ]; then D=$T/nogit/a; fi; cd \"\${D-$I}\"; echo x > f" "$T/nogit") $(ibash "$IT" "if [ -n \"\$X\" ]; then D=$T/nogit/a; fi; echo x > \"\${D-$I}/f\"" "$T/nogit") $(ibash "$IT" "if [ -n \"\$X\" ]; then D=$T/nogit/a; else D=; fi; echo x > \"\${D-$I}/f\"" "$T/nogit")"
 FR="$T/fresh"; mkdir -p "$FR/a" "$FR/c"; for x in b r; do git init -q "$FR/$x"; echo rules > "$FR/$x/AGENTS.md"; git -C "$FR/$x" remote add upstream https://github.com/example/example.git; done; echo 'cd ../b' | tee "$FR/a/env.sh" > "$FR/c/env.sh"
+check "BLOCK: a cd in an arm to a folder that isn't there may fail, leaving the shell where it began, the repo" 2 \
+  "$(ibash "$IT" "if [ -n \"\$HOME\" ]; then cd ../build; else cd ../a; fi; echo hi > result.log" "$FR/r")"
 check "BLOCK: a push to a remote's name from one of several checkouts names them" "2 1" \
   "$(ibash "$IT" "if [ -n \"\$X\" ]; then D=b; else D=r; fi; git -C \"\$D\" push upstream main" "$FR") $(grep -cF "(it may run in any of \`$FR/b\`, \`$FR/r\`)" "$T/ierr")"
+check "BLOCK: a relative source from one of several folders may cd anywhere: the write after it can't be told" "2 1" \
+  "$(ibash "$IT" "if [ -d a ]; then cd a; else cd c; fi; source ./env.sh; echo hi > result.log" "$FR") $(grep -cF "after \`source ./env.sh\`, a file in any of several folders" "$T/ierr")"
+check "BLOCK: an assignment in an arm that a test may skip leaves the value before it, the repo" 2 \
+  "$(ibash "$IT" "D=b; if [ -d a ]; then [ -d absent ] && D=a; else D=c; fi; echo hi > \"\$D/result.log\"" "$FR")"
+check "a command that runs only once the test guarding a cd or an assignment passed sees what they did: a write in the folder the cd went to, or through the value assigned" "0 0" \
+  "$(ibash "$IT" "[ -d $T/nogit/a ] && { cd $T/nogit/a; echo x > f; }") $(ibash "$IT" "D=$I; [ -d $T/nogit/a ] && { D=$T/nogit/a; echo x > \"\$D/f\"; }")"
+check "\${D-x} where a branch may leave D unset gives x there, and no empty value no arm sets: the cd lands in a or c, never the repo it started in" 0 \
+  "$(ibash "$IT" "if [ -n \"\$X\" ]; then D=../a; fi; cd \"\${D-../c}\"; echo hi > result.log" "$FR/r")"
 mkdir -p "$T/plainrepo"; git -C "$T/plainrepo" init -q
 SRC="$T/opaque"; mkdir -p "$SRC"; echo . > "$SRC/p"; echo CI=1 > "$SRC/ok.sh"; echo "OUT=$I" > "$SRC/out.sh"
 check "after a source or eval it can't follow, HOME keeps its value: a cd to \$HOME/x and a relative write there pass, and a write through \$HOME/x; BLOCK: any other variable the line doesn't set may hold what the sourced file gave it, the repo here" "0 0 2 2" \

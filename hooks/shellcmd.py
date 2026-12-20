@@ -658,9 +658,10 @@ def _repos_below(folders):
 class Many(Maybe):
     """A variable's value that Where.values reads, and Where._before its end: the values it may hold here (vals), or Unknown; ok: (the statement that set it, the
     values it holds once that statement exited 0), or None; end: for Unknown vals, what Where._before gives for the assigned word, or None;
-    unset: whether it may be unset, its '' then the nothing an unset one expands to. As a str it is the text as written, so each other reader
+    unset: whether it may be unset, its '' then the nothing an unset one expands to; empty: whether it may also be set to ''; guard: (the statements an
+    assignment ran after, the values it holds for a command that runs only once they exited 0), or None. As a str it is the text as written, so each other reader
     of a Maybe sees what it saw."""
-    unset = False
+    unset, empty, guard = False, True, None
     def __new__(cls, text, vals, ok=None, end=None):
         m = super().__new__(cls, text)
         m.vals, m.ok, m.end = vals, ok, end
@@ -689,7 +690,7 @@ class Where:
         self.wrote = set()  # the files the commands walked so far write (written_files), None for one it can't place
         self.args, self.called = {}, {}  # each function's calls, each (its dirs, the values of its parameters: _args, the names it sets for the body): from the dry walk before this one, and seen by this walk
         self.func_any = False  # whether a body may set any variable
-        self.started, self.moves, self.skip, self.dead = {}, set(), None, False  # the dirs each statement started in; the cds' statements; (a cd that may not run, the dirs where its chain may stop, how many scopes it ran in); whether an exit or return ended this path
+        self.started, self.moves, self.skip, self.dead = {}, set(), None, False  # the dirs each statement started in; the cds' statements; (a cd that may not run, the dirs where its chain may stop, how many scopes it ran in, the statements it runs after, whether only they may stop it); whether an exit or return ended this path
         self.dirs, self.moved, self.vars, self.scopes, self.any = (cwd,), False, {'PWD': cwd}, [], False  # any: whether a command may have set any variable; each scope entered: [(id, kind, name), dirs before it, whether a cd ran in it, variables before it, variables set in it, any before it, where each arm of its if or case before it ends]
 
     @property
@@ -846,7 +847,8 @@ class Where:
             if lost or '' not in vals or op != ':-' and not (op == '-' and (n in PARAMS or getattr(self.vars.get(n), 'unset', False))):  # '' in a parameter may be a word the call left out
                 return vals
             other = self.values(word)
-            return other if isinstance(other, Unknown) else (*(v for v in vals if v or op == '-'), *other)  # ${1-x} keeps a word given empty
+            keep = op == '-' and (n in PARAMS or getattr(self.vars.get(n), 'empty', True))  # ${1-x} keeps a word given empty
+            return other if isinstance(other, Unknown) else (*(v for v in vals if v or keep), *other)
         pat = self.values(word)
         if op not in ('#', '##', '%', '%%') or isinstance(pat, Unknown) or len(pat) != 1:
             return UNKNOWN
@@ -977,6 +979,7 @@ class Where:
             return Unknown(f"`${n}` holds a value set where it can't follow" + (f" (a source, ., trap or eval may set any variable): set `${n}` after it, or write its value out" if self.any else ''))
         if v is None: return Unknown(f"`${n}` isn't set on this line")
         if isinstance(v, Many) and v.ok and any(x is v.ok[0] for x in self.after): return v.ok[1]
+        if isinstance(v, Many) and v.guard and _within(v.guard[0], self.after): return v.guard[1]
         if isinstance(v, Many): return Unknown(f'`${n}` holds {v.vals}') if isinstance(v.vals, Unknown) else v.vals
         if isinstance(v, Maybe): return Unknown(f'`${n}` may hold another value here: a branch, loop or function sets it, or a child shell reads it')
         return (v,)
@@ -1021,6 +1024,10 @@ class Where:
                 self.wrote |= {None} if isinstance(fs := self.files(x), Unknown) else set(map(os.path.normpath, fs))  # an empty name writes nothing
             self.step(t)
             if (inner := self._sourced(t)) is None:
+                a = operands(prog(t)[1:])
+                if prog(t)[:1] in (['source'], ['.']) and a and not isinstance(self.dirs, Lost) and len(self.dirs) > 1 and not os.path.isabs(os.path.expanduser(self.expand(a[0]))):  # which file runs, and where it may cd, depends on the folder
+                    self.dirs, self.vars['PWD'] = Lost(f"after `{' '.join(prog(t))}`, a file in any of several folders"), Maybe('')
+                    self.changed(); self.changed('PWD')
                 self._took(t.sets, t.sets_any)
                 continue
             self._took(t.sets)
@@ -1092,7 +1099,7 @@ class Where:
         n = 0
         while n < min(len(self.scopes), len(scopes)) and self.scopes[n][0] == scopes[n]: n += 1
         ran = scopes[n][3][2] if scopes[n:] and scopes[n][1] == CONDITIONAL and not scopes[n][2] and len(scopes[n][3]) > 2 else None  # entering the right side of a ||
-        lingers = self.skip and not any(x is self.skip[0] for x in self.after)  # a command not run only after the cd runs where its chain may stop too
+        lingers = self.skip and not any(x is self.skip[0] for x in self.after) and not (self.skip[4] and _within(self.skip[3], self.after))  # a command not run only after the cd runs where its chain may stop too
         if lingers and ran is not None: self.skip = lingers = None  # the right side of an || runs only where it stopped
         carry = None
         for i in range(len(self.scopes) - 1, n - 1, -1):
@@ -1143,17 +1150,19 @@ class Where:
     def _join(self, n, states):
         """Variable n where the arms of an if or case meet, states: (dirs, variables, any) where each may end: a Many over what it holds in each, a Maybe
         where one can't be listed."""
-        was, vals, unset = (self.vars, self.any), [], False
+        was, vals, unset, empty = (self.vars, self.any), [], False, False
         try:
             for _, self.vars, self.any in states:
                 gone = n not in self.vars and n not in os.environ and not self.any
                 v = ('',) if gone else self._var(n)  # bash expands an unset one to nothing
                 if isinstance(v, Unknown):
                     return Maybe(was[0].get(n, ''))
-                vals, unset = vals + list(v), unset or gone or getattr(self.vars.get(n), 'unset', False)
+                prev = self.vars.get(n)
+                vals, unset = vals + list(v), unset or gone or getattr(prev, 'unset', False)
+                empty = empty or not gone and '' in v and getattr(prev, 'empty', True)
         finally: self.vars, self.any = was
         m = Many(self.vars.get(n, ''), tuple(dict.fromkeys(vals)))
-        m.unset = unset
+        m.unset, m.empty = unset, empty
         return m
 
     def _stopped(self, scopes):
@@ -1232,7 +1241,12 @@ class Where:
                 ok = self.passed and self.values(v)
                 self.passed = False
                 end = self._before(v, True, None) if isinstance(vals, Unknown) else None  # bash doesn't split an assigned value
+                was = dict(self.vars)
                 self.vars[n] = text if vals == (text,) else Many(text, vals, ok and not isinstance(ok, Unknown) and ok != vals and (t.stmt, ok) or None, end)
+                if t.after and not isinstance(vals, Unknown):  # a command before it may fail: it may still hold what it held, but not for what runs only after it
+                    m = self._join(n, [((), was, self.any), ((), self.vars, self.any)])
+                    self.vars[n] = m if isinstance(m, Many) else Many(m, Unknown(f'`${n}` may hold another value here: a command before its assignment may fail'))
+                    self.vars[n].guard = (t.after, vals)
                 self.changed(n)
             if self.in_body(): self.func_vars.update(x.split('=', 1)[0] for x in words)
             return
@@ -1266,7 +1280,7 @@ class Where:
             self.dirs = Lost(f"after `{' '.join(p)}`" + ('' if back else ", whose target it can't read"))
         self.moves.add(id(t.stmt))
         stops = [self.started[id(x)] for x in t.after if id(x) not in self.moves and id(x) in self.started] + [old] * bool(spots and spots[1])
-        self.skip = (t.stmt, _union(*stops), len(self.scopes)) if spots and spots[0] and stops else None
+        self.skip = (t.stmt, _union(*stops), len(self.scopes), t.after, not spots[1]) if spots and spots[0] and stops else None
         for n, dirs in (('OLDPWD', old), ('PWD', self.dirs)):
             self.vars[n] = _dir(dirs)
             self.changed(n)
@@ -1274,7 +1288,8 @@ class Where:
 
     def _spots(self, verb, to):
         """(the folders a cd, verb to word to, may land in: each value it lists, from each of dirs; whether it may fail), or None for a target the
-        line doesn't list or a piece may name. An empty value unquoted goes home, as a cd with no word; quoted, bash refuses it."""
+        line doesn't list or a piece may name. An empty value unquoted goes home, as a cd with no word; quoted, bash refuses it, as a
+        folder that isn't there yet, which the line may make."""
         vals = None if verb == 'popd' or to[:1] in '-+' else self.values(to)
         if vals is None or isinstance(vals, Unknown):
             return None
@@ -1284,7 +1299,7 @@ class Where:
             if PIECE in v or not os.path.isabs(v) and not self.dirs:
                 return None
             out += [os.path.normpath(os.path.join(x, v)) for x in ((v,) if os.path.isabs(v) else self.dirs)]
-        return tuple(dict.fromkeys(out)), '' in vals and not splits
+        return tuple(dict.fromkeys(out)), '' in vals and not splits or not all(map(os.path.isdir, out))
 
 
 def _trim(v, op, pat):
@@ -1314,6 +1329,11 @@ def _union(*dirs):
     """Where.dirs of a command that may run where any of dirs says: their folders, or the first Lost."""
     lost = [d for d in dirs if isinstance(d, Lost)]
     return lost[0] if lost else tuple(dict.fromkeys(x for d in dirs for x in d))
+
+
+def _within(guard, after):
+    """Whether a command running after the statements after (Seg.after) only runs once every statement of guard exited 0."""
+    return all(any(y is x for y in after) for x in guard)
 
 
 def _one(dirs):
