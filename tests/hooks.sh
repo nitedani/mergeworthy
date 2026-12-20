@@ -4536,6 +4536,8 @@ check "BLOCK: a code edit (a file named debrief is no brief), naming code alone"
 check "BLOCK: a code edit, here and over ssh, without code" "2 2" "$(sg Edit '{"file_path":"/tmp/x.py"}') $(sgb 'ssh host sed -i s/a/b/ x.py')"
 check "a draft or note in a work folder, reading code, here or over ssh or docker exec, and a log write need no code" "0 0 0 0 0 0 0" "$(sg Write '{"file_path":"/w/drafts/reply.md"}') $(sg Write '{"file_path":"/w/scope.md"}') $(sgb 'cat x.py') $(sgb 'rg foo x.py') $(sgb 'ssh host cat x.py') $(sgb 'docker exec c cat /app/x.py') $(sgb "make > $T/build.log 2>&1")"
 check "BLOCK: a command writing code, a copy of code into a folder or to a host" "2 2 2 2" "$(sgb "cp $T/a.py $T/b.py") $(sgb 'cp a.py /opt/app/') $(sgb "ssh -p 22 host 'cat > /opt/a/b.ts' < $T/b.ts") $(sgb "scp $T/fix.py umbrel:/opt/app/")"
+check "BLOCK: a redirect or tee to a file a branch names, when one name it may hold is code; none passes" "2 2 0" \
+  "$(sgb 'if [ -z "$X" ]; then F=app.py; else F=lib.py; fi; echo hi > "$F"') $(sgb 'F=readme.md; if [ -z "$X" ]; then F=app.py; fi; echo hi | tee "$F"') $(sgb 'if [ -z "$X" ]; then F=a.md; else F=b.md; fi; echo hi > "$F"')"
 check "BLOCK: a copy of code into a container or guest; a copy of a log out of one passes" "2 2 2 0" \
   "$(sgb 'docker cp fix.py c:/app/x.py') $(sgb 'pct push 101 fix.py /opt/x.py') $(sgb 'kubectl cp fix.py pod:/app/x.py') $(sgb 'docker cp c:/var/log/app.log .')"
 check "BLOCK: a script fed to an interpreter that names a source file, over ssh and docker run or exec (#380's commands), or piped into ssh" "2 2 2 2 2 2 2" \
