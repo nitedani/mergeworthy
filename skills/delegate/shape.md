@@ -41,7 +41,7 @@ Final message: the path, counts per disposition, the three highest-value finding
 
 ## The prompt
 
-Adapted from brillout's [refactor skill](https://github.com/brillout/skills/blob/1742618bced7/skills/refactor/SKILL.md), without its commits and questions; the ✅ coverage list, reuse check, function merging, 8-or-above pass and expert-team lines are ours. Its words: *pinnacle* is the ideal split into files and functions, the shape the code would have if designed today, from scratch; the *✅ coverage list* is the separate tick list of every file, function and piece of logic, proving none was skipped.
+Adapted from brillout's [refactor skill](https://github.com/brillout/skills/blob/1742618bced7/skills/refactor/SKILL.md), without its commits and questions; the ✅ coverage list, reuse check, function merging, 8-or-above pass and expert-team lines are ours. Its word *pinnacle* is the ideal split into files and functions, the shape the code would have if designed today, from scratch.
 
 
 Refactor this PR:

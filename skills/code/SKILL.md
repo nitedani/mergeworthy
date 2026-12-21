@@ -148,7 +148,7 @@ Every sentence about behavior in docs, a README, JSDoc, a changeset or a code co
 
 ### Checklist
 
-1. **Bloat:** dead code, speculative surface, duplicate intent, silent early returns (`if (!x) return` / `return null`) replacing assertions (→ restore assertion), custom test scripts left in the repo (→ delete).
+1. **Bloat:** dead code, speculative surface, duplicate intent, silent early returns (`if (!x) return` / `return null`) replacing assertions (→ restore assertion), custom test scripts left in the repo (→ delete), a move, extraction or removal no ask or defect needs (→ revert).
 2. **Quality:** every file, function and piece of logic rated with its reason (`delegate/shape.md`, steps 2–3).
 3. **Problem variability:** every flow rated 0–10 on solution optimality, with a better alternative sketched for low scores.
 4. **File placement** per the repo's established structure.
