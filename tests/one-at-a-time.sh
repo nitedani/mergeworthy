@@ -3,7 +3,7 @@
 if [ -z "${MERGEWORTHY_SUITE_LOCKED:-}" ]; then
   lock=${XDG_CACHE_HOME:-$HOME/.cache}/mergeworthy/suite.lock
   mkdir -p "${lock%/*}"
-  flock -n "$lock" true || echo "$0: another mergeworthy test run holds $lock; waiting for it" >&2
-  read -r _ < <(flock "$lock" sh -c 'echo locked; while kill -0 "$1" 2>/dev/null; do sleep 1; done' sh $$)
+  flock -n -E 75 "$lock" true 2>/dev/null || [ $? != 75 ] || echo "$0: another mergeworthy test run holds $lock; waiting for it" >&2
+  read -r _ < <(flock "$lock" sh -c 'echo locked; while kill -0 "$1" 2>/dev/null; do sleep 1; done' sh $$) || { echo "$0: could not lock $lock" >&2; exit 1; }
   export MERGEWORTHY_SUITE_LOCKED=1
 fi
