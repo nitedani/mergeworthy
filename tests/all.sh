@@ -2,6 +2,7 @@
 # Every check CI runs, in CI's order; run it before each push. Usage: tests/all.sh [repo root]
 set -eu
 REAP=$(readlink -f "$(dirname "$0")/reap.py")
+. "$(dirname "$0")/one-at-a-time.sh"
 cd "${1:-$(dirname "$0")/..}"
 [ -d node_modules/typescript ] && [ -d cli/node_modules ] || { echo "all.sh: install the dependencies first, \`npm install && npm install --prefix cli\` (\`pnpm install\` in both where npm is disabled): review-context and its tests use mergeworthy's TypeScript, tests/watcher.sh the installer's"; exit 1; }
 # tests/refuse first on PATH: a docker a suite finds by PATH lookup is the refusing one (an absolute path or a replaced PATH is not)
