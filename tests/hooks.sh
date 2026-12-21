@@ -4659,6 +4659,8 @@ check "compose up with Docker-assigned ports passes" 0 "$(dc_guard "DC_FX=$T/ass
 check "compose up on the usual ports when the user asked passes" 0 "$(dc_guard "MERGEWORTHY_HOST_PORTS=user-asked DC_FX=$T/fixed.json docker compose -p x up -d")"
 check "compose up naming services, and a run, read only those services' config (with what they depend on)" "0 1 0 1" \
   "$(dc_guard "DC_FX=$T/assigned.json docker compose -p x up -d --wait -t 5 redis web") $(grep -cx 'compose -p x config --format json redis web' "$T/dc-args") $(dc_guard "DC_FX=$T/assigned.json docker compose -p x run --rm --service-ports -e A=1 web sh -c up") $(grep -cx 'compose -p x config --format json web' "$T/dc-args")"
+check "compose run's service follows grouped short flags (one taking a value), and -P publishes its ports too" "0 1 0 1" \
+  "$(dc_guard "DC_FX=$T/assigned.json docker compose -p x run -d --service-ports -Te redis web sh") $(grep -cx 'compose -p x config --format json web' "$T/dc-args") $(rm -f "$T/dc-args"; dc_guard "DC_FX=$T/assigned.json docker compose -p x run -P web") $(grep -cx 'compose -p x config --format json web' "$T/dc-args")"
 echo '{"name":"b","services":{"web":{"ports":[{"target":80}]},"db":{},"init":{}}}' > "$T/mem.json"
 echo '{"name":"a","services":{"web":{"ports":[{"target":80}]},"db":{},"init":{}}}' > "$T/mem-a.json"
 printf 'a-web-1\ta\tweb\t/w/a/compose.yaml\na-db-1\ta\tdb\t/w/a/compose.yaml\nc-db-1\tc\tdb\t/w/c/compose.yaml\n' > "$T/ps-same"  # a: b's services, from another folder; c: only db
