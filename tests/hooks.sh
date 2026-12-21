@@ -5,6 +5,7 @@
 # post-bash-register must see github.com URLs (those go only into the hook's stdin, never to this script's output).
 set -u
 R=$(readlink -f "${1:-$(dirname "$0")/..}")
+. "$(dirname "$0")/one-at-a-time.sh"
 export MERGEWORTHY_PYDEPS=${MERGEWORTHY_PYDEPS:-$HOME/.mergeworthy/pydeps}  # the shell parser the hooks run, installed once outside the temp HOME
 unset T3CODE_THREAD_ID  # a run from a T3 session tests the same hooks as one outside it; the T3 cases set it
 T=$(mktemp -d); export HOME="$T/home"; mkdir -p "$HOME/.claude" "$T/bin" "$T/fx"
@@ -4862,7 +4863,7 @@ check "BLOCK: a named push of a branch that isn't checked out, whose ledger cite
 printf 'R1.1 blocker fixed in %s\nRound: 2\n' "$OWN" > "$T/dv.ledger.md"
 check "the same push passes when the ledger cites a commit of the pushed branch" 0 "$(git -C "$T/cr" push -q origin h2 > "$T/cr.out" 2>&1; echo $?)"
 # pre-push on a checkout without node_modules: tests/all.sh names the install command, and each push keeps its own log
-mkdir -p "$T/pp/tests" "$T/pp/hooks"; cp -r "$R/.githooks" "$T/pp/"; cp "$R/hooks/ledger.py" "$T/pp/hooks/"; cp "$R/tests/all.sh" "$T/pp/tests/"
+mkdir -p "$T/pp/tests" "$T/pp/hooks"; cp -r "$R/.githooks" "$T/pp/"; cp "$R/hooks/ledger.py" "$T/pp/hooks/"; cp "$R/tests/all.sh" "$R/tests/one-at-a-time.sh" "$T/pp/tests/"
 pp() { TMPDIR="$T/pplogs" sh "$T/pp/.githooks/pre-push" </dev/null | sed -n 's/.*see //p'; }
 mkdir -p "$T/pplogs"; L1=$(pp); L2=$(pp)
 check "pre-push: two failed pushes keep two logs, each naming the install command" "2 1 1" "$(ls "$T/pplogs" | wc -l) $(grep -c 'pnpm install' "$L1") $([ -n "$L1" ] && [ "$L1" != "$L2" ] && grep -c 'pnpm install' "$L2")"
