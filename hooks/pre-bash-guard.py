@@ -826,6 +826,14 @@ def check_compose(env, t):
         if a[0].split('=')[0] in keep: glob += a[:k]
         a = a[k:]
     if not (a[:1] == ['up'] or a[:1] == ['run'] and '--service-ports' in a): return
+    # the services an `up` names, or a `run`'s one: `config <service>...` gives those with what they depend on, as compose starts them
+    takes = {'--attach', '--exit-code-from', '--no-attach', '--pull', '--scale', '-t', '--timeout', '--wait-timeout', '--cap-add', '--cap-drop', '-e', '--env',
+             '--env-from-file', '--entrypoint', '-l', '--label', '--name', '-p', '--publish', '-u', '--user', '-v', '--volume', '-w', '--workdir'}
+    named, rest = [], a[1:]
+    while rest and not (named and a[0] == 'run'):
+        x, rest = rest[0], rest[1:]
+        if x in takes: rest = rest[1:]
+        elif not x.startswith('-'): named.append(x)
     for i, x in enumerate(glob):  # compose gets the paths, not the words: ~ and the variables the line set put in
         o, eq, _ = x.partition('=') if x.startswith('--') else ('', '', x)
         v = x[len(o) + 1:] if eq else x
@@ -842,7 +850,7 @@ def check_compose(env, t):
     if f := next((f for f in sorted(where.wrote - {None}) if f in files or os.path.basename(f) in defaults), None):
         block(f"{f} is written by this same command, so its ports can't be checked yet: write it in one command, then start the stack in the next")
     try:
-        r = subprocess.run(t[:n] + glob + ['config', '--format', 'json'], cwd=known(run_dir), env={**os.environ, **env}, capture_output=True, text=True, timeout=30)
+        r = subprocess.run(t[:n] + glob + ['config', '--format', 'json', *named], cwd=known(run_dir), env={**os.environ, **env}, capture_output=True, text=True, timeout=30)
         cfg = json.loads(r.stdout) if r.returncode == 0 else {'services': {}}
         svcs = cfg['services']
     except (OSError, ValueError, KeyError, subprocess.TimeoutExpired) as e:
