@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """ledger.py [--post] <ledger> [<checkout>]: exits 0 when a review loop's ledger (delegate §Review rounds: `<id> <label> <outcome>`, ids
 R<round>.<n> from a finding's first round, and a line `Round: <N>` naming the last completed round) closes a round 2 or later whose
-verdict wasn't clean: the completed round is the larger of `Round: <N>` and the highest id round, each finding of every round is
+verdict wasn't clean — or, without --post, a round 1 where every finding is `declined: <why>` on unchanged code: the completed round is the larger of `Round: <N>` and the highest id round, each finding of every round is
 `fixed in <sha>` with the sha in the checkout's HEAD history (problems()'s `head` ref instead), `declined: <why>` or `listed: <where>`, and no blocker of any round
 is listed or open; a row whose id (a word starting with a letter, with a digit) isn't R<round>.<n> stands too. With --post
 (gate-pass) `fixed in r<N>`, a later round up to the completed one that confirmed the fix, closes a finding too. Without it,
@@ -28,7 +28,8 @@ def problems(path, checkout='.', post=False, head='HEAD'):
     misnamed = [f'{m[0].strip()}  <- its id is not R<round>.<n>' for m in lines if not m[1]]
     if not rows: return misnamed + [f"{path} has no '<id> <label> <outcome>' lines (R<round>.<n> blocker|should|nit {fix}|declined: <why>|listed: <where>)"]
     last = max(int(n) for n in [m[1] for m in rows] + ROUND.findall(text))
-    out = misnamed + ([] if last >= 2 else [f'{path} closes round {last}: a verdict that is not clean gets round 2 first'])
+    all_declined = all(re.match(r'declined:\s*\S', m[3]) for m in rows)
+    out = misnamed + ([] if last >= 2 or (not post and last == 1 and all_declined) else [f'{path} closes round {last}: a verdict that is not clean gets round 2 first'])
     for m in rows:
         op = (o := re.match(r'fixed in (\S+)', m[3])) and o[1].rstrip('.,;:)')
         body = fixed = confirmed = None

@@ -404,9 +404,9 @@ def check_unit_specs(repo, rest, added):
     if wf and os.path.isfile(sf := os.path.join(wf, 'scope.md')):
         try: msg += '\n' + open(sf, errors='replace').read()
         except OSError: pass
-    unjust = [f for f in specs if not re.search(r'Unit-spec:[^\n]*\b' + re.escape(f) + r'(?:\s|$|—|-|:)', msg)]
+    unjust = [f for f in specs if not re.search(r'Unit-spec:[^\n]*\b' + re.escape(f) + r'\s*(?:—|–|--|-|:)\s*\S', msg)]
     if unjust:
-        block(f"project file for {slug} has `Unit specs: restricted` under `## Tests`, and this commit adds new unit spec(s) {', '.join(unjust)}: "
+        block(f"project file for {slug} has `Unit specs: restricted` under `## Tests`, and this commit adds or expands unit spec(s) {', '.join(unjust)}: "
               "test through e2e instead, or justify a tricky pure algorithm / user ask with `Unit-spec: <path> — <why>` in the commit message or this checkout's scope.md (code §Tests)")
 
 def _resolve_base(d, repo, head, base_ref):
@@ -477,14 +477,17 @@ def check_ui_shots(p, repo, num, d, head, base_ref):
               "a change with no visible effect shows base and head the same (pull-request §Body, evidence step 4)")
 
 def _find_sloplint():
-    """Return path to the `sloplint` binary (PATH, ~/.local/bin, ~/.cargo/bin), or None when not installed."""
-    p = shutil.which('sloplint')
-    if p: return p
-    for cand in ('~/.local/bin/sloplint', '~/.cargo/bin/sloplint'):
-        full = os.path.expanduser(cand)
-        if os.path.isfile(full) and os.access(full, os.X_OK):
-            return full
-    return None
+    """Return (name, path) for `slopzero` or legacy `sloplint` (PATH dirs in order, then ~/.local/bin and ~/.cargo/bin), or (None, None)."""
+    dirs = [d for d in os.environ.get('PATH', '').split(os.pathsep) if d]
+    for extra in ('~/.local/bin', '~/.cargo/bin'):
+        full = os.path.expanduser(extra)
+        if full not in dirs: dirs.append(full)
+    for d in dirs:
+        for name in ('slopzero', 'sloplint'):
+            cand = os.path.join(d, name)
+            if os.path.isfile(cand) and os.access(cand, os.X_OK):
+                return name, cand
+    return None, None
 
 def _read_bounded(path, cap=4096):
     try:
@@ -497,15 +500,16 @@ def _read_bounded(path, cap=4096):
     return data.decode('utf-8', errors='replace')
 
 def check_sloplint(d, repo, head, base_ref=None):
-    """Run `sloplint --diff <base>..<head> --fail-on error` on a clean detached checkout at `head` before ready operations.
-    Skipped when MERGEWORTHY_SLOPLINT=off or `sloplint` is absent (unless MERGEWORTHY_SLOPLINT=require)."""
+    """Run `slopzero --diff <base>..<head> --fail-on p1 --format text` (or legacy `sloplint --diff <base>..<head> --fail-on error`) on a clean detached checkout at `head` before ready operations.
+    Skipped when MERGEWORTHY_SLOPLINT=off / MERGEWORTHY_SLOPZERO=off or neither binary is installed (unless set to require)."""
     if not d or not os.path.isdir(d) or not head: return
-    mode = setting('SLOPLINT', 'on').lower()
+    mode = setting('SLOPZERO', '') or setting('SLOPLINT', 'on')
+    mode = mode.lower()
     if mode == 'off': return
-    sloplint = _find_sloplint()
+    tool_name, sloplint = _find_sloplint()
     if not sloplint:
         if mode == 'require':
-            block("`sloplint` is required before marking a PR ready (MERGEWORTHY_SLOPLINT=require), but not found on PATH (~/.local/bin/sloplint): install https://github.com/nitedani/sloplint")
+            block("`slopzero`/`sloplint` is required before marking a PR ready (MERGEWORTHY_SLOPLINT=require), but not found on PATH (~/.local/bin/slopzero): install https://github.com/nitedani/slopzero")
         return
     top = subprocess.run(['git', '-C', d, 'rev-parse', '--show-toplevel'], capture_output=True, text=True).stdout.strip()
     if not top or not os.path.isdir(top): return
@@ -521,31 +525,32 @@ def check_sloplint(d, repo, head, base_ref=None):
             remote_name = ref_label.split('/', 1)[0]
             refspec = f" {shlex.quote(f'+refs/heads/{base_ref}:refs/remotes/{remote_name}/{base_ref}')}" if base_ref else ''
             fetch_hint = f"git -C {shlex.quote(top)} fetch {shlex.quote(remote_name)}{refspec}"
-        block(f"`sloplint` couldn't resolve a merge-base for {head[:10]} against `{ref_label}` before making the PR ready: run `{fetch_hint}` (or deepen a shallow clone with `git fetch --unshallow`) and retry")
+        block(f"`{tool_name}` couldn't resolve a merge-base for {head[:10]} against `{ref_label}` before making the PR ready: run `{fetch_hint}` (or deepen a shallow clone with `git fetch --unshallow`) and retry")
     import tempfile
     td = tempfile.mkdtemp(prefix='mw-sloplint-')
     wt = os.path.join(td, 'wt')
     out_p, err_p = os.path.join(td, 'out'), os.path.join(td, 'err')
     stdout_txt = stderr_txt = ''
     r = None
+    fail_args = ['--fail-on', 'p1', '--format', 'text'] if tool_name == 'slopzero' else ['--fail-on', 'error']
     try:
         try:
             add = subprocess.run(['git', '-C', top, '-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '--detach', '--quiet', wt, head],
                                  capture_output=True, text=True, timeout=30)
         except (OSError, subprocess.TimeoutExpired) as e:
-            block(f"`sloplint` couldn't check out {head[:10]} cleanly (`git worktree add --detach` failed: {e}): retry from a healthy git checkout")
+            block(f"`{tool_name}` couldn't check out {head[:10]} cleanly (`git worktree add --detach` failed: {e}): retry from a healthy git checkout")
         if add.returncode != 0:
-            block(f"`sloplint` couldn't check out {head[:10]} cleanly (`git worktree add --detach` exited {add.returncode}: {(add.stderr or '').strip()[:200]}): retry from a healthy git checkout")
-        cmd = [sloplint, '--diff', f'{base}..{head}', '--fail-on', 'error', wt]
+            block(f"`{tool_name}` couldn't check out {head[:10]} cleanly (`git worktree add --detach` exited {add.returncode}: {(add.stderr or '').strip()[:200]}): retry from a healthy git checkout")
+        cmd = [sloplint, '--diff', f'{base}..{head}', *fail_args, wt]
         try:
             with open(out_p, 'wb') as fout, open(err_p, 'wb') as ferr:
                 r = subprocess.run(cmd, stdout=fout, stderr=ferr, timeout=30)
         except OSError as e:
-            block(f"`sloplint` at `{sloplint}` failed to start ({e}): reinstall https://github.com/nitedani/sloplint or check execute permissions and retry")
+            block(f"`{tool_name}` at `{sloplint}` failed to start ({e}): reinstall https://github.com/nitedani/slopzero or check execute permissions and retry")
         except subprocess.TimeoutExpired:
             repro = (f"wt=$(mktemp -d) && git -C {shlex.quote(top)} -c core.hooksPath=/dev/null worktree add --detach \"$wt\" {head} "
-                     f"&& {shlex.quote(sloplint)} --diff {base}..{head} --fail-on error \"$wt\"; git -C {shlex.quote(top)} worktree remove --force \"$wt\"")
-            block(f"`sloplint` timed out after the 30 s linter limit on `{base[:10]}..{head[:10]}`: run `{repro}` to fix any errors or narrow `.sloplint.toml` exclusions; the retry must finish within the 30 s linter timeout")
+                     f"&& {shlex.quote(sloplint)} --diff {base}..{head} {' '.join(fail_args)} \"$wt\"; git -C {shlex.quote(top)} worktree remove --force \"$wt\"")
+            block(f"`{tool_name}` timed out after the 30 s linter limit on `{base[:10]}..{head[:10]}`: run `{repro}` to fix any errors or narrow `.{tool_name}.toml` exclusions; the retry must finish within the 30 s linter timeout")
         stdout_txt, stderr_txt = _read_bounded(out_p).strip(), _read_bounded(err_p).strip()
     finally:
         subprocess.run(['git', '-C', top, '-c', 'core.hooksPath=/dev/null', 'worktree', 'remove', '--force', wt], capture_output=True, text=True)
@@ -553,9 +558,9 @@ def check_sloplint(d, repo, head, base_ref=None):
     if r.returncode != 0:
         combined = '\n'.join(x for x in (stdout_txt, f'[stderr]\n{stderr_txt}' if stderr_txt else '') if x)
         if r.returncode == 1:
-            block(f"`sloplint --diff {base[:10]}..{head[:10]}` found anti-slop errors (exit 1) before making the PR ready. Fix them from first principles (never mute with bare ignores):\n{combined}")
+            block(f"`{tool_name} --diff {base[:10]}..{head[:10]}` found anti-slop errors (exit 1) before making the PR ready. Fix them from first principles (never mute with bare ignores):\n{combined}")
         kind = f'signal {-r.returncode}' if r.returncode < 0 else f'exit {r.returncode}'
-        block(f"`sloplint --diff {base[:10]}..{head[:10]}` failed to run cleanly ({kind}, binary `{sloplint}`): check `.sloplint.toml`, `.sloplint.allow`, or reinstall `sloplint` and retry:\n{combined}")
+        block(f"`{tool_name} --diff {base[:10]}..{head[:10]}` failed to run cleanly ({kind}, binary `{sloplint}`): check `.{tool_name}.toml`, `.{tool_name}.allow`, or reinstall `{tool_name}` and retry:\n{combined}")
 
 def check_commit_identity(overrides, git_dir):
     """Commits are authored as the GitHub account that pushes them, never the global git identity (a user checkout's worktrees share its config).
@@ -1435,15 +1440,23 @@ def check(t, has_cd):
                                  "join them with `&&`, with no `;`, `||` or pipe on the record" if branch_record(repo, step) in records.values() else ''))
             check_commit_identity(overrides, repo)
             check_commit_trailer(repo, rest)
+            idx_env = {**os.environ, 'GIT_INDEX_FILE': index_copy(repo)}
             out = iter(subprocess.run(['git', '-C', repo, 'commit', '--dry-run', '--porcelain', '-z', '--untracked-files=no', *operands(rest)], capture_output=True,
-                                      text=True, stdin=subprocess.DEVNULL, env={**os.environ, 'GIT_INDEX_FILE': index_copy(repo)}).stdout.split('\0'))
-            taken, added = set(), set()
+                                      text=True, stdin=subprocess.DEVNULL, env=idx_env).stdout.split('\0'))
+            taken, added, modified = set(), set(), set()
             for x in out:  # `XY path`, X the index side the commit takes; a rename's next entry is its old path
                 if x[:1] not in ('', ' ', '?'):
                     taken |= {x[3:], *([next(out, '')] if x[0] == 'R' else [])}
                     if x[0] == 'A': added.add(x[3:])
+                    elif x[0] == 'M': modified.add(x[3:])
             merging = subprocess.run(['git', '-C', repo, 'rev-parse', '-q', '--verify', 'MERGE_HEAD'], capture_output=True).returncode == 0
-            if not merging: check_unit_specs(repo, rest, added)
+            if not merging:
+                if modified:
+                    ns = subprocess.run(['git', '-C', repo, '-c', 'core.quotePath=false', 'diff', '--cached', '--numstat', '--', *sorted(modified)],
+                                        capture_output=True, text=True, stdin=subprocess.DEVNULL, env=idx_env).stdout
+                    for a_n, d_n, p_n in re.findall(r'^(\d+)\t(\d+)\t(.+)$', ns, re.M):
+                        if int(a_n) > int(d_n): added.add(p_n)
+                check_unit_specs(repo, rest, added)
             block_drift(drift.over(repo, pending=[] if merging else sorted(taken), amend='--amend' in rest))  # a merge being made is no change
         if sub == 'add' and repo is not None and os.path.isdir(repo):  # what a `git commit` later in this command reads
             subprocess.run(['git', '-C', repo, 'add', *operands(rest)], capture_output=True, stdin=subprocess.DEVNULL, env={**os.environ, 'GIT_INDEX_FILE': index_copy(repo)})

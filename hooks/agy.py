@@ -282,10 +282,23 @@ def run(event, d):
     return errs, said
 
 
+def _json_lines(path):
+    """Parsed JSON objects from path, skipping blank or malformed lines (e.g. NUL bytes left after a crash)."""
+    out = []
+    with open(path, errors='replace') as f:
+        for l in f:
+            try:
+                v = json.loads(l)
+            except ValueError:
+                continue
+            out.append(v)
+    return out
+
+
 def settle(ev):
     """Runs the PostToolUse (or PostToolUseFailure) hooks of each queued call that has an outcome (a background command, once its
     task finished), and keeps what they said, blocks and context alike, for the model (owed)."""
-    try: waiting = [json.loads(l) for l in open(ev.pending)]
+    try: waiting = [p for p in _json_lines(ev.pending) if isinstance(p, dict) and 'step' in p]
     except OSError: return
     errs, done = [], ev.outcomes
     for p in (p for p in waiting if p['step'] in done):
@@ -304,11 +317,13 @@ def settle(ev):
 
 def owed(ev):
     """What settled checks said that the model hasn't been given yet, taken from its file."""
-    try: os.replace(ev.said, f'{ev.said}.{os.getpid()}')
+    tmp = f'{ev.said}.{os.getpid()}'
+    try: os.replace(ev.said, tmp)
     except FileNotFoundError: return []
-    with open(f'{ev.said}.{os.getpid()}') as f: said = [json.loads(l) for l in f]
-    os.remove(f'{ev.said}.{os.getpid()}')
-    return said
+    try: return _json_lines(tmp)
+    finally:
+        try: os.remove(tmp)
+        except OSError: pass
 
 
 def ended_in_text(ev):

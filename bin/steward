@@ -34,7 +34,7 @@ from t3_tasks import typed as owner_text
 
 HOME = os.path.expanduser('~')
 NOW = time.time()
-CORRECTION = re.compile(r"\b(why (?:did|didn't|are|aren't|is|isn't|not|do)|not good|that's wrong|wrong|you (?:forgot|missed|skipped)|stop|revert|undo|again\?|nem jó|miért|rossz|állj|megint)\b", re.I)
+CORRECTION = re.compile(r"\b(why (?:did|didn't|are|aren't|is|isn't|not|do)|not good|that's wrong|wrong|you (?:forgot|missed|skipped)|stop|revert|undo|again\?|slop|ugly|trash|bloat(?:ed)?|hacky|spaghetti|convoluted|cryptic|disgusted|furious|pushover|narrowest|i asked|tenaries|ternaries|bang bang|nem jó|miért|rossz|állj|megint)\b", re.I)
 PR_URL = re.compile(r'github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)')
 EVENT = re.compile(r'^### (?:FOLLOW-UP|MAINTAINER REVIEW) ([\w.-]+/[\w.-]+#\d+(?:, #\d+)*): (\S+) by .*$', re.M)  # one commit can touch several PRs: o/r#5, #6
 # a pass we owed: a linked prompt, or a refactor, simplify or review round
@@ -161,7 +161,33 @@ def logs(since):
     return sorted(p for p in paths if os.path.getmtime(p) >= since)
 
 
-def sessions(since):
+def peer_hosts(extra=()):
+    """Configured SSH targets from ~/.mergeworthy/steward-hosts (one per line, # comments ignored) plus --host flags."""
+    cfg = os.path.join(HOME, '.mergeworthy', 'steward-hosts')
+    lines = [l.split('#', 1)[0].strip() for l in read(cfg).splitlines()] if os.path.isfile(cfg) else []
+    return list(dict.fromkeys([*(l for l in lines if l), *extra]))
+
+
+def remote_sessions(host, since):
+    """Run `steward sessions --since <iso> --local-only` read-only on a peer host over SSH, prefixing each log line with `<host>:`."""
+    cmd = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', host,
+           '~/.mergeworthy/current/bin/steward', 'sessions', '--local-only', '--since', iso(since)]
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+    print(f"# peer host {host} (exit {r.returncode})")
+    if r.returncode != 0:
+        err = (r.stderr or r.stdout or '').strip().splitlines()
+        print(f"# peer host {host} unreachable: {err[-1] if err else 'unknown error'}")
+        return
+    for line in r.stdout.splitlines():
+        if line.startswith('#'):
+            continue
+        if line.startswith('    '):
+            print(f"    {host}:{line[4:]}")
+        elif line.strip():
+            print(f"{host}:{line}")
+
+
+def sessions(since, hosts=()):
     if os.path.isdir(os.path.join(HOME, '.t3', 'userdata')):
         print("# T3 threads run Claude Code, Codex or Antigravity: their logs are the ones below")
     for p in logs(since):
@@ -174,6 +200,11 @@ def sessions(since):
     for p in memory:
         about = re.search(r'^description:\s*(.*)', read(p), re.M)
         print(f"{p.replace(HOME, '~', 1)}\t{iso(os.path.getmtime(p))}\t{about.group(1) if about else ''}")
+    for host in hosts:
+        try:
+            remote_sessions(host, since)
+        except subprocess.TimeoutExpired:
+            print(f"# peer host {host} timed out after 60s")
 
 
 def gh(*args):
@@ -372,7 +403,8 @@ def main(a):
         with open(stamp, 'w') as f:  # the pass's first read: the next pass's window starts here
             f.write(iso(NOW) + '\n')
     if a[:1] == ['sessions']:
-        return sessions(epoch(since[-1]) if since else folder and last_pass(folder) or NOW - 7 * 86400)
+        hosts = () if '--local-only' in a else peer_hosts(opt('--host'))
+        return sessions(epoch(since[-1]) if since else folder and last_pass(folder) or NOW - 7 * 86400, hosts=hosts)
     if a[:1] == ['metrics'] and folder:
         return metrics(folder, epoch(since[-1]) if since else last_pass(folder) or NOW - 60 * 86400, opt('--author'))
     if a[:1] == ['round'] and folder:  # every open PR of yours an agent wrote, one watcher round (gh-watch-start --round)

@@ -2281,6 +2281,8 @@ check "the 81st changed line, a deletion, makes a new head with two rounds: r3 p
 first=$(rh_rnd rh-a-r1 "$HN"); HB=$(rh_commit a.py 81); second=$(rh_rnd rh-a-r2 "$HB"); HC=$(rh_commit a.py 5)
 check "r2 past 80 lines of r1 opens a new head: r3 on r2's fixes passes, BLOCK r4 on them" "0 0 0 2" "$first $second $(rh_rnd rh-a-r3 "$HC") $(rh_rnd rh-a-r4 "$HC")"
 check "a round with no pinned head holds only against another: pinned after unpinned and unpinned after pinned pass" "0 0 0 0 0 0" "$(rnd rh-u-r1 "Review $T/rh") $(rnd rh-u-r2 "Review $T/rh") $(rh_rnd rh-u-r3 "$HC") $(rh_rnd rh-p-r1 "$HC") $(rh_rnd rh-p-r2 "$HC") $(rnd rh-p-r3 "Review $T/rh")"
+HS1=$(rh_commit a.py 2); rs1=$(rh_rnd "rh-sha-${HS1:0:7}-r1" "$HS1"); HS2=$(rh_commit a.py 2); rs2=$(rh_rnd "rh-sha-${HS2:0:7}-r2" "$HS2"); HS3=$(rh_commit a.py 2); rs3=$(rh_rnd "rh-sha-${HS3:0:7}-r3" "$HS3")
+check "a head SHA before -r<N> shares the same loop and still hits the 2-round cap: BLOCK r3 within 80 lines" "0 0 2" "$rs1 $rs2 $rs3"
 git init -q -b main "$T/rp"; git -C "$T/rp" worktree add -q -b feat "$T/rpf"; git -C "$T/rp" worktree add -q -b cmp "$T/rpc"
 rp_commit() { seq "$3" >> "$1/$2"; git -C "$1" add "$2"; git -C "$1" commit -qm "$2"; git -C "$1" rev-parse HEAD; }  # checkout path N: the path gets N new lines
 REL=$(rp_commit "$T/rp" a.py 10); git -C "$T/rpf" reset -q --hard "$REL"; git -C "$T/rpc" reset -q --hard "$REL"; CMP=$(rp_commit "$T/rpc" c.py 30)
@@ -2377,6 +2379,10 @@ check "under T3 a review and research on antigravity at thought_level medium pas
 printf -- '- a convention\n## Who decides\n- maint merges: ~/.mergeworthy/projects/o/r.study.md\n## Agents\nEffort: medium\n' > "$HOME/.mergeworthy/projects/o/r.md"
 check "BLOCK: an unbulleted Effort line holds too: high or no option blocks, medium passes" "2 2 0" "$(aeff mcp__t3-code__delegate_task '{"target":{"options":{"reasoningEffort":"high"}}}') $(aeff mcp__t3-code__delegate_task '{}') $(aeff Agent '{"effort":"medium"}')"
 check "BLOCK: a brief naming o/r but not its project file gets that refusal and the file's Effort refusal in one message" "2 1 1" "$(aeff mcp__t3-code__delegate_task '{"task":"Review o/r#8","prompt":"Review o/r#8"}') $(grep -c 'name each project file' "$T/err") $(grep -c 'Effort: medium' "$T/err")"
+printf -- '- a convention\n## Who decides\n- maint merges: ~/.mergeworthy/projects/o/r.study.md\n## Agents\n- Implementer: claudeAgent\n' > "$HOME/.mergeworthy/projects/o/r.md"
+aimp() { python3 -c 'import json,sys,time; print(json.dumps({"tool_name":"mcp__t3-code__delegate_task","cwd":sys.argv[1],"tool_input":{"task":"You implement o/r#8 by skills/code/SKILL.md per ~/.mergeworthy/projects/o/r.md"+sys.argv[3],"role":"implementation","clientRequestId":f"ai-{time.time_ns()}",**json.loads(sys.argv[2])}}))' "$T" "$1" "$AFX" \
+  | T3CODE_THREAD_ID=th timeout 10 python3 "$R/hooks/pre-agent-dedupe.py" 2>"$T/err"; echo $?; }
+check "BLOCK: Implementer: claudeAgent under ## Agents refuses a codex implementer and lets claudeAgent pass" "2 1 0" "$(aimp '{"target":{"providerInstanceId":"codex"}}') $(grep -c 'Implementer: claudeAgent' "$T/err") $(aimp '{"target":{"providerInstanceId":"claudeAgent"}}')"
 printf -- '- a convention\n## Who decides\n- maint merges: ~/.mergeworthy/projects/o/r.study.md\n' > "$HOME/.mergeworthy/projects/o/r.md"
 # the main session reads the code itself before briefing an implementer: a Read of a file in a checkout of that repo, in its transcript
 RD="$T/x-work/rd"; git init -q "$RD"; git -C "$RD" remote add origin git@github.com:o/r.git; mkdir -p "$RD/src"; echo 'export {}' > "$RD/src/a.ts"; git -C "$RD" add src/a.ts; echo report > "$RD/verify.md"
@@ -3145,6 +3151,10 @@ check "pr-steps verify: BLOCK a round-2 report without NO BUGS with no ledger, a
 cp "$T/r2.md" "$T/r2b.md"; LR="$T/r2b.md" # r2.md is recorded on this head above
 check "pr-steps verify: BLOCK a round 2 carrying only round-1 findings without a 'Round: 2' line, or with a carried finding left open; with the line it records" "1 1 1 1 0" \
   "$(led 'R1.1 should listed: the report') $(grep -c 'closes round 1' "$T/err") $(led 'Round: 2' 'R1.1 should disputed: x' 'R2.1 nit declined: y') $(grep -c 'R1.1 should disputed: x  <- not fixed' "$T/err") $(led 'Round: 2' 'R1.1 should listed: the report')"
+# #392: a round-1 code ledger where every finding is declined: <why> closes round 1 directly; empty decline or --post still needs round 2
+cp "$T/r2.md" "$T/r1dec.md"; LR="$T/r1dec.md"
+check "pr-steps verify (#392): round-1 all-declined ledger records directly; empty declined: or --post round-1 declined still exits 1" "0 1 1" \
+  "$(led 'Round: 1' 'R1.1 should declined: synthetic getter probe') $(led 'Round: 1' 'R1.1 should declined:') $(printf 'Round: 1\nR1.1 should declined: wording\n' > "$T/ledp.md"; python3 "$R/hooks/ledger.py" --post "$T/ledp.md" "$GL" >/dev/null 2>&1; echo $?)"
 cp "$T/r2.md" "$T/r2c.md"; LR="$T/r2c.md"
 check "BLOCK: pr-steps verify with a code loop's blocker closed as fixed in r3, which only a post's ledger takes" "1 1" "$(led 'Round: 3' 'R2.1 blocker fixed in r3') $(grep -c 'open blocker' "$T/err")"
 # a finding on a post's draft closes as `fixed in <draft>.md` (relative to the ledger) while gate-pass's record holds the draft's text
@@ -6264,6 +6274,29 @@ unset OWN_PENDING PUSHED_HEADS; rm -f "$HOME/.mergeworthy/agy/c1.post"
 check "agy: its own subagents (swarm) are denied" 1 "$(agy_ev PreToolUse '{"id":"s","name":"swarm","args":{"action":"add","name":"w","brief":"b"}}' 2 | grep -c '"decision": "deny".*delegate_task')"
 check "agy: a call no hook refuses is allowed in agy's form (an empty stdout or {} would not say so)" '{"decision": "allow"} 0' "$(agt "$U" '{"type":"PLANNER_RESPONSE","tool_calls":[{"name":"run_command","args":{"CommandLine":"ls"}}]}'; agy_ev PreToolUse '{"id":"l","name":"run_command","args":{"CommandLine":"ls"}}' 2)"
 check "agy: input it can't read is denied, with exit 0 and a JSON verdict" "deny 0" "$(o=$(echo 'not json' | python3 "$R/hooks/agy.py" PreToolUse); rc=$?; printf '%s' "$o" | python3 -c 'import json, sys; print(json.load(sys.stdin)["decision"], end=" ")'; echo $rc)"
+# #390: corrupt NUL-filled lines in .post and .said are skipped, valid records kept, and .said.<pid> removed
+{ echo '{"step":999,"name":"run_command","args":{"CommandLine":"ls"},"cwd":"/tmp"}'; head -c16 /dev/zero; echo ''; } > "$HOME/.mergeworthy/agy/c1.post"
+{ echo '"valid-note"'; head -c16 /dev/zero; echo ''; } > "$HOME/.mergeworthy/agy/c1.said"
+r390_pre=$(agy_ev PreToolUse '{"id":"l","name":"run_command","args":{"CommandLine":"ls"}}' 2)
+r390_post=$(agy_ev PostInvocation "" 0)
+r390_left=$(ls "$HOME/.mergeworthy/agy/c1.said."* 2>/dev/null | wc -l)
+rm -f "$HOME/.mergeworthy/agy/c1.post" "$HOME/.mergeworthy/agy/c1.said"*
+check "agy (#390): corrupt NUL lines in .post and .said are skipped without trapping PreToolUse/PostInvocation or stranding .said.<pid>" "1 1 0" \
+  "$(printf '%s' "$r390_pre" | grep -c '"decision": "allow"') $(printf '%s' "$r390_post" | grep -c 'valid-note') $r390_left"
+# steward sessions: expanded CORRECTION detects slop/bloat frustration and ~/.mergeworthy/steward-hosts streams peer host summaries over SSH
+STH="$T/st-host"; mkdir -p "$STH/bin" "$STH/.mergeworthy/agy"
+printf '{"type":"user","timestamp":"2026-12-22T00:00:00Z","promptSource":"typed","message":{"role":"user","content":"this is bloated slop with ternaries"}}\n' > "$STH/.mergeworthy/agy/s1.jsonl"
+cat > "$STH/bin/ssh" <<'SH'
+#!/bin/sh
+printf '~/.mergeworthy/agy/remote.jsonl\t2026-12-22T00:00:00Z\t0.1h\t1 turns\tunknown tokens\to/r#1\n    ~/.mergeworthy/agy/remote.jsonl:1\tcorrection\tstop the slop\n'
+SH
+chmod +x "$STH/bin/ssh"
+printf '# peer boxes\ncollab@opensource\n' > "$STH/.mergeworthy/steward-hosts"
+r_st_out=$(HOME="$STH" PATH="$STH/bin:$PATH" python3 "$R/bin/steward" sessions --since 2026-12-21T00:00:00Z)
+r_st_loc=$(HOME="$STH" PATH="$STH/bin:$PATH" python3 "$R/bin/steward" sessions --local-only --since 2026-12-21T00:00:00Z)
+check "steward sessions: flags slop/ternaries as correction and queries ~/.mergeworthy/steward-hosts unless --local-only" "1 1 0" \
+  "$(printf '%s\n' "$r_st_out" | grep -c 'correction.*bloated slop') $(printf '%s\n' "$r_st_out" | grep -c 'collab@opensource:~/.mergeworthy/agy/remote.jsonl:1') $(printf '%s\n' "$r_st_loc" | grep -c 'collab@opensource:')"
+rm -rf "$STH"
 # a command's result reaches agy's transcript after its PostToolUse: its PostToolUse hooks run at PostInvocation, after the model's calls ran
 agt "$U" "{\"type\":\"PLANNER_RESPONSE\",\"tool_calls\":[$PUSH]}"
 agy_ev PostToolUse "{\"id\":\"g\",$(echo "$PUSH" | cut -c2-)" 2 >/dev/null; p1=$(wc -l < "$HOME/.mergeworthy/agy/c1.post")
@@ -6648,10 +6681,17 @@ mkdir -p "$GQ/examples/demo"
 echo 'test(1)' > "$GQ/src/extra.spec.ts"
 echo 'test(2)' > "$GQ/examples/demo/.test.ts"
 r_spec_blk=$(bg 'git add src/extra.spec.ts && git commit -m "add unit spec"' "$GQ"); c_spec_blk=$(grep -c 'Unit specs: restricted' "$T/err")
+r_spec_bare=$(bg 'git add src/extra.spec.ts && git commit -m "add unit spec" -m "Unit-spec: src/extra.spec.ts"' "$GQ")
 r_spec_e2e=$(bg 'git add examples/demo/.test.ts && git commit -m "add e2e"' "$GQ")
 r_spec_ok=$(bg 'git add src/extra.spec.ts && git commit -m "add unit spec" -m "Unit-spec: src/extra.spec.ts — pure parser algorithm"' "$GQ")
+git -C "$GQ" add src/extra.spec.ts && git -C "$GQ" -c user.name=t -c user.email=t@t commit -qm "seed spec"
+printf 'test(1)\ntest(2)\ntest(3)\n' > "$GQ/src/extra.spec.ts"
+r_spec_mod_blk=$(bg 'git add src/extra.spec.ts && git commit -m "expand spec"' "$GQ")
+r_spec_mod_ok=$(bg 'git add src/extra.spec.ts && git commit -m "expand spec" -m "Unit-spec: src/extra.spec.ts — new parser branch"' "$GQ")
+: > "$GQ/src/extra.spec.ts"
+r_spec_shrink=$(bg 'git add src/extra.spec.ts && git commit -m "trim spec"' "$GQ")
 rm -rf "$WFQ"
-check "pre-bash-guard: BLOCK new unit spec under Unit specs: restricted (#326), allow examples/.test.ts e2e and full-path Unit-spec: trailer" "2 1 0 0" "$r_spec_blk $c_spec_blk $r_spec_e2e $r_spec_ok"
+check "pre-bash-guard: BLOCK new/expanded unit spec and path-only Unit-spec: under Unit specs: restricted (#326/#393), allow e2e, justified trailer and shrinking spec" "2 1 2 0 0 2 0 0" "$r_spec_blk $c_spec_blk $r_spec_bare $r_spec_e2e $r_spec_ok $r_spec_mod_blk $r_spec_mod_ok $r_spec_shrink"
 # PR size tripwire: >100 changed files on gh pr ready blocked without Size waiver: in THIS checkout's scope.md, allowed with it
 WFSZ="$HOME/.mergeworthy/work/sz-test"; GSZ="$WFSZ/repo"; mkdir -p "$GSZ/src"; git -C "$GSZ" init -q -b main; echo a > "$GSZ/src/a.ts"; git -C "$GSZ" add -A; git -C "$GSZ" -c user.name=t -c user.email=t@t commit -qm a
 git -C "$GSZ" update-ref refs/remotes/origin/main HEAD; git -C "$GSZ" checkout -q -b big
@@ -6745,8 +6785,19 @@ r_sl_off=$(sl_ready fail off "$T/sl3.err")
 calls_after_off=$(wc -l < "$T/sl.calls")
 python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["baseRefName"]="missing-base"; json.dump(d,open(p,"w"))' "$FX/pr_view_6"
 r_sl_nobase=$(sl_ready pass '' "$T/sl4.err"); c_sl_nobase=$(grep -c '+refs/heads/missing-base:refs/remotes/upstream/missing-base' "$T/sl4.err")
+python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["baseRefName"]="stack-base"; json.dump(d,open(p,"w"))' "$FX/pr_view_6"
+rm -f "$T/slbin/sloplint"
+cat > "$T/slbin/slopzero" <<'SH'
+#!/bin/sh
+[ "$1" = "--diff" ] && [ "$2" = "$WANT_RANGE" ] && [ "$3" = "--fail-on" ] && [ "$4" = "p1" ] && [ "$5" = "--format" ] && [ "$6" = "text" ] && [ -f "$7/src/a.ts" ] || { echo "bad slopzero args: $*"; exit 2; }
+if [ "${FAKE_SL:-fail}" = fail ]; then echo "P1 blockers: 1 (floating-promise: 1)"; exit 1; fi
+echo "0 findings"; exit 0
+SH
+chmod +x "$T/slbin/slopzero"
+r_sz_fail=$(sl_ready fail '' "$T/sz1.err"); c_sz_fail=$(grep -c 'floating-promise' "$T/sz1.err")
+r_sz_ok=$(sl_ready pass '' "$T/sz2.err")
 rm -rf "$WFSL" "$T/slbin" "$T/sl.calls"
-check "pre-bash-guard: bare fork gh pr ready runs sloplint on hookless detached commit vs upstream stack-base, blocks on exit 1/2/missing base, passes on exit 0, skips on MERGEWORTHY_SLOPLINT=off" "2 1 2 1 0 0 3 3 2 1" "$r_sl_blk $c_sl_blk $r_sl_cfg $c_sl_cfg $r_sl_ok $r_sl_off $calls_before_off $calls_after_off $r_sl_nobase $c_sl_nobase"
+check "pre-bash-guard: bare fork gh pr ready runs sloplint/slopzero on hookless detached commit vs upstream stack-base, blocks on exit 1/2/missing base, passes on exit 0, skips on MERGEWORTHY_SLOPLINT=off" "2 1 2 1 0 0 3 3 2 1 2 1 0" "$r_sl_blk $c_sl_blk $r_sl_cfg $c_sl_cfg $r_sl_ok $r_sl_off $calls_before_off $calls_after_off $r_sl_nobase $c_sl_nobase $r_sz_fail $c_sz_fail $r_sz_ok"
 # #212: stop-lint refuses excusing an unchanged defect because main behaves the same, allows ordinary reports and tracked/outside-goal lines
 sl_212() { python3 -c 'import json,sys
 print(json.dumps({"type":"user","message":{"content":"status?"}}))

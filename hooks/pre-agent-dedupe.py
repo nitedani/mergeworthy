@@ -108,8 +108,8 @@ class Kinds:
         # Two rounds per loop on one head (delegate §Review rounds): a review round `<loop>-r<N>`, maybe followed by the date or head SHA
         # the reuse block below asks for, once the heads its brief pins show the branch hasn't moved since two earlier rounds of its loop, is refused;
         # a post's review is refused only once gate-pass's own check (review_launch.answers) already passes every draft it reviews
-        rnd = re.fullmatch(r'(.+)-r(\d+)', re.sub(r'(-\d{4}-\d{2}-\d{2}|-[0-9a-f]{7,40})+$', '', req.round_name))
-        self.round = (rnd[1], int(rnd[2])) if rnd else None
+        rnd = re.fullmatch(r'(.+)-r(\d+)', re.sub(r'(-\d{4}-\d{2}-\d{2}|-(?=[0-9a-f]*\d)[0-9a-f]{7,40})+$', '', req.round_name))
+        self.round = (re.sub(r'(?:-\d{4}-\d{2}-\d{2}|-(?=[0-9a-f]*\d)[0-9a-f]{7,40})+$', '', rnd[1]), int(rnd[2])) if rnd else None
         self.review = bool(rnd and (req.role == 'review' or not req.role and re.search(r'\bexactly (CLEAN|NO BUGS)\b', brief)))
         # a post's review: a gate review of a named draft whose brief asks for no code verdict (a small review's pr-body.review.out comes with one)
         self.post_review = self.review and bool(reviewed_drafts(brief)) and not re.search(r'\b(NO BUGS|MERGE AS IS)\b', own_brief)
@@ -427,6 +427,10 @@ for pf in sorted({os.path.expanduser('~/.mergeworthy/projects/' + r + '.md') for
         sys.stderr.write(f"BLOCKED: {pf}'s `## Agents` says `Effort: {want[1]}`: launch with effort {want[1]} (the Agent tool's `effort`, "
                          f"delegate_task's target.options `effort` for Claude, `reasoningEffort` for Codex or `thought_level` for Antigravity), not "
                          + (f"{req.effort}.\n" if req.effort else "the harness's default.\n"))
+        refused()
+    imp = re.search(r'^(?:[-*] +)?Implementer: *(\S+)', sec[1], re.M) if sec else None
+    if imp and k.builds and delegated and imp[1].lower() not in {d.lower() for d in drivers}:
+        sys.stderr.write(f"BLOCKED: {pf}'s `## Agents` says `Implementer: {imp[1]}`: launch this implementer on {targets(imp[1])} (delegate step 2).\n")
         refused()
 approach = brief_approach() if k.builds else None
 if approach and not approach[2]:

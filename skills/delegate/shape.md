@@ -14,7 +14,7 @@ The main session starts the reviewer `delegate §Reviewers` names.
 
 ```
 You shape <PR>: `git diff <base> <head>`, in <worktree>; everything in it, tests included. Reading order, slice by slice: <the slices' file lists, or none>.
-The project file: <project file path>. The invariants and settled picks: <decisions/*.md>; keep them intact.
+The project file: <project file path>. Invariants and settled picks: <decisions/*.md>. User scope cuts & taste rules: <quoted from chat/scope.md/project file, or none>.
 Evidence: <the verifier's and reviewer's reports>.
 First read ~/.mergeworthy/current/skills/code/SKILL.md §Phantom gate, §Docs are a claim and §No regressions in full; your shape report starts with `## Standards read`, the first sentence of each copied.
 Read with git at the pinned SHAs; run specs only in your own worktree under <work folder>, removed when done; don't build or run <shared apps>.
@@ -29,11 +29,11 @@ Step 1, cut what shouldn't exist. Check every line of code §Checklist. Each fin
 
 Step 2, reshape what stays: the prompt below, the user's text, unchanged in every repo whatever the project file says.
 
-Step 3, rate every file and function old ⇒ new: verify each implementation (behavior preserved, mutation probes still red, comments true), and say whether each decline holds.
+Step 3, rate every file and function old ⇒ new: verify each implementation (behavior preserved, mutation probes still red, comments true), and say whether each decline holds. Rate a file below 8 for speculative growth, a manual stack replacing recursion without a measured realistic overflow, or violating the quoted taste rules (else use code §Checklist #11).
 
 <Round 2: the previous report <path>, the ledger <path>, the commits since <list>: all three steps on the rows they touched; rate every other row afresh (old ⇒ new, never '=' or 'unchanged since'); only a blocker, regression or rating naming a flaw counts, the rest under `## Dropped`.>
 
-Write <report path>: step 1's findings (ranked by full-diff impact, never recency), DELETE-NOW first, then FIX, FILL, DELETE-CAREFULLY, OWNER-DECISION; `## Root cause` (code §Root cause): each workaround's `path:line` and upstream link, or `- none`, then `Pre-1.0 shims: none`; `## 10-second pass` (code §Checklist #11): class findings or `- none`; `## Deleted assertions` (if any base assertion was removed): `- <file>: <why>`; the mechanism census (including the project file's `## Banned patterns`); step 2's ratings and ✅ coverage list; step 3's old ⇒ new ratings, a row per file and function (aim 9+ on library code), prior findings' closure; an honest-positive statement. A rating naming a flaw is a finding with its disposition. End with CLEAN only when every finding is fixed, declined or an OWNER-DECISION, no row is below 8, and nothing behavior-preserving worth its price remains.
+Write <report path>: step 1's findings (ranked by full-diff impact, never recency), DELETE-NOW first, then FIX, FILL, DELETE-CAREFULLY, OWNER-DECISION; `## Root cause` (code §Root cause): each workaround's `path:line` and upstream link, or `- none`, then `Pre-1.0 shims: none`; `## 10-second pass` (code §Checklist #11): class findings or `- none`; `## Deleted assertions` (if any base assertion was removed): `- <file>: <why>`; the mechanism census (including the project file's `## Banned patterns`); step 2's ratings and ✅ coverage list; step 3's old ⇒ new ratings, a row per file and function (aim 9+ on library code), prior findings' closure; name one choice worth keeping and why (or say none). A rating naming a flaw is a finding with its disposition. End with CLEAN only when every finding is fixed, declined or an OWNER-DECISION, no row is below 8, and nothing behavior-preserving worth its price remains.
 Final message: the path, counts per disposition, the three highest-value findings, the overall rating.
 
 <the prompt below, verbatim>

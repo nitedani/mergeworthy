@@ -26,16 +26,16 @@ First read ~/.mergeworthy/current/skills/code/SKILL.md §Phantom gate, §Docs ar
 
 Base <SHA>, head <SHA>, in <worktree> (read with git show/diff at those SHAs; don't modify it). Your slice: <paths>.
 <What changed since the last pass, with the previous reports' paths, if any.>
-The project file: <project file path>. Settled decisions: <decisions/*.md and the PR body>. Rewrite, port or major bump: <what the whole PR is, its changelog, the `main` SHA to compare, or none>.
+The project file: <project file path>. Settled decisions: <decisions/*.md and the PR body>. User scope cuts & taste rules: <quoted from chat/scope.md/project file, or none>. Rewrite, port or major bump: <what the whole PR is, its changelog, the `main` SHA to compare, or none>.
 
 What counts:
-- through realistic usage (code §Phantom gate), the head behaves wrongly where a user sees it: a regression against base, an incomplete fix for its commit's scenario, new code that behaves unlike the platform behavior it reproduces, or a bug/UX issue in an edited function (base included; elsewhere goes under `## Outside this change`). API misuse goes by `code §Earn every line`. Silent wrong data where base threw is a bug, never "not a regression"; so is user-visible extra cost vs base (`main`-vs-head run, code §No regressions).
-- A candidate counts only with a spec or script that fails on the head and either passes on the base (`main`, or the bottom PR for the top), demonstrates an incomplete fix, or shows a bug in a function the diff edits.
+- through realistic usage (code §Phantom gate, never synthetic fault-injection/ECMA-pathology probes or user-cut scope), the head behaves wrongly where a user sees it: a regression against base, an incomplete fix, new code unlike the platform behavior it models, or a bug/UX issue in an edited function (elsewhere goes under `## Outside this change`). API misuse goes by `code §Earn every line`. Silent wrong data where base threw is a bug; so is user-visible extra cost vs base (code §No regressions).
+- A candidate counts only with a spec or script failing on head that passes on base, shows an incomplete fix, or hits a bug in an edited function.
 
 How:
-- read each change end to end with every caller; a change that makes a function cost more (a copy, a read, an allocation) gets each caller re-read for how often it calls and whether it discards the result;
-- try the edges: <the slice's risky edges> (added to this list), each `## Recurring misses` line of the project file, and code §No regressions' bodies-and-streams bullet, in its `## Bodies and streams` form;
-- every sentence the diff adds to docs, a README, JSDoc, a changeset or a code comment is a claim: reproduce it against the head on every runtime the package ships to (code §No regressions, Sources; a claim with e2e coverage on one shipped runtime and not another is a bug in this report, so the file can't end NO BUGS), one line each under `## Claims`: `<claim> — <runtime> — <probe> — <result>`; a runtime not run is UNKNOWN, and a claim saying "every", "all" or "never" stands only when every runtime's line ran and passed. A claim, or a new export, that no test or recorded probe shows false when it is broken goes under `## Untested claims` in that line form; the file can't end NO BUGS while one stands; whether the probe becomes a test follows code §Tests;
+- read each change end to end with every caller; re-read callers of any costlier function for call frequency and discarded results;
+- try the edges: <the slice's risky edges>, each `## Recurring misses` line of the project file, and code §No regressions' `## Bodies and streams` list;
+- every behavioral sentence the diff adds to docs, a README, JSDoc or a changeset (code comments are checked by reading, never blocking `NO BUGS`) is a claim: probe it against head on every shipped runtime (code §No regressions, Sources; partial e2e across shipped runtimes is a coverage bug blocking `NO BUGS` even if passing — list covered/missing runtimes and test paths instead of a failing repro), one line each under `## Claims`: `<claim> — <runtime> — <probe> — <result>` (unrun runtime: `UNKNOWN`; "every"/"all"/"never" needs all runtimes passing). Any such claim or new export with no test or recorded probe failing when broken goes under `## Untested claims`, blocking `NO BUGS`; whether the probe becomes a test follows code §Tests;
 - when the change handles one case of a mechanism (method, status, adapter or runtime), probe its sibling cases: one the PR should cover is an incomplete fix; any other goes under `## Outside this change`. When one read method delegates to another (`text()`/`json()` via `arrayBuffer()`), read both across every runtime and adapter and probe differences (`rawBody`, encoding, `bodyUsed`, errors);
 - a probe re-run from an earlier pass takes its expected value by code §Tests, never from the last head's output;
 - when the brief names a rewrite, port or major bump: run what users see through your slice (pages per role, routes, responses, emails, seeds) on that `main` SHA and the head and diff them; a difference no settled decision names is a regression; probe each breaking change its changelog lists;
@@ -47,7 +47,7 @@ Write <work folder>/<name>.md, exhaustively:
 - when the diff changes an existing API, option or default, `## Behavior & Default Changes`: table `| Surface | Base | Head | Authorized by |` (an unrequested row is a bug);
 - `## Deleted assertions` (whenever the diff removes any base assertion): `- <file>: <why>`;
 - then, under `## Dropped`, every candidate you tried and dropped, each one list item `- <candidate>: <why>`; the main session adds `RULED: <candidate>: <ruling>` under each before `pr-steps verify` records the file (converge step 1);
-- if no bug counts, what you tried under `## Tried` (with the fix's `Reproduction:` line where code §Tests removes its test), then a last line NO BUGS.
+- if no bug counts and `## Untested claims` is empty, what you tried under `## Tried` (with the fix's `Reproduction:` line where code §Tests removes its test), then a last line `NO BUGS`.
 
-Final message: the count and one line each, then each reproduced-and-dropped candidate, one line each; exactly NO BUGS only when both lists are empty.
+Final message: the count and one line each for bugs and untested claims, then each reproduced-and-dropped candidate, one line each; exactly `NO BUGS` only when all three lists are empty.
 ```
