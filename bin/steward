@@ -17,7 +17,7 @@ that `round` writes <folder>'s watcher files, `metrics` appends its records to <
   tokens, turns, hours, the PRs they name, and each message the owner typed since --since (Codex's archived logs too), with its line, marked `correction` when it likely
   corrects the agent, else `turn`; then the feedback memory files (~/.claude/projects/*/memory/feedback_*.md) written since. Paths relative to ~.
 - shipped: each review ledger (delegate §Review rounds) of a work folder written in the same window, here and on each peer host:
-  `<host>:<path>\t<fixed>\t<declined>\t<listed>\t<the PRs it links, else the commits its findings were fixed in>`, ending `accepted-all` when it has 2+ findings, every one fixed in a commit.
+  `<host>:<path>\t<fixed>\t<declined>\t<listed>\t<the PRs it links, else the commits its findings were fixed in>`, ending `accepted-all` when it has 2+ findings, every one fixed, one at least in a commit.
 - metrics: the PRs the author opened (default: each github.com account gh is logged in to; of the active one's, only those whose body
   starts with an agent's badge) settled (merged or closed)
   since --since (default: the time on the last line of <folder>/passes.txt, the last pass's first read, else 60 days), in the window as long before it, and still open:
@@ -220,7 +220,7 @@ def shipped(since, hosts=(), here=''):
             rows = [m[3] for m in map(FINDING.match, text.splitlines()) if m]
             n = {k: sum(o.startswith(k) for o in rows) for k in ('fixed in', 'declined:', 'listed:')}
             shas = [m[1] for o in rows if (m := re.match(r'fixed in ([0-9a-f]{7,40})\b', o))]
-            flag = '\taccepted-all' if len(rows) >= 2 and len(shas) == len(rows) else ''
+            flag = '\taccepted-all' if len(rows) >= 2 and n['fixed in'] == len(rows) and shas else ''
             prs = sorted({f"{r}#{num}" for r, num in PR_URL.findall(text)}) or sorted(set(shas))
             print(f"{here}{p.replace(HOME, '~', 1)}\t{n['fixed in']}\t{n['declined:']}\t{n['listed:']}\t{' '.join(prs)}{flag}")
     for host in hosts:

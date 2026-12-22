@@ -353,9 +353,10 @@ check "shipped: a ledger with a finding not fixed, disputed mid-round, isn't acc
   "~/.mergeworthy/work/c/drafts/disputed.ledger.md	0	0	0	|~/.mergeworthy/work/c/drafts/half.ledger.md	1	0	0	abc1234" "$(rows c)"
 printf 'R1.1 should fixed in abc1234: one\nR1.2 should fixed in def5678: two\n' > "$C/drafts/verify-x.ledger.md"
 printf 'R1.1 should fixed in r2\nR1.2 should fixed in r2\n' > "$C/drafts/pr-body.ledger.md"
+printf 'R1.1 should fixed in abc1234: code\nR1.2 should fixed in pr-body.md: body\n' > "$C/drafts/fresh-x.ledger.md"
 out=$(python3 "$R/bin/steward" shipped --local-only --since "$day")
-check "shipped: a ledger linking no PR names the commits its findings were fixed in; a post's ledger, fixed in later rounds, names none and is no accepted-all" \
-  "~/.mergeworthy/work/c/drafts/disputed.ledger.md	0	0	0	|~/.mergeworthy/work/c/drafts/half.ledger.md	1	0	0	abc1234|~/.mergeworthy/work/c/drafts/pr-body.ledger.md	2	0	0	|~/.mergeworthy/work/c/drafts/verify-x.ledger.md	2	0	0	abc1234 def5678	accepted-all" "$(rows c)"
+check "shipped: a ledger linking no PR names the commits its findings were fixed in, a body fix beside them too; a post's ledger, fixed in later rounds, names none and is no accepted-all" \
+  "~/.mergeworthy/work/c/drafts/disputed.ledger.md	0	0	0	|~/.mergeworthy/work/c/drafts/fresh-x.ledger.md	2	0	0	abc1234	accepted-all|~/.mergeworthy/work/c/drafts/half.ledger.md	1	0	0	abc1234|~/.mergeworthy/work/c/drafts/pr-body.ledger.md	2	0	0	|~/.mergeworthy/work/c/drafts/verify-x.ledger.md	2	0	0	abc1234 def5678	accepted-all" "$(rows c)"
 mkdir -p "$T/oldbin" "$T/downbin"
 printf '#!/bin/sh\necho "steward round <folder> | owed | sessions" >&2\necho "  more usage" >&2\nexit 1\n' > "$T/oldbin/ssh"; printf '#!/bin/sh\necho "ssh: connect to host peer port 22: Connection refused" >&2\nexit 255\n' > "$T/downbin/ssh"; chmod +x "$T/oldbin/ssh" "$T/downbin/ssh"
 check "shipped: a reachable peer whose steward fails says so with its exit code and first error line; one ssh can't reach is unreachable" \
