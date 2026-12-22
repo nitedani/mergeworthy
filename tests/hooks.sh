@@ -6940,5 +6940,14 @@ c107=$(grep -c 'reply with one short line' "$R/hooks/stop-lint.py")
 rm -rf "$WFB2"
 check "Batch 2 hooks & bins: trailing comment (#319), .mdx carry (#264), non-rating shape table (#387), loc-breakdown (#159), bisect worktree (#153), mem guard (#284), GENUINE-FORK vs user decision (#224), check-in line (#107)" "0 0 0 0 2 0 2 0 2 1 1" \
   "$r319 $r264 $r387 $r159 $r153_blk $r153_ok $r284_blk $r284_ok $r224 $c224 $c107"
+# pre-agent-dedupe: a brief of a work folder whose scope.md records user decisions quotes each (# user decision lines, bullets under a user decisions heading)
+UD="$HOME/.mergeworthy/work/ud-task"; mkdir -p "$UD/drafts"
+printf 'Tier: S, because test\n- [ ] review the serializer # user decision 2026-12-22: "drop non promise support, no thenable"\n\n## Standing user decisions & taste rules\n- Room stays one class\n- no compat shims for 0.x\n\n## Notes\n- the CI lane is slow\n' > "$UD/scope.md"
+ud() { python3 -c 'import json,sys; print(json.dumps({"tool_name":"mcp__t3-code__delegate_task","cwd":sys.argv[1],"session_id":"sUD","tool_input":{"task":sys.argv[2],"title":sys.argv[3],"role":sys.argv[4]}}))' "$T" "Follow $UD/drafts/$1.prompt.md exactly." "ud $1 $2" "$2" | python3 "$R/hooks/pre-agent-dedupe.py" 2>"$T/err" >/dev/null; echo $?; }
+printf 'Review the serializer diff.\n' > "$UD/drafts/bare.prompt.md"
+printf 'Review the serializer diff.\nUser decisions: "drop non promise support,\nno thenable"; Room stays one class; no compat shims for 0.x.\n' > "$UD/drafts/quoted.prompt.md"
+check "BLOCK: a brief from a work folder whose scope.md records user decisions, naming each it leaves out; quoting them all (wrapped too) or a research launch passes" "2 3 0 0 0" \
+  "$(ud bare review) $(grep -cE '^("drop non promise support, no thenable"|Room stays one class|no compat shims for 0.x)$' "$T/err") $(grep -c 'CI lane' "$T/err") $(ud quoted review) $(ud bare research)"
+rm -rf "$UD"
 rm -rf "$T"
 echo "failures: $fails"; [ "$fails" = 0 ]

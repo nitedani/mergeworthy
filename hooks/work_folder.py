@@ -55,6 +55,17 @@ def task_of(path):
     return next((c for c in cands if os.path.isfile(os.path.join(c, 'scope.md'))), cands[0] if cands else None)
 
 
+def decisions(scope):
+    """The user decisions a scope.md's text records: what follows `# user decision <date>:` on a line, and each bullet under a
+    heading naming user decisions (`## Standing user decisions & taste rules`)."""
+    out, under = [], False
+    for l in scope.splitlines():
+        if m := re.search(r'#\s*user decision[^:\n]*:\s*(.+)$', l, re.I): out.append(m[1].strip())
+        elif h := re.match(r'#+\s', l): under = 'user decision' in l[h.end():].lower()
+        elif under and (b := re.match(r'\s*[-*]\s+(.*\S)', l)): out.append(b[1])
+    return out
+
+
 def watched_by(dirs, session_id, path):
     """The watch dirs (gh-watch-start) among dirs whose events reach the session acting at path: the task's work folder holding path
     (the steward's: its live dir, steward.home); outside one, the dirs whose `session` file names session_id, but the steward's (steward.quiet: it wakes only for a new mergeworthy issue).
