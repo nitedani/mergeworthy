@@ -5265,6 +5265,16 @@ ci() { # session [cwd]
 check "the check-in is per session: another session gets its own, the first not twice within 30 minutes" "2 2 0" "$(ci sess-a) $(ci sess-b) $(ci sess-a)"
 echo 1 > "$HOME/.claude/mergeworthy-stop-checkin"  # the stamp an older stop-lint shared between sessions
 check "the old shared check-in stamp file doesn't crash the per-session one" 2 "$(ci sess-c)"
+fork_tick() { # the user's reply, if any, after a fork; then a scheduled tick that ends waiting on it
+  python3 -c 'import json,sys
+say = lambda role, c: print(json.dumps({"type": role, "message": {"content": c if role == "user" else [{"type": "text", "text": c}]}}))
+say("user", "status?"); print(json.dumps({"type":"assistant","message":{"content":[{"type":"tool_use","name":"Agent","id":"a1","input":{"prompt":"x"}}]}}))
+say("assistant", "#20 is ready.\n\nGENUINE-FORK: irreversible: publish as 0.1.0, or 1.0.0; I recommend 0.1.0; regression: none")
+if sys.argv[1]: say("user", sys.argv[1]); say("assistant", "Published 0.1.0.")
+say("user", "[T3 Code: scheduled task \"x\" sent this prompt, not the user typing in this chat.]\n\nGoal check.")
+say("assistant", "3h check complete: nothing new.")' "$1" > "$T/tr.jsonl"; }
+check "a session whose last GENUINE-FORK the user hasn't answered ends a scheduled tick with no check-in; once they typed after it, the check-in is back" "0 2" \
+  "$(fork_tick ''; ci sess-d) $(fork_tick 'publish 0.1.0'; ci sess-e)"
 mv "$HOME/.t3/userdata/statev2.sqlite" "$T/state.bak"; python3 - "$HOME/.t3/userdata/statev2.sqlite" <<'EOF2'
 import sqlite3, sys
 c = sqlite3.connect(sys.argv[1])
