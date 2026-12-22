@@ -6951,5 +6951,52 @@ printf 'Review the serializer diff.\nUser decisions: "drop non promise support,\
 check "BLOCK: a brief from a work folder whose scope.md records user decisions, naming each it leaves out; quoting them all (wrapped too) or a research launch passes" "2 3 0 0 0" \
   "$(ud bare review) $(grep -cE '^("drop non promise support, no thenable"|Room stays one class|no compat shims for 0.x)$' "$T/err") $(grep -c 'CI lane' "$T/err") $(ud quoted review) $(ud bare research)"
 rm -rf "$UD"
+# ---------- root-cause & rules gates: stop-lint symptom-patch / rules self-excuse, pre-design-gate session work-folder fallback, steward CORRECTION ----------
+sl_rc() { # <text> [opened_rules: 0|1] [edited_path] [sid]
+  python3 -c 'import json,sys
+print(json.dumps({"type":"user","message":{"content":"really? read mergeworthy rules"}}))
+content=[]
+if sys.argv[2]=="1": content.append({"type":"tool_use","id":"sk1","name":"Skill","input":{"skill":"mergeworthy:rules"}})
+if sys.argv[3]: content.append({"type":"tool_use","id":"ed1","name":"Edit","input":{"file_path":sys.argv[3]}})
+if content: print(json.dumps({"type":"assistant","message":{"content":content}}))
+print(json.dumps({"type":"assistant","message":{"content":[{"type":"text","text":sys.argv[1]}]}}))' "$1" "${2:-0}" "${3:-}" > "$T/trrc.jsonl"
+  python3 -c 'import json,sys; print(json.dumps({"stop_hook_active":False,"transcript_path":sys.argv[1],"cwd":sys.argv[2],"session_id":sys.argv[3] or "s-rc"}))' "$T/trrc.jsonl" "$T" "${4:-}" \
+    | MERGEWORTHY_STOP_CHECKIN=off MERGEWORTHY_WATCHER=off python3 "$R/hooks/stop-lint.py" 2>"$T/slrc.err" >/dev/null; echo $?; }
+rc_s1=$(sl_rc "No, honestly I didn't fix it at the root yet because I patched the symptom.")
+rc_s1e=$(grep -c 'code §Root cause' "$T/slrc.err")
+rc_s2=$(sl_rc "I patched the symptom in 401de3c9, fixed in 9a8b7c6d.")
+rc_s3=$(sl_rc "> I patched the symptom\n\nslopzero v7 patched the symptom in 401de3c9.")
+rc_r1=$(sl_rc "That was my own shortcut, not a broken plugin or missing rule." 1)
+rc_r1e=$(grep -c 'mergeworthy:rules step 2' "$T/slrc.err")
+rc_r2=$(sl_rc "That was my own shortcut, not a missing rule. Filed nitedani/mergeworthy#401." 1)
+rc_r3=$(sl_rc "That was purely my own miss." 1 "/tmp/repo/AGENTS.md")
+rc_r4=$(sl_rc "That was purely my own miss." 0)
+# pre-design-gate: Tier L session work folder enforced on checkout outside ~/.mergeworthy/work/, ignored for unrelated repo
+WFEXT="$HOME/.mergeworthy/work/ext-sota"; EXT1="$T/slopzero"; EXT2="$T/other-repo"
+mkdir -p "$WFEXT" "$EXT1" "$EXT2"
+printf 'Tier: L, because slopzero redesign\n- [ ] fix slopzero\n' > "$WFEXT/scope.md"
+printf 'sid-ext\n' > "$WFEXT/session"
+for d_ in "$EXT1" "$EXT2"; do
+  git -C "$d_" init -q -b fix-ext
+  printf 'x\n' > "$d_/a.rs"
+  git -C "$d_" add a.rs && git -C "$d_" -c user.name=t -c user.email=t@t commit -qm init
+  (cd "$d_" && bash "$R/bin/pr-steps" preflight 'none, because cli' >/dev/null && bash "$R/bin/pr-steps" approach "$T/approach.md" >/dev/null)
+done
+dg_ext() { python3 -c 'import json,sys; print(json.dumps({"tool_name":"Edit","tool_input":{"file_path":sys.argv[1]+"/a.rs"},"cwd":sys.argv[1],"session_id":"sid-ext"}))' "$1" | python3 "$R/hooks/pre-design-gate.py" 2>"$T/dgext.err" >/dev/null; echo $?; }
+rc_dg1=$(dg_ext "$EXT1"); rc_dg1e=$(grep -c 'prior-art.md' "$T/dgext.err")
+rc_dg2=$(dg_ext "$EXT2")
+mkdir -p "$WFEXT/decisions"; : > "$WFEXT/prior-art.md"; : > "$WFEXT/decisions/d.md"
+rc_dg3=$(dg_ext "$EXT1")
+rm -rf "$WFEXT" "$EXT1" "$EXT2"
+rc_stw=$(python3 - "$R/bin/steward" <<'PY'
+import importlib.machinery, importlib.util, sys
+loader = importlib.machinery.SourceFileLoader("stw_mod", sys.argv[1])
+spec = importlib.util.spec_from_loader("stw_mod", loader)
+m = importlib.util.module_from_spec(spec); loader.exec_module(m)
+print(sum(bool(m.CORRECTION.search(s)) for s in ("really?", "again?", "you patched the symptom", "fix it at the root", "is the plugin setup broken?")), int(bool(m.CORRECTION.search("looks good"))))
+PY
+)
+check "root-cause & rules gates: stop-lint symptom-patch & rules self-excuse, pre-design-gate session work-folder fallback, steward CORRECTION" "2 1 0 0 2 1 0 0 0 2 1 0 0 5 0" \
+  "$rc_s1 $rc_s1e $rc_s2 $rc_s3 $rc_r1 $rc_r1e $rc_r2 $rc_r3 $rc_r4 $rc_dg1 $rc_dg1e $rc_dg2 $rc_dg3 $rc_stw"
 rm -rf "$T"
 echo "failures: $fails"; [ "$fails" = 0 ]

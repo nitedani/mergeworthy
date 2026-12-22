@@ -40,6 +40,39 @@ def of(path):
     return os.path.join(root, p[len(root) + 1:].split('/')[0]) if p.startswith(root + '/') else None
 
 
+def for_session_repo(session_id, top):
+    """A work folder under ROOT whose `session` file names session_id and whose scope.md mentions top's repo slug or folder name,
+    so a session working on a checkout outside ROOT still enforces its task's scope.md."""
+    if not session_id or not os.path.isdir(ROOT):
+        return None
+    url = git(top, 'remote', 'get-url', 'origin').stdout.strip()
+    slug = m.group(1).lower() if (m := GITHUB.search(url)) else ''
+    name = os.path.basename(os.path.realpath(top)).lower()
+    tokens = list(dict.fromkeys(t for t in (slug, slug.split('/')[-1] if slug else '', name) if len(t) >= 3))
+    if not tokens:
+        return None
+    try:
+        entries = sorted(os.scandir(ROOT), key=lambda e: e.name)
+    except OSError:
+        return None
+    for e in entries:
+        if not e.is_dir():
+            continue
+        try:
+            sid = open(os.path.join(e.path, 'session')).read().strip()
+        except OSError:
+            continue
+        if sid != session_id:
+            continue
+        try:
+            scope = open(os.path.join(e.path, 'scope.md'), errors='replace').read().lower()
+        except OSError:
+            continue
+        if any(re.search(rf'(?<![\w/.-]){re.escape(t)}(?![\w.-])', scope) for t in tokens):
+            return e.path
+    return None
+
+
 def task_of(path):
     """The task's work folder holding path: ~/.mergeworthy/work/<task>/; before that layout, the nearest <name>-work/ above it, or
     the <prefix>-work/ beside the checkout it is in (`fu185-work/` beside `fu185-gps-fix/`); None when there is none."""
