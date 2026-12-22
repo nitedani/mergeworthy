@@ -263,7 +263,7 @@ check "done: an owner turn typed after the pass's first read, before done, is in
 ST=$(cat "$S/pass-read"); PATH="$T/bin:$PATH" python3 "$R/bin/steward" done "$S" $'merged two PRs\nreviewed one'  # the check above was this pass's first read
 check "done: a two-line summary is written on one line, so the stamped time stays the next window's start" "1|$ST merged two PRs reviewed one" "$(python3 "$R/bin/steward" sessions "$S" | grep -c "^# feedback memory written since $ST:")|$(tail -1 "$S/passes.txt")"
 # round: gh-watch-start --round on the folder with each open PR of yours (steward_line adds the mergeworthy repo for a declared folder)
-SB="$T/sbin"; mkdir -p "$SB" "$T/hooks"; cp "$R/bin/steward" "$SB/"; cp "$R/hooks/gh_common.py" "$R/hooks/agy.py" "$R/hooks/steward.py" "$R/hooks/t3_tasks.py" "$R/hooks/session_catalog.py" "$R/hooks/ledger.py" "$T/hooks/"; printf '#!/bin/sh
+SB="$T/sbin"; mkdir -p "$SB" "$T/hooks"; cp "$R/bin/steward" "$SB/"; cp "$R/hooks/gh_common.py" "$R/hooks/agy.py" "$R/hooks/steward.py" "$R/hooks/t3_tasks.py" "$R/hooks/session_catalog.py" "$R/hooks/ledger.py" "$R/hooks/threads_file.py" "$T/hooks/"; printf '#!/bin/sh
 echo "$@" > "%s/args"
 ' "$T" > "$SB/gh-watch-start"; chmod +x "$SB/gh-watch-start"
 printf '#!/bin/sh
@@ -355,6 +355,12 @@ D="$HOME/.mergeworthy/work/d"; mkdir -p "$D/drafts/12"; printf 'o/r\nx/y\n' > "$
 out=$(python3 "$R/bin/steward" shipped --local-only --since "$day")
 check "shipped: a ledger under drafts/<N>/ names PR #N of its folder's repo, of several the one whose thread N it watches; one beside a PR body under drafts/<branch>/ names repo@branch; an issue post's names none" \
   "x/y#12|o/r#12|o/r@fix-x|" "$(echo "$out" | grep -F 'work/d/drafts/12/' | cut -f5)|$(echo "$out" | grep -F 'work/c/drafts/12/' | cut -f5)|$(echo "$out" | grep -F 'work/c/drafts/fix-x/' | cut -f5)|$(echo "$out" | grep -F 'work/c/drafts/issue/' | cut -f5)"
+P="$HOME/.mergeworthy/work/p"; mkdir -p "$P/drafts/12" "$P/drafts/fix-x"; : > "$P/repos.txt"; echo 'x/y#12  # review' > "$P/threads.txt"
+cp "$C/drafts/12/pr-body.ledger.md" "$P/drafts/12/"; cp "$C/drafts/fix-x/pr-body.ledger.md" "$C/drafts/fix-x/pr-body.md" "$P/drafts/fix-x/"
+Q="$HOME/.mergeworthy/work/q"; mkdir -p "$Q/drafts/12"; echo 'o/r all' > "$Q/repos.txt"; echo 'x/y 12' > "$Q/threads.txt"; cp "$C/drafts/12/pr-body.ledger.md" "$Q/drafts/12/"
+out=$(python3 "$R/bin/steward" shipped --local-only --since "$day")
+check "shipped: once a post drops the bare repos.txt line, the thread threads.txt lists (any form) names the PR, ahead of another watched repo; a branch takes that sole repo" \
+  "x/y#12|x/y@fix-x|x/y#12" "$(echo "$out" | grep -F 'work/p/drafts/12/' | cut -f5)|$(echo "$out" | grep -F 'work/p/drafts/fix-x/' | cut -f5)|$(echo "$out" | grep -F 'work/q/drafts/12/' | cut -f5)"
 mkdir -p "$T/oldbin" "$T/downbin"
 printf '#!/bin/sh\necho "steward round <folder> | owed | sessions" >&2\necho "  more usage" >&2\nexit 1\n' > "$T/oldbin/ssh"; printf '#!/bin/sh\necho "ssh: connect to host peer port 22: Connection refused" >&2\nexit 255\n' > "$T/downbin/ssh"; chmod +x "$T/oldbin/ssh" "$T/downbin/ssh"
 check "shipped: a reachable peer whose steward fails says so with its exit code and first error line; one ssh can't reach is unreachable" \
