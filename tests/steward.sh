@@ -349,12 +349,12 @@ printf 'R1.1 should disputed: still checking\nR1.2 should disputed: waiting for 
 printf 'R1.1 should fixed in abc1234\nR1.2 should disputed: waiting for review\n' > "$C/drafts/half.ledger.md"
 out=$(python3 "$R/bin/steward" shipped --local-only --since "$day")
 check "shipped: a ledger with a finding not fixed, disputed mid-round, isn't accepted-all" "0|0" "$(echo "$out" | grep -c 'disputed.ledger.md.*accepted-all')|$(echo "$out" | grep -c 'half.ledger.md.*accepted-all')"
-printf 'o/r all  # watched whole\n' > "$C/repos.txt"; mkdir -p "$C/drafts/12" "$C/drafts/issue"
-printf 'R1.1 should fixed in abc1234\nR1.2 should fixed in abc1234\n' | tee "$C/drafts/12/pr-body.ledger.md" > "$C/drafts/issue/issue.ledger.md"
+printf 'o/r all  # watched whole\n' > "$C/repos.txt"; mkdir -p "$C/drafts/12" "$C/drafts/issue" "$C/drafts/fix-x"
+printf 'R1.1 should fixed in abc1234\nR1.2 should fixed in abc1234\n' | tee "$C/drafts/12/pr-body.ledger.md" "$C/drafts/fix-x/pr-body.ledger.md" > "$C/drafts/issue/issue.ledger.md"; touch "$C/drafts/fix-x/pr-body.md" "$C/drafts/issue/issue.md"
 D="$HOME/.mergeworthy/work/d"; mkdir -p "$D/drafts/12"; printf 'o/r\nx/y\n' > "$D/repos.txt"; echo 'x/y 12' > "$D/threads.txt"; cp "$C/drafts/12/pr-body.ledger.md" "$D/drafts/12/"
 out=$(python3 "$R/bin/steward" shipped --local-only --since "$day")
-check "shipped: a ledger under drafts/<N>/ names PR #N of its folder's repo, of several the one whose thread N it watches; an issue post's names none" \
-  "x/y#12|o/r#12|" "$(echo "$out" | grep -F 'work/d/drafts/12/' | cut -f5)|$(echo "$out" | grep -F 'work/c/drafts/12/' | cut -f5)|$(echo "$out" | grep -F 'work/c/drafts/issue/' | cut -f5)"
+check "shipped: a ledger under drafts/<N>/ names PR #N of its folder's repo, of several the one whose thread N it watches; one beside a PR body under drafts/<branch>/ names repo@branch; an issue post's names none" \
+  "x/y#12|o/r#12|o/r@fix-x|" "$(echo "$out" | grep -F 'work/d/drafts/12/' | cut -f5)|$(echo "$out" | grep -F 'work/c/drafts/12/' | cut -f5)|$(echo "$out" | grep -F 'work/c/drafts/fix-x/' | cut -f5)|$(echo "$out" | grep -F 'work/c/drafts/issue/' | cut -f5)"
 mkdir -p "$T/oldbin" "$T/downbin"
 printf '#!/bin/sh\necho "steward round <folder> | owed | sessions" >&2\necho "  more usage" >&2\nexit 1\n' > "$T/oldbin/ssh"; printf '#!/bin/sh\necho "ssh: connect to host peer port 22: Connection refused" >&2\nexit 255\n' > "$T/downbin/ssh"; chmod +x "$T/oldbin/ssh" "$T/downbin/ssh"
 check "shipped: a reachable peer whose steward fails says so with its exit code and first error line; one ssh can't reach is unreachable" \

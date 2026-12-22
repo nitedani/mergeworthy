@@ -17,7 +17,7 @@ that `round` writes <folder>'s watcher files, `metrics` appends its records to <
   tokens, turns, hours, the PRs they name, and each message the owner typed since --since (Codex's archived logs too), with its line, marked `correction` when it likely
   corrects the agent, else `turn`; then the feedback memory files (~/.claude/projects/*/memory/feedback_*.md) written since. Paths relative to ~.
 - shipped: each review ledger (delegate §Review rounds) of a work folder written in the same window, here and on each peer host:
-  `<host>:<path>\t<fixed>\t<declined>\t<listed>\t<the PRs it links, or #N of the folder's repo for one under drafts/<N>/>`, ending `accepted-all` when it has 2+ findings, every one fixed.
+  `<host>:<path>\t<fixed>\t<declined>\t<listed>\t<the PRs it links, or #N of the folder's repo for one under drafts/<N>/, <repo>@<branch> beside a drafts/<branch>/pr-body.md>`, ending `accepted-all` when it has 2+ findings, every one fixed.
 - metrics: the PRs the author opened (default: each github.com account gh is logged in to; of the active one's, only those whose body
   starts with an agent's badge) settled (merged or closed)
   since --since (default: the time on the last line of <folder>/passes.txt, the last pass's first read, else 60 days), in the window as long before it, and still open:
@@ -212,11 +212,14 @@ def sessions(since, hosts=()):
 
 
 def draft_prs(d, path):
-    """A ledger under <work folder>/drafts/<N>/ reviews PR #N of the folder's repo (repos.txt); of several, those whose thread N threads.txt lists."""
-    m = re.match(r'drafts/(\d+)/', os.path.relpath(path, d))
-    if not m:
+    """A ledger under <work folder>/drafts/<N>/ reviews PR #N of the folder's repo (repos.txt); of several, those whose thread N threads.txt lists.
+    One beside a pr-body.md under drafts/<branch>/ reviews the PR of that branch, named <repo>@<branch>."""
+    m = re.match(r'drafts/([^/]+)/', os.path.relpath(path, d))
+    if not m or not (m[1].isdigit() or os.path.isfile(os.path.join(d, 'drafts', m[1], 'pr-body.md'))):
         return set()
     repos = list(dict.fromkeys(w[0] for l in read(os.path.join(d, 'repos.txt')).splitlines() if (w := l.split('#', 1)[0].split())))
+    if not m[1].isdigit():
+        return {f"{r}@{m[1]}" for r in repos}
     watched = [r for r in repos if f"{r} {m[1]}" in read(os.path.join(d, 'threads.txt')).splitlines()]
     return {f"{r}#{m[1]}" for r in watched or (repos if len(repos) == 1 else [])}
 
