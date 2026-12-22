@@ -156,7 +156,7 @@ def register_launch():
         agent_jobs.locked_update(agent_jobs.ROUNDS, lambda rounds: rounds.setdefault(k.round[0], []).append([k.round[1], rec['heads'] if 'heads' in rec else round_heads()[1]]))
     if k.builds and (approach := rec['approach'] if 'approach' in rec else brief_approach(strict=False)):
         os.makedirs(agent_jobs.BUILT, exist_ok=True)
-        open(os.path.join(agent_jobs.BUILT, os.path.basename(approach[0])), 'w').write(approach[1])
+        open(os.path.join(agent_jobs.BUILT, os.path.basename(approach[0])), 'w').write(f"{approach[1]} {req.session or ''}")
     # an agent now runs memory-prep's brief: stop-lint's hourly repeat of the refresh order waits an hour (its folder may be gone by now)
     if ran_memory and os.path.basename(ran_memory).startswith('memory-brief-') and os.path.isdir(os.path.dirname(ran_memory)):
         open(os.path.join(os.path.dirname(ran_memory), '.memory-order-repeated'), 'w').close()
@@ -441,8 +441,9 @@ for pf in sorted({os.path.expanduser('~/.mergeworthy/projects/' + r + '.md') for
 approach = brief_approach() if k.builds else None
 if approach and not approach[2]:
     built = os.path.join(agent_jobs.BUILT, os.path.basename(approach[0]))
-    last = open(built).read().strip() if os.path.isfile(built) else ''
-    if last >= approach[1]:
+    last, by = (open(built).read().split() + ['', ''])[:2] if os.path.isfile(built) else ('', '')
+    batch = req.session and by == req.session and last == approach[1] and time.time() - os.path.getmtime(built) < 600  # launched with that build
+    if last >= approach[1] and not batch:
         sys.stderr.write(f"BLOCKED: this PR's last build was briefed on the approach recorded {last}, and this brief names no newer one. A changed "
                          "approach is rated and recorded first (mergeworthy:pull-request step 5); the same approach says so: "
                          "`Approach: <path> (unchanged: <why, in one line>)`\n")

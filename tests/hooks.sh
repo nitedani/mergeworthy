@@ -2409,8 +2409,8 @@ check "a brief with a // TODO line, a session that ran cat //, and both (#87), l
   "$(cd "$T" && ag "$T" $'Review o/r#8 per ~/.mergeworthy/projects/o/r.md\n// TODO' review) $(cd "$T" && agt "$B" "$T/tr-root.jsonl") $(cd "$T" && agt "$B"$'\n// TODO' "$T/tr-root.jsonl")"
 # pre-agent-dedupe: an implementer brief names the approach it builds, the newest record of a checkout it names; the PR's next build a newer one, or says unchanged
 AB="$T/abr"; git init -q "$AB"; git -C "$AB" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a; cp "$T/approach.md" "$T/ab1.md"; cp "$T/approach.md" "$T/ab2.md"; (cd "$AB" && bash "$R/bin/pr-steps" approach "$T/ab1.md" >/dev/null)
-abrief() { # task: the launch, then its registration, as Claude Code runs the two hooks
-  local j; j=$(python3 -c 'import json,sys,time; print(json.dumps({"tool_name":"Agent","cwd":sys.argv[1],"tool_input":{"prompt":sys.argv[2],"description":f"impl {time.time_ns()}"}}))' "$T" "$1")
+abrief() { # task: the launch, then its registration, as Claude Code runs the two hooks, in session $ABS when set
+  local j; j=$(python3 -c 'import json,os,sys,time; print(json.dumps({"tool_name":"Agent","cwd":sys.argv[1],"session_id":os.environ.get("ABS"),"tool_input":{"prompt":sys.argv[2],"description":f"impl {time.time_ns()}"}}))' "$T" "$1")
   printf '%s' "$j" | python3 "$R/hooks/pre-agent-dedupe.py" 2>"$T/err" >/dev/null; local r=$?; [ $r = 0 ] && printf '%s' "$j" | python3 "$R/hooks/pre-agent-dedupe.py" register >/dev/null 2>&1; echo $r; }
 check "BLOCK: an implementer brief with no Approach line, or one naming a file no checkout it names recorded last, naming why" "2 1 2 1" \
   "$(abrief "You implement the fix in $AB.") $(grep -c 'a line `Approach: <abs path of approach.md>`' "$T/err") $(abrief $'You implement the fix in '"$AB"$'.\nApproach: '"$T/approach.md") $(grep -c 'is not the newest `pr-steps approach` record' "$T/err")"
@@ -2423,6 +2423,10 @@ check "BLOCK: an Approach that isn't the newest record, naming each checkout's n
 AO="$T/abo"; git init -q "$AO"; git -C "$AO" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a; cp "$T/approach.md" "$T/ab3.md"; (cd "$AO" && bash "$R/bin/pr-steps" approach "$T/ab3.md" >/dev/null)
 check "any text after the Approach path: on an unbuilt record it passes; on a built one it is refused as already built, not as naming no approach; an unchanged reason inside the text counts" "0 2 1 0 0" \
   "$(abrief $'You implement the fix in '"$AO"$'.\nApproach: '"$T/ab3.md (amended: re-rated)") $(abrief $'You implement more in '"$AO"$'.\nApproach: '"$T/ab3.md (amended: re-rated)") $(grep -c 'last build was briefed on' "$T/err") $(grep -c 'a line `Approach:' "$T/err") $(abrief $'You implement the rest in '"$AO"$'.\nApproach: '"$T/ab3.md amended (unchanged: a review fix) today")"
+AD="$T/abd"; git init -q "$AD"; git -C "$AD" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a; cp "$T/approach.md" "$T/ab4.md"; (cd "$AD" && bash "$R/bin/pr-steps" approach "$T/ab4.md" >/dev/null)
+check "implementers one session launches as a batch on the same record pass; another session's build, or the session's own 10 minutes later, waits" "0 0 2 2" \
+  "$(ABS=s1 abrief $'You implement part A in '"$AD"$'.\nApproach: '"$T/ab4.md") $(ABS=s1 abrief $'You implement part B in '"$AD"$'.\nApproach: '"$T/ab4.md") $(ABS=s2 abrief $'You implement part C in '"$AD"$'.\nApproach: '"$T/ab4.md") \
+$(touch -d '-11 minutes' "$HOME"/.claude/approach-builds/*; ABS=s1 abrief $'You implement the review fix in '"$AD"$'.\nApproach: '"$T/ab4.md")"
 # the brief a launch follows from the work folder is the one checked, in each launch form: delegate_task as an implementer or in another role, and Agent
 AF="$HOME/.mergeworthy/work/apf"; mkdir -p "$AF"; printf 'You implement the fix in %s.\n' "$AB" > "$AF/brief.md"; printf 'You implement the fix in %s.\nApproach: %s (unchanged: a review fix)\n' "$AB" "$T/ab2.md" > "$AF/brief-ok.md"
 flaunch() { # tool role brief: one launch that follows the brief file
