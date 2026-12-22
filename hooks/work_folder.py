@@ -88,6 +88,34 @@ def task_of(path):
     return next((c for c in cands if os.path.isfile(os.path.join(c, 'scope.md'))), cands[0] if cands else None)
 
 
+MARKER = re.compile(r'#\s*user decision[^:\n]*:\s*(.+)$', re.I | re.M)
+
+
+def markers(text):
+    """What follows `# user decision <date>:` on each line of text."""
+    return [m.strip() for m in MARKER.findall(text)]
+
+
+def decisions(scope):
+    """The user decisions a scope.md still stands by: the markers of its open lines, and each list item (its indented continuation
+    lines joined) under a heading naming user decisions (`## Standing user decisions & taste rules`). A heading, a fenced block
+    and a checked item (`- [x]`) record none."""
+    bullet = re.compile(r'\s*[-*+]\s+(?:\[ \]\s+)?')
+    items, under, fence, joinable = [], False, False, False
+    for l in scope.splitlines():
+        if tick := re.match(r'\s*(```|~~~)', l): fence = not fence
+        head = not fence and not tick and not MARKER.match(l) and re.match(r'#+\s', l)
+        if head: under = 'user decision' in l[head.end():].lower()
+        if tick or fence or head or not l.strip(): joinable = False
+        elif joinable and l[0].isspace() and not bullet.match(l): items[-1][0] += ' ' + l.strip()
+        else: items.append([l, under and bullet.match(l)]); joinable = True
+    out = []
+    for text, b in items:
+        if not re.match(r'\s*[-*+]\s+\[[xX]\]', text):
+            out += markers(text) or ([text[b.end():].strip()] if b else [])
+    return out
+
+
 def watched_by(dirs, session_id, path):
     """The watch dirs (gh-watch-start) among dirs whose events reach the session acting at path: the task's work folder holding path
     (the steward's: its live dir, steward.home); outside one, the dirs whose `session` file names session_id, but the steward's (steward.quiet: it wakes only for a new mergeworthy issue).

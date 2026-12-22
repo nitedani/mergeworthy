@@ -17,7 +17,7 @@ import agent_jobs, launch, memory_file, project_file, review_launch, t3_tasks, t
 from post_words import fence_spans
 from records import branch_record
 from shellcmd import segments, prog, git_argv, rlines, Where
-from work_folder import git_top, task_of
+from work_folder import decisions, git_top, task_of
 register = sys.argv[1:] == ['register']
 req = launch.Request(json.load(sys.stdin))
 blocked = False
@@ -424,6 +424,17 @@ if req.role not in ('research', 'test') and not k.refresh:
         sys.stderr.write("BLOCKED: a drafter brief carries the template's scope-word check: paste "
                          "~/.mergeworthy/current/skills/delegate/drafter.md, filled in (mergeworthy:delegate step 3)\n")
         refused()
+# A brief of a work folder (the launcher's cwd's, its brief files', its worktrees') whose scope.md records user decisions quotes each verbatim (delegate §Brief)
+if req.role != 'research' and not k.refresh:
+    plain = lambda s: ' '.join(re.sub(r'(?<!\w)(\*\*|__|\*|_)(?=\S)(.+?)(?<=\S)\1(?!\w)', r'\2', s.replace('`', '')).split())  # quoted words count wrapped and without emphasis or code ticks
+    said = plain(brief)
+    quoted = lambda dec: re.search(rf'(?<!\w){re.escape(plain(dec))}(?!\w)', said)
+    for scope in sorted({os.path.join(f, 'scope.md') for p in [req.cwd or '/', *L.files, *L.worktrees] if (f := task_of(p))}):
+        text = open(scope, errors='replace').read() if os.path.isfile(scope) else ''
+        if lost := [dec for dec in dict.fromkeys(decisions(text)) if not quoted(dec)]:
+            sys.stderr.write(f"BLOCKED: {scope} records user decisions this brief doesn't quote; paste each verbatim into the task or the brief file it names (mergeworthy:delegate §Brief):\n"
+                             + '\n'.join(dec if len(dec) <= 200 else dec[:200] + '…' for dec in lost) + '\n')
+            refused()
 # A project file's `## Agents` line `Effort: <effort>`, bulleted or not, is the effort every agent for its repo runs at: a launch whose brief names
 # that file, or should name it (missing above), sets it; with no option the harness's default runs, which is not the repo's choice.
 for pf in sorted({os.path.expanduser('~/.mergeworthy/projects/' + r + '.md') for r in re.findall(r'\.mergeworthy/projects/([\w.-]+/[\w.-]+)\.md', brief)} | set(missing)):
