@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import failclosed
 import agent_jobs, launch, memory_file, project_file, review_launch, t3_tasks, testpaths
 from post_words import fence_spans
-from records import branch_record
+from records import branch_record, last_row
 from shellcmd import segments, prog, git_argv, rlines, Where
 from work_folder import git_top, task_of
 register = sys.argv[1:] == ['register']
@@ -74,11 +74,11 @@ def brief_approach(strict=True):
     for p in (p for p in paths if not p.startswith('//')):  # the //host/… of a URL, not a path
         if (top := git_top(p)) and (r := branch_record(top, 'approach')) and os.path.isfile(r): recs[r] = top
     for r, top in sorted(recs.items()):
-        rows = [l.split() for l in open(r) if len(l.split()) >= 3]
-        if rows and os.path.realpath(rows[-1][1]) == named:
+        row = last_row(r)
+        if row and os.path.realpath(row[1]) == named:
             why = re.search(r'\(unchanged:\s*([^)]*\S)\s*\)', m[5])
-            return r, rows[-1][2], why[1] if why else ''
-        if rows: newest.append(f"{top}: {rows[-1][1]}")
+            return r, row[2], why[1] if why else ''
+        if row: newest.append(f"{top}: {row[1]}")
     if strict:
         sys.stderr.write(f"BLOCKED: {path} is not the newest `pr-steps approach` record of a checkout this brief names "
                          + (f"(newest: {'; '.join(newest)})" if newest else "(no checkout this brief names has a record)")

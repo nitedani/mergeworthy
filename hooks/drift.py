@@ -9,9 +9,9 @@ A record is the commit's pr-steps record, or its note under DRIFT_REF, which pr-
 repo reads. pr-steps puts DRIFT_REF in the repo's notes.rewriteRef, so git copies the note onto the commit an amend or a rebase makes
 (a rebase with conflicts too), and onto the commit a squash or fixup in a rebase joins it into. A cherry-pick, or a squash made by a
 reset and a new commit, carries no note: that commit has no record until its next review."""
-import os, re, subprocess, sys
+import re, subprocess, sys
 import testpaths
-from records import base_ref, commit_file
+from records import base_ref, commit_file, rows
 
 # a review or finality is also noted on its commit under DRIFT_REF, which git carries through an amend or a rebase: the note's kind per step
 DRIFT_REF = 'refs/notes/drift'
@@ -29,8 +29,7 @@ def log(d, *args):
 
 def steps(sha, note):
     """The kinds recorded on commit sha: those its drift note holds, and those of the steps its pr-steps record holds (NOTE_KIND)."""
-    rec = commit_file(sha)
-    return set(note.split()) | ({NOTE_KIND.get(l.split()[0], l.split()[0]) for l in open(rec) if l.split()} if os.path.exists(rec) else set())
+    return set(note.split()) | {NOTE_KIND.get(r[0], r[0]) for r in rows(commit_file(sha))}
 
 
 def anchor(commits):
@@ -53,8 +52,7 @@ def over(d, head='HEAD', pending=None, amend=False):
     commits = [c.split('\n', 1) for c in log(d, '--first-parent', '--reverse', '--no-notes', f'--notes={DRIFT_REF}', '--format=%x00%H%n%N', head, '--not', base).split('\0')[1:]]
     start = anchor(commits)
     if not start: return {}
-    rec = commit_file(start)
-    recorded = re.findall(r'^finality \S+ \S+ (\d+)$', open(rec).read(), re.M) if os.path.exists(rec) else []
+    recorded = [r[3] for r in rows(commit_file(start)) if r[0] == 'finality' and len(r) == 4 and r[3].isdigit()]
     plan = int((re.findall(r'^plan (\d+)$', dict(commits)[start], re.M) or recorded or [0])[-1])
     planned = set(log(d, '--first-parent', '--no-diff-merges', '--no-renames', '--name-only', '-z', '--format=', start, '--not', base).split('\0')) if plan else set()
     limit = lambda f: LIMIT + (plan if f in planned else 0)

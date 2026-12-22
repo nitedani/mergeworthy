@@ -8,7 +8,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import failclosed, gh_common
 import shellcmd
 from shellcmd import parse, segments, prog, script, opt, api_call, field_name, TEXT_FREE, discussion_post, discussion_thread_of, names_discussion_mutation, env_of, origin, plain_create, PLAIN, new_post_drafts, lint_kind, no_instructions_read, by_agent, written_files, ssh_remote, git_argv, git_globals, operands, unquoted, GUARDED, _nested, Unseen, Where
-from records import branch_record, commit_file, no_approach, no_preflight, STORE
+from records import branch_record, commit_file, no_approach, no_preflight, rows, STORE
 import drift, own_actions, review_launch, steward, post_words, testpaths, threads_file, transcript_facts, work_folder
 from owner_ask import ASKED_FOR, asks, reply
 from t3_tasks import under_t3, typed
@@ -24,7 +24,7 @@ def missing_steps(d, head=None):
             rec = commit_file(c); break
         parents, _, body = subprocess.run(['git', '-C', d, 'log', '-1', '--format=%P%x00%B', c], capture_output=True, text=True).stdout.partition('\0')
         if len(parents.split()) != 1 or drift.AGENT_TRAILER.search(body): break
-    kinds = {l.split()[0] for l in open(rec)} if head and os.path.exists(rec) else set()
+    kinds = {r[0] for r in rows(rec)}
     kinds |= {'fresh'} if 'review' in kinds else set()  # records made before the six steps
     kinds |= {'shape'} if {'loopb', 'refactor'} <= kinds else set()  # records made before the shape pass
     missing = [k for k in ('verify', 'shape', 'reverify', 'fresh', 'gates') if k not in kinds]
@@ -62,7 +62,7 @@ def check_union(d, repo, num, base=None, branch=None, head=None):
     if not (others := [p for p in prs if p is not this and not p['isDraft']]): return
     base = base or this['baseRefName']
     head = head or git_head(d)
-    done = {s for l in (open(RECORDS + head) if os.path.exists(RECORDS + head) else []) if l.split()[:1] == ['union'] for s in l.split()[3:]}  # pairs already checked
+    done = {s for r in rows(commit_file(head)) if r[0] == 'union' for s in r[3:]}  # pairs already checked
     if not (others := [p for p in others if p['baseRefName'] == base and p['headRefOid'] not in done]): return
     def paths(p):  # None: cut short
         if not lab: return {f['path'] for f in p['files']} if len(p['files']) >= p['changedFiles'] else None
@@ -805,9 +805,7 @@ def check_refactor_ask(repo, num, comment, drafts=()):
 
 def real_passes(sha):
     """The (step, report, time) shape records of sha whose report is a pass, not a carry."""
-    rec = commit_file(sha)
-    rows = [l.split()[:3] for l in open(rec) if len(l.split()) >= 3] if sha and os.path.isfile(rec) else []
-    return [r for r in rows if r[0] == 'shape' and os.path.isfile(r[1]) and 'carries the pass of' not in open(r[1], errors='replace').read()]
+    return [r[:3] for r in rows(commit_file(sha)) if len(r) >= 3 and r[0] == 'shape' and os.path.isfile(r[1]) and 'carries the pass of' not in open(r[1], errors='replace').read()]
 
 def gh_repo(args, env, run_dir):
     return shellcmd.gh_repo(args, env, lambda: origin(known(run_dir)))
@@ -1144,8 +1142,7 @@ def check_workflow(what, d, commits, updates=()):
         repos = sorted({m[0] or 'gitlab.com/' + m[1] for m in re.findall(r'github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?(?:\s|$)|gitlab\.com[:/]([\w./-]+?)(?:\.git)?(?:\s|$)', urls)})
         if repos: need_watch(repos, top)  # a host no watcher reads (neither GitHub nor GitLab) has nothing to arm
     for sha in commits:
-        rec = commit_file(sha)
-        logs = [l.split()[1] for l in (open(rec) if os.path.isfile(rec) else []) if l.split()[:1] in (['quick'], ['gates']) and len(l.split()) > 1]
+        logs = [r[1] for r in rows(commit_file(sha)) if r[0] in ('quick', 'gates') and len(r) > 1]
         if not logs:
             block(f"{sha[:10]} has no passing gate record: run the quick gates on it (format, type-check, units, and each failing CI job's command: "
                   f"code §Gates), installing whatever they need, then `pr-steps quick <log>`, before {what}. CI is not where a change is first checked")

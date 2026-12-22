@@ -11,6 +11,16 @@ def commit_file(sha):
     return os.path.join(STORE, sha)
 
 
+def rows(path):
+    """The lines of the record file at path, each as its fields: the step, its output, the time and what the step adds; [] with no file."""
+    return [l.split() for l in open(path) if l.strip()] if os.path.isfile(path) else []
+
+
+def last_row(path):
+    """The newest line of the record file at path that names its output and time (rows), or None."""
+    return next((r for r in reversed(rows(path)) if len(r) >= 3), None)
+
+
 def git(d, *a):
     """The output of git -C d with arguments a, stripped."""
     return subprocess.run(['git', '-C', d, *a], capture_output=True, text=True).stdout.strip()
@@ -60,8 +70,8 @@ def briefed_branch(d, root, transcript):
 
 def recorded_approach(path):
     """The real path of the approach.md that the newest line of the approach record at path names, or None."""
-    rows = [l.split() for l in open(path) if len(l.split()) >= 3]
-    return os.path.realpath(rows[-1][1]) if rows else None
+    row = last_row(path)
+    return os.path.realpath(row[1]) if row else None
 
 
 def briefed_approach(d, transcript):
@@ -132,5 +142,10 @@ def no_approach(path, transcript=None):
         "then `pr-steps approach <work folder>/approach.md`" + unknown_base(path)) or ''
 
 
-if __name__ == '__main__':  # bin/pr-steps: the record path of the checked-out branch for kind sys.argv[1]
+if __name__ == '__main__' and sys.argv[1] == 'store':  # bin/pr-steps: the folder of the records
+    print(STORE)
+elif __name__ == '__main__' and sys.argv[1] == 'rows':  # bin/pr-steps: the lines of record file sys.argv[2], of the kinds after it when given
+    for r in rows(sys.argv[2]):
+        if not sys.argv[3:] or r[0] in sys.argv[3:]: print(*r)
+elif __name__ == '__main__':  # bin/pr-steps: the record path of the checked-out branch for kind sys.argv[1]
     print(branch_record(os.getcwd(), sys.argv[1]) or sys.exit(f'{os.getcwd()} is not in a git work tree'))
