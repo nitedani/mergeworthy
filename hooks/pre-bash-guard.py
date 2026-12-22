@@ -8,7 +8,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import failclosed, gh_common
 import shellcmd
 from shellcmd import parse, segments, prog, script, opt, api_call, field_name, TEXT_FREE, discussion_post, discussion_thread_of, names_discussion_mutation, env_of, origin, plain_create, PLAIN, new_post_drafts, lint_kind, no_instructions_read, by_agent, written_files, ssh_remote, git_argv, git_globals, operands, unquoted, GUARDED, _nested, Unseen, Where
-from records import branch_record, commit_file, DRIFT_REF, LIMIT, no_approach, no_preflight, STORE
+from records import branch_record, commit_file, no_approach, no_preflight, STORE
 import drift, own_actions, review_launch, steward, post_words, testpaths, threads_file, transcript_facts, work_folder
 from owner_ask import ASKED_FOR, asks, reply
 from t3_tasks import under_t3, typed
@@ -946,14 +946,14 @@ def title_setter(repo, num):
 RECORDS = os.path.realpath(STORE) + os.sep
 
 def writes_drift_notes(overrides, sub, rest):
-    """Whether git subcommand sub with arguments rest (and -c overrides) writes DRIFT_REF, where pr-steps notes drift records."""
+    """Whether git subcommand sub with arguments rest (and -c overrides) writes drift.DRIFT_REF, where pr-steps notes drift records."""
     if sub == 'notes':
         refs = opt(rest, ['--ref']) or [overrides.get('core.notesRef', '')]
         verb = next((x for x in rest if not x.startswith('-') and x not in refs), 'list')
         full = lambda r: r if r.startswith('refs/') else 'refs/' + r if r.startswith('notes/') else 'refs/notes/' + r  # as git reads --ref
-        return verb in ('add', 'append', 'edit', 'copy', 'merge', 'remove', 'prune') and DRIFT_REF in map(full, filter(None, refs))
-    if sub == 'update-ref': return DRIFT_REF in rest
-    return sub == 'push' and ('--mirror' in rest or any(re.search(rf'(^|[:+])({re.escape(DRIFT_REF)}|refs/notes/\*)(:|$)', x) for x in rest))
+        return verb in ('add', 'append', 'edit', 'copy', 'merge', 'remove', 'prune') and drift.DRIFT_REF in map(full, filter(None, refs))
+    if sub == 'update-ref': return drift.DRIFT_REF in rest
+    return sub == 'push' and ('--mirror' in rest or any(re.search(rf'(^|[:+])({re.escape(drift.DRIFT_REF)}|refs/notes/\*)(:|$)', x) for x in rest))
 def block_record_write(store):
     """Blocks a write to one of pr-steps' record stores, named by store, other than pr-steps' own."""
     block(f"the {store} are written by `pr-steps <step> <its output>` alone, which checks the output first")
@@ -978,7 +978,7 @@ def block_drift(hot, pushed=None):
     """Blocks on the files drift.over found ({file: (its count, the changes it may take)}); pushed: the branch or commit a push publishes,
     None for a commit."""
     if not hot: return
-    allows = lambda may: f" (its recorded plan allows {may})" if may > LIMIT else ''
+    allows = lambda may: f" (its recorded plan allows {may})" if may > drift.LIMIT else ''
     (first, (n, may)), *rest = hot.items()
     block(f"{first} {'got' if pushed else 'would get'} a {n}th change{allows(may)}{''.join(f', {f} a {c}th{allows(m)}' for f, (c, m) in rest)} on {pushed or 'this branch'}: "
           "patch after patch in one place is drift (strip review-round accretion per code §Earn every line). Run the finality pass (mergeworthy:finality steps 2-3) on it and record its plan with "
@@ -1437,7 +1437,7 @@ def check(t, has_cd):
                           "and when two run the same job keep the one with the most progress")
     if p == 'git':
         repo, overrides, sub, rest = git_argv(t, where)
-        if writes_drift_notes(overrides, sub, rest): block_record_write(f'drift records in {DRIFT_REF}')
+        if writes_drift_notes(overrides, sub, rest): block_record_write(f'drift records in {drift.DRIFT_REF}')
         if sub == 'commit' and isinstance(repo, shellcmd.Lost): known(repo)  # its checks need one checkout
         if sub in ('commit', 'push') and repo:
             check_steward(repo)
