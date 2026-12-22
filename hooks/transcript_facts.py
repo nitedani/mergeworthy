@@ -47,6 +47,8 @@ class Facts:
         self.opened_task, self.opened_rules, self.delegated = j.get('opened_task', False), j.get('opened_rules', False), j.get('delegated', False)
         self.last, self.last_user = j.get('last', ''), j.get('last_user', '')  # the agent's last text; the user's own last message (t3_tasks.typed)
         self.forks_before_last = j.get('forks_before_last', {})  # the GENUINE-FORK lines of every text the agent wrote but the last
+        self.turn = j.get('turn', '')  # the agent's last text since the last user entry that is no tool result: the turn's reply so far
+        self.fork_waits = j.get('fork_waits', {})  # the GENUINE-FORK lines of the replies that ended a turn since the user last typed (report.forks)
         self.child_opening, self.head_lines = j.get('child_opening', False), j.get('head_lines', 0)  # the first 20 lines open a sub-agent's brief
         self.models = j.get('models', {})  # each Claude model id the session ran on or launched an agent on, and each Gemini one it ran on or a delegate_task result named: the time of its last line
         self.delegate_ids = j.get('delegate_ids', {})  # the delegate_task calls whose results may name a model
@@ -99,7 +101,11 @@ class Facts:
                     m = re.search(r'"model"\s*:\s*"((?:claude|gemini)-[^"]+)"', ''.join(y.get('text', '') for y in x['content'] if isinstance(y, dict)) if isinstance(x.get('content'), list) else str(x.get('content')))
                     if m: self.models[m.group(1)] = e.get('timestamp') or ''
             typed = c if isinstance(c, str) else ' '.join(x.get('text', '') for x in c or [] if isinstance(x, dict) and x.get('type') == 'text')
-            self.last_user = t3_tasks.typed(typed) or self.last_user
+            if typed.strip():  # a new turn: the last one's reply was delivered, unless a stop hook refused it
+                if not typed.lstrip().startswith('Stop hook feedback'):
+                    self.fork_waits.update(dict.fromkeys(report.forks(report.uncoded(self.turn, lambda block: ' ')), 1))  # a fork in code asks nothing
+                self.turn = ''
+            if u := t3_tasks.typed(typed): self.last_user, self.fork_waits = u, {}
             for t in texts:
                 for tid in re.findall(r'<task-id>(\w+)</task-id>[\s\S]*?Monitor expired', t or ''): self.dead[tid] = 1
                 for tid, st in re.findall(r'<task-id>(\w+)</task-id>[\s\S]*?<status>(\w+)</status>', t or ''):
@@ -131,7 +137,7 @@ class Facts:
                 t = ''.join(x.get('text', '') for x in c if isinstance(x, dict) and x.get('type') == 'text')
                 if t.strip():
                     if self.last.strip(): self.forks_before_last.update(dict.fromkeys(report.forks(self.last), 1))
-                    self.last = t
+                    self.last = self.turn = t
 
 
 def _version():  # the code whose output a kept fold holds

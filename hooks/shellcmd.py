@@ -303,11 +303,11 @@ STATEFUL = (*SETTERS, *DECLARING, 'cd', 'pushd', 'popd', 'eval', 'source', '.', 
 
 
 def _trap_keeps(a, funcs):
-    """Whether a trap with operands a leaves every variable and the dir as they are: `trap -`, `trap ''`, -p, -l, no action, or an action written
-    out as one word that assigns nothing and calls no STATEFUL builtin, no printf that may set a name (_printf_sets), no function funcs or the action declares, and no command named by an
-    expansion."""
+    """Whether a trap with operands a leaves every variable and the dir as they are: `trap -`, `trap ''`, -p, -l, no action, one only on EXIT
+    or 0 (it runs after the line's last command), or an action written out as one word that assigns nothing and calls no STATEFUL builtin, no
+    printf that may set a name (_printf_sets), no function funcs or the action declares, and no command named by an expansion."""
     a = a[1:] if a[:1] == ['--'] else a
-    if not a or a[0] in ('-', '') or re.fullmatch(r'-[lp]+', a[0]):
+    if not a or a[0] in ('-', '') or re.fullmatch(r'-[lp]+', a[0]) or a[1:] and all(x in ('EXIT', '0') for x in a[1:]):
         return True
     if not _written(a[0]):
         return False
