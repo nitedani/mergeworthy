@@ -1,18 +1,22 @@
 """The drift count behind pre-bash-guard's finality trigger (`finality` step 1 as a mechanism): which code files (not
 testpaths.NOT_CODE, not build output: testpaths.generated) the branch's own commits changed more than LIMIT times after its anchor:
-the last commit recorded as a finality, else the first recorded as a review (records.py NOTE_KIND). A finality's plan of n steps (the last
+the last commit recorded as a finality, else the first recorded as a review (NOTE_KIND). A finality's plan of n steps (the last
 `plan <n>` line pr-steps wrote in its note, else the fourth field of the last finality line in its pr-steps record, which a clone has
 where it has no note) lets each file the branch had changed by then take LIMIT + n. Building before any review counts
 nothing. Only the branch's own commits count (first parent): a merge commit is no change, nor are the commits it brings in (the guard
 passes none for a merge being made), nor is a maintainer's (AGENT_TRAILER): the drift is the agent's.
-A record is the commit's pr-steps record, or its note under records.py DRIFT_REF, which pr-steps writes first and every worktree of the
+A record is the commit's pr-steps record, or its note under DRIFT_REF, which pr-steps writes first and every worktree of the
 repo reads. pr-steps puts DRIFT_REF in the repo's notes.rewriteRef, so git copies the note onto the commit an amend or a rebase makes
 (a rebase with conflicts too), and onto the commit a squash or fixup in a rebase joins it into. A cherry-pick, or a squash made by a
 reset and a new commit, carries no note: that commit has no record until its next review."""
-import os, re, subprocess
+import re, subprocess, sys
 import testpaths
-from records import base_ref, commit_file, DRIFT_REF, LIMIT, NOTE_KIND
+from records import base_ref, commit_file, lines, rows
 
+# a review or finality is also noted on its commit under DRIFT_REF, which git carries through an amend or a rebase: the note's kind per step
+DRIFT_REF = 'refs/notes/drift'
+NOTE_KIND = {'verify': 'review', 'shape': 'review', 'reverify': 'review', 'fresh': 'review', 'small': 'review', 'finality': 'finality'}
+LIMIT = 5  # the changes a code file may get after its branch's anchor: the next one is drift
 AGENT_TRAILER = re.compile(r'^Co-Authored-By: (?:Claude|Codex|Gemini)\b', re.M | re.I)  # a commit without it is a maintainer's
 
 
@@ -25,8 +29,7 @@ def log(d, *args):
 
 def steps(sha, note):
     """The kinds recorded on commit sha: those its drift note holds, and those of the steps its pr-steps record holds (NOTE_KIND)."""
-    rec = commit_file(sha)
-    return set(note.split()) | ({NOTE_KIND.get(l.split()[0], l.split()[0]) for l in open(rec) if l.split()} if os.path.exists(rec) else set())
+    return set(note.split()) | {NOTE_KIND.get(r[0], r[0]) for r in rows(commit_file(sha))}
 
 
 def anchor(commits):
@@ -49,8 +52,7 @@ def over(d, head='HEAD', pending=None, amend=False):
     commits = [c.split('\n', 1) for c in log(d, '--first-parent', '--reverse', '--no-notes', f'--notes={DRIFT_REF}', '--format=%x00%H%n%N', head, '--not', base).split('\0')[1:]]
     start = anchor(commits)
     if not start: return {}
-    rec = commit_file(start)
-    recorded = re.findall(r'^finality \S+ \S+ (\d+)$', open(rec).read(), re.M) if os.path.exists(rec) else []
+    recorded = re.findall(r'^finality \S+ \S+ (\d+)$', ''.join(lines(commit_file(start))), re.M)  # a name with any Unicode blank gives no plan
     plan = int((re.findall(r'^plan (\d+)$', dict(commits)[start], re.M) or recorded or [0])[-1])
     planned = set(log(d, '--first-parent', '--no-diff-merges', '--no-renames', '--name-only', '-z', '--format=', start, '--not', base).split('\0')) if plan else set()
     limit = lambda f: LIMIT + (plan if f in planned else 0)
@@ -66,3 +68,7 @@ def over(d, head='HEAD', pending=None, amend=False):
     hot = [f for f in (count if pending is None else pending) if count.get(f, 0) > limit(f) and not re.search(testpaths.NOT_CODE, f)]
     gen = testpaths.generated(d, hot, head if pending is None else None) if hot else set()  # a push's own attributes, a commit's checkout
     return {f: (count[f], limit(f)) for f in hot if f not in gen}
+
+
+if __name__ == '__main__':  # bin/pr-steps: `<DRIFT_REF> <kind>` of step sys.argv[1], or nothing
+    print(f'{DRIFT_REF} {NOTE_KIND[sys.argv[1]]}' if sys.argv[1] in NOTE_KIND else '')

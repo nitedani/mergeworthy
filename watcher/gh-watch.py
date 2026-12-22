@@ -967,10 +967,9 @@ def emit_refactor_stale(repo, key, new):
     try:
         pr = request(f"repos/{repo}/pulls/{num}").json()
         commits = [{'sha': c['sha'], 'merge': len(c['parents']) > 1} for c in request(f"repos/{repo}/compare/{pr['base']['ref']}...{new}").json()['commits']]
-        rec = records.STORE
-        if not is_own(pr['user']['login']) and not any(os.path.exists(f"{rec}/{c['sha']}") for c in commits):
+        if not is_own(pr['user']['login']) and not any(os.path.exists(records.commit_file(c['sha'])) for c in commits):
             return worked(f"shape check {key}")  # no shape pass to keep up with: checked
-        idx = max((i for i, c in enumerate(commits) if os.path.exists(f"{rec}/{c['sha']}") and any(l.startswith(('shape ', 'refactor ')) for l in open(f"{rec}/{c['sha']}"))), default=-1)
+        idx = max((i for i, c in enumerate(commits) if any(r[0] in ('shape', 'refactor') for r in records.rows(records.commit_file(c['sha'])))), default=-1)
         since = [c['sha'] for c in commits[idx + 1:] if not c['merge']]
         skip = re.compile(testpaths.NOT_SHAPE)
         lines = sum(f['additions'] + f['deletions'] for sha in since for f in (request(f"repos/{repo}/commits/{sha}").json().get('files') or []) if not skip.search(f['filename']))

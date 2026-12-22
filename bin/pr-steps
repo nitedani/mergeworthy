@@ -7,8 +7,8 @@
 # quick: the quick gates' exit codes on a head (code §Gates), which a push to a PR or another owner's repo, and `gh pr create`, need on the pushed head.
 # layout: a layout check's lines (evidence step 4), each screenshot OK or its defect with the place it comes from, outside the functions the branch changes.
 # finality: the finality pass's pinnacle and plan (finality step 3), which a code file's change past the drift limit on the branch needs on the head
-# (pre-bash-guard; hooks/records.py LIMIT). A review (verify, shape, reverify, fresh, small) or a finality is also a note of its kind on the head under
-# the drift ref (records.py DRIFT_REF, NOTE_KIND), a finality's with a line 'plan <its numbered steps>', written before the record, which git
+# (pre-bash-guard; hooks/drift.py LIMIT). A review (verify, shape, reverify, fresh, small) or a finality is also a note of its kind on the head under
+# the drift ref (drift.py DRIFT_REF, NOTE_KIND), a finality's with a line 'plan <its numbered steps>', written before the record, which git
 # carries through an amend or a rebase (hooks/drift.py).
 # union <log> | --conflict <sha>: two ready PRs of ours sharing a file, checked together (merging step 2): in a checkout of their merge, the log's
 # first line 'Union: <owner/repo>#<A>@<sha> + #<B>@<sha> on <base>@<sha>' and its quick gates; or, in one PR's checkout, its textual conflict with the other's head.
@@ -34,16 +34,17 @@ ledger_ok() { [ -n "$ledger" ] && python3 "$(dirname "$(realpath "$0")")/../hook
 case "$step" in preflight|approach|small|quick|layout|verify|shape|loopb|refactor|reverify|fresh|gates|finality|union) ;; review) step=fresh ;;
   *) echo "step must be preflight, approach, small, quick, layout, verify, shape, reverify, fresh, gates, finality or union" >&2; exit 1;; esac
 # preflight and approach: one record per repo and branch, the path the hooks read (hooks/records.py branch_record)
-mkdir -p ~/.claude/pr-steps
-approach=$(python3 "$(dirname "$(realpath "$0")")/../hooks/records.py" approach)
+records() { python3 "$(dirname "$(realpath "$0")")/../hooks/records.py" "$@"; }
+store=$(records store); mkdir -p "$store"
+approach=$(records approach)
 # A branch whose latest approach record has no `contract: 2` field was started by a session on v1's skills (before the shape
 # pass and the maintainer's fresh read): it finishes under that contract (loopb and refactor, a fresh report without a Maintainer line).
-old_pipeline() { [ -s "$approach" ] && ! tail -n1 "$approach" | grep -q ' contract: 2$'; }
+old_pipeline() { [ -s "$approach" ] && ! records rows "$approach" | tail -n1 | grep -q ' contract: 2$'; }
 case "$step" in loopb|refactor) old_pipeline || { echo "pr-steps shape replaces loopb and refactor: record Loop B's shape report (mergeworthy:converge step 2). Only a branch whose approach a session on v1's skills recorded (no contract: 2) still records them." >&2; exit 1; };; esac
 # pr-steps preflight <app URL> [Chrome flags] | <PNG the session's browser MCP took just now> | 'none, because <why>':
 # before any code, the app runs and browser control loads it (pull-request, Check you can finish before you start)
 if [ "$step" = preflight ]; then
-  shift; preflight=$(python3 "$(dirname "$(realpath "$0")")/../hooks/records.py" preflight); proof=$preflight.png
+  shift; preflight=$(records preflight); proof=$preflight.png
   case "$out" in
     "none, because "?*) proof=$out ;;
     http://*|https://*)
@@ -66,7 +67,7 @@ sys.exit("main-frame-error" in d or not re.sub(r"<[^>]*>|\s", "", re.sub(r"(?is)
   exit 0
 fi
 # each union head's record names the other's head, the one pre-bash-guard asks for
-record_union() { for h in "$1 $2" "$2 $1"; do set -- $h; echo "union $proof $(date -u +%FT%TZ) $2" >> ~/.claude/pr-steps/"$1"; done; echo "recorded union of $1 and $2"; }
+record_union() { for h in "$1 $2" "$2 $1"; do set -- $h; echo "union $proof $(date -u +%FT%TZ) $2" >> "$store/$1"; done; echo "recorded union of $1 and $2"; }
 if [ "$step" = union ] && [ "$out" = --conflict ]; then
   a=$(git rev-parse HEAD); b=$(git rev-parse -q --verify "${3:?usage: pr-steps union --conflict <the other PR head sha>}^{commit}") || { echo "$3 is no commit here: fetch the other PR's head first" >&2; exit 1; }
   rc=0; git merge-tree --write-tree "$a" "$b" >/dev/null 2>&1 || rc=$?
@@ -131,7 +132,7 @@ pbase() {
 # drift_note <step>: the step's note on $sha, its kind once and a finality's plan line; the repo's notes.rewriteRef gets the drift ref beside
 # any value it has, which is what makes an amend or a rebase copy the note. A note it can't write exits, recording nothing
 drift_note() {
-  local ref k m=; read -r ref k <<< "$(python3 "$(dirname "$(realpath "$0")")/../hooks/records.py" drift-note "$1")"; [ -n "$k" ] || return 0
+  local ref k m=; read -r ref k <<< "$(python3 "$(dirname "$(realpath "$0")")/../hooks/drift.py" "$1")"; [ -n "$k" ] || return 0
   local failed="the drift note of $out on $sha could not be written (git's error above), so nothing is recorded: fix that, then run the same pr-steps again"
   # the repo's own value: a global one is the recorder's alone, which another home amending this checkout doesn't have
   if ! git config --local --get-all notes.rewriteRef | grep -qxF "$ref"; then git config --local --add notes.rewriteRef "$ref" || { echo "$failed" >&2; exit 1; }; fi
@@ -145,10 +146,10 @@ drift_note() {
 # record <step> <line>...: records $out on $sha as a line per step named, after its drift note as <step>; an output recorded already is refused
 record() {
   local step=$1; shift
-  grep -qsF " $(realpath "$out") " ~/.claude/pr-steps/"$sha" && { echo "$out is already recorded for $sha: each step has its own output" >&2; exit 1; }
+  records names-output "$store/$sha" "$(realpath "$out")" && { echo "$out is already recorded for $sha: each step has its own output" >&2; exit 1; }
   drift_note "$step"
   # a finality's line also holds its plan size, which a clone in this home reads where it has no note (hooks/drift.py)
-  for k in "$@"; do echo "$k $(realpath "$out") $(date -u +%FT%TZ)$([ "$k" != finality ] || echo " $plan")" >> ~/.claude/pr-steps/"$sha"; done
+  for k in "$@"; do echo "$k $(realpath "$out") $(date -u +%FT%TZ)$([ "$k" != finality ] || echo " $plan")" >> "$store/$sha"; done
 }
 # build output, not code a reviewer reads: those of the paths on stdin, a line each, that testpaths.generated finds
 built() { python3 "$(dirname "$(realpath "$0")")/../hooks/testpaths.py" generated; }
@@ -397,7 +398,7 @@ carry_holds() {
 carries() {
   c=$(grep -Eo 'carries the pass of [0-9a-f]{7,40}' "$out" | head -n1 | awk '{print $NF}' || true); [ -n "$c" ] || return 1
   full=$(git rev-parse "$c" 2>/dev/null) || { echo "$c is not a commit" >&2; exit 1; }
-  awk -v s="$step" '$1==s' ~/.claude/pr-steps/"$full" 2>/dev/null | grep -q . || { echo "$c has no recorded $step to carry" >&2; exit 1; }
+  [ -n "$(records rows "$store/$full" "$step")" ] || { echo "$c has no recorded $step to carry" >&2; exit 1; }
   carry_holds "$full"
 }
 if [ "$step" != shape ] && [ "$step" != refactor ] && [ "$step" != gates ] && [ "$step" != quick ] && [ "$step" != union ] && [ "$step" != finality ] && [ "$step" != layout ] && carries; then :; else
@@ -516,21 +517,21 @@ EOF
               grep -q '^## Standards read' "$out" || printf "'## Standards read', "; [ "$last" = CLEAN ] || printf 'a last line CLEAN, ')
       [ -n "$carried" ] || { echo "$out is not a shape pass: it lacks ${lacks%, } (mergeworthy delegate/shape.md). A pass that changes nothing is one too: it rates each item N ⇒ N and records on the unchanged head. A small follow-up says 'carries the pass of <sha>' instead: it carries the latest pass recorded on <sha>, unless a maintainer asked for a pass after it" >&2; exit 1; }
       full=$(git rev-parse "$carried")
-      rec=~/.claude/pr-steps/"$full"
+      rec=$store/$full
       # the latest pass recorded on that head (records are appended in time order); no pipeline that a `head` could close early
-      prev=; while read -r f; do if is_pass "$f"; then prev=$f; fi; done < <(awk -v s="$step" '$1=="shape"||$1==s{print $2}' "$rec" 2>/dev/null)
+      prev=; while read -r _ f _; do if is_pass "$f"; then prev=$f; fi; done < <(records rows "$rec" shape "$step")
       # an old head's refactor pass stands for a shape pass only with its Loop B review: a loopb record ending CLEAN
       if [ -z "$prev" ] && [ "$step" = shape ]; then
-        loopb=; while read -r f; do if [ "$(grep -v '^[[:space:]]*$' "$f" 2>/dev/null | tail -n1)" = CLEAN ]; then loopb=$f; fi; done < <(awk '$1=="loopb"{print $2}' "$rec" 2>/dev/null)
-        if [ -n "$loopb" ]; then while read -r f; do if is_pass "$f"; then prev=$f; fi; done < <(awk '$1=="refactor"{print $2}' "$rec"); fi
+        loopb=; while read -r _ f _; do if [ "$(grep -v '^[[:space:]]*$' "$f" 2>/dev/null | tail -n1)" = CLEAN ]; then loopb=$f; fi; done < <(records rows "$rec" loopb)
+        if [ -n "$loopb" ]; then while read -r _ f _; do if is_pass "$f"; then prev=$f; fi; done < <(records rows "$rec" refactor); fi
       fi
       # a small fix's review, recorded by pr-steps small for verify, shape, reverify and fresh alike, is that head's shape record (converge §Small fix)
       [ -n "$prev" ] || [ "$step" != shape ] ||
-        prev=$(awk '$1 ~ /^(verify|shape|reverify|fresh)$/ && !seen[$1 FS $2]++ && ++n[$2] == 4 {f = $2} END {print f}' "$rec" 2>/dev/null)
+        prev=$(records rows "$rec" verify shape reverify fresh | awk '!seen[$1 FS $2]++ && ++n[$2] == 4 {f = $2} END {print f}')
       [ -n "$prev" ] || { echo "$carried has no recorded shape pass with ratings, nor a small fix's review, to carry" >&2; exit 1; }
       # a maintainer's ask for a refactor pass (the watcher's refactor-asks.txt: time, the PR's head then, the PR, the comment) made on
       # this branch after the carried pass is answered by a pass, not a carry
-      at=$(awk -v f="$prev" '$2==f{t=$3} END{print t}' "$rec")
+      at=$(records rows "$rec" | awk -v f="$prev" '$2==f{t=$3} END{print t}')
       ask=$(while read -r t h _ u; do [[ "$t" > "$at" ]] && git merge-base --is-ancestor "$h" HEAD 2>/dev/null && echo "$u"; done < <(cat ~/.claude/refactor-asks.txt 2>/dev/null) | tail -n1 || true)
       [ -z "$ask" ] || { echo "$ask asks for a refactor pass after the pass $carried carries ($at): run the pass on this head (mergeworthy:converge step 2, delegate/shape.md) and record its report, not a carry" >&2; exit 1; }
       carry_holds "$full"

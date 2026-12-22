@@ -4,15 +4,31 @@ import functools, hashlib, os, re, subprocess, sys
 from shellcmd import folder
 
 STORE = os.path.expanduser('~/.claude/pr-steps')
-# a review or finality is also noted on its commit under DRIFT_REF, which git carries through an amend or a rebase: the note's kind per step
-DRIFT_REF = 'refs/notes/drift'
-NOTE_KIND = {'verify': 'review', 'shape': 'review', 'reverify': 'review', 'fresh': 'review', 'small': 'review', 'finality': 'finality'}
-LIMIT = 5  # the changes a code file may get after its branch's anchor (drift.py): the next one is drift
 
 
 def commit_file(sha):
     """The record file of commit sha."""
     return os.path.join(STORE, sha)
+
+
+def lines(path):
+    """The lines of the record file at path, blank ones left out; [] with no file."""
+    return [l for l in open(path) if l.strip()] if os.path.isfile(path) else []
+
+
+def rows(path):
+    """The lines of the record file at path, each as its fields: the step, its output, the time and what the step adds."""
+    return [re.split(r'[ \t]+', l.strip(' \t\n')) for l in lines(path)]  # fields split as awk does: a non-breaking space stays in a name
+
+
+def names_output(path, out):
+    """Whether a line of the record file at path names the output out, between spaces."""
+    return any(f' {out} ' in l for l in lines(path))
+
+
+def last_row(path):
+    """The newest line of the record file at path that names its output and time (rows), or None."""
+    return next((r for r in reversed(rows(path)) if len(r) >= 3), None)
 
 
 def git(d, *a):
@@ -25,24 +41,42 @@ def record(root, kind, branch):
     return os.path.join(STORE, f'{kind}.' + hashlib.sha256((root + '\n' + branch).encode()).hexdigest()[:40])
 
 
+def clone_root(d):
+    """The git directory that every worktree of the clone at d shares, or None outside git."""
+    common = git(d, 'rev-parse', '--git-common-dir')
+    return os.path.realpath(os.path.join(d, common)) if common else None
+
+
 def branch_name(ref):
     """refs/heads/<b> or refs/remotes/<remote>/<b> as <b>."""
     return re.sub(r'^refs/(remotes/[^/]+|heads)/', '', ref)
 
 
-def branch_record(d, kind, branch=None, transcript=None):
-    """The pr-steps record kept once per repo and branch (preflight, approach; bin/pr-steps writes through it) of branch, by default the
-    checked-out one; None outside git. Given the transcript of the session asking, a branch with neither its own record nor its upstream's
-    takes those of briefed_branch."""
-    common = git(d, 'rev-parse', '--git-common-dir')
-    if not common:
+def key(d, kind, branch=None, transcript=None):
+    """The (clone_root, branch) that branch, by default the checked-out one, keeps its record of kind under (preflight, approach: once per
+    repo and branch); None outside git. Asked per kind: a branch without its own record of it takes its upstream's. Given the transcript of
+    the session asking, a branch with neither its own record nor its upstream's takes those of briefed_branch."""
+    root = clone_root(d)
+    if not root:
         return None
-    root = os.path.realpath(os.path.join(d, common))
     branch = branch or git(d, 'symbolic-ref', '--short', '-q', 'HEAD') or 'HEAD'
     # a worktree on its own local branch tracking the PR's branch, pushed (refs/remotes/<remote>/…) or local, shares that branch's records
     up = branch_name(git(d, 'for-each-ref', '--format=%(upstream)', f'refs/heads/{branch}'))
-    found = next((record(root, kind, b) for b in (branch, up) if b and os.path.exists(record(root, kind, b))), None)
-    return found or record(root, kind, transcript and briefed_branch(d, root, transcript) or branch)
+    found = next((b for b in (branch, up) if b and os.path.exists(record(root, kind, b))), None)
+    return root, found or transcript and briefed_branch(d, root, transcript) or branch
+
+
+def branch_record(d, kind, branch=None, transcript=None):
+    """The path of the record of kind under key(d, kind, branch, transcript), which bin/pr-steps writes; None outside git."""
+    if not (at := key(d, kind, branch, transcript)):
+        return None
+    root, name = at
+    return record(root, kind, name)
+
+
+def missing(d, kinds, branch=None, transcript=None):
+    """Those of kinds that branch, by default the one checked out at d, has no record of (key); all of them outside git."""
+    return [k for k in kinds if not ((r := branch_record(d, k, branch, transcript)) and os.path.exists(r))]
 
 
 @functools.cache  # the preflight and approach checks of one hook call ask alike
@@ -64,8 +98,8 @@ def briefed_branch(d, root, transcript):
 
 def recorded_approach(path):
     """The real path of the approach.md that the newest line of the approach record at path names, or None."""
-    rows = [l.split() for l in open(path) if len(l.split()) >= 3]
-    return os.path.realpath(rows[-1][1]) if rows else None
+    row = last_row(path)
+    return os.path.realpath(row[1]) if row else None
 
 
 def briefed_approach(d, transcript):
@@ -106,10 +140,9 @@ def owes(d):
 
 def waits_for(path, kind, transcript=None):
     """Whether code in the repo and branch holding path waits for its kind of record (preflight, approach), for the session whose
-    transcript that is (branch_record): outside git or where nothing is owed (owes), it doesn't."""
+    transcript that is (key): outside git or where nothing is owed (owes), it doesn't."""
     d = folder(path)
-    rec = branch_record(d, kind, transcript=transcript)
-    return bool(rec) and not os.path.exists(rec) and owes(d)
+    return bool(missing(d, [kind], transcript=transcript)) and owes(d)
 
 
 def unknown_base(path):
@@ -136,7 +169,12 @@ def no_approach(path, transcript=None):
         "then `pr-steps approach <work folder>/approach.md`" + unknown_base(path)) or ''
 
 
-if __name__ == '__main__' and sys.argv[1] == 'drift-note':  # bin/pr-steps: `<DRIFT_REF> <kind>` of step sys.argv[2], or nothing
-    print(f'{DRIFT_REF} {NOTE_KIND[sys.argv[2]]}' if sys.argv[2] in NOTE_KIND else '')
+if __name__ == '__main__' and sys.argv[1] == 'store':  # bin/pr-steps: the folder of the records
+    print(STORE)
+elif __name__ == '__main__' and sys.argv[1] == 'rows':  # bin/pr-steps: the lines of record file sys.argv[2], of the kinds after it when given
+    for r in rows(sys.argv[2]):
+        if not sys.argv[3:] or r[0] in sys.argv[3:]: print(*r)
+elif __name__ == '__main__' and sys.argv[1] == 'names-output':  # bin/pr-steps: exits 0 when record file sys.argv[2] names output sys.argv[3]
+    sys.exit(0 if names_output(sys.argv[2], sys.argv[3]) else 1)
 elif __name__ == '__main__':  # bin/pr-steps: the record path of the checked-out branch for kind sys.argv[1]
     print(branch_record(os.getcwd(), sys.argv[1]) or sys.exit(f'{os.getcwd()} is not in a git work tree'))

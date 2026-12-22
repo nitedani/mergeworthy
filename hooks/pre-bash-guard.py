@@ -8,7 +8,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import failclosed, gh_common
 import shellcmd
 from shellcmd import parse, segments, prog, script, opt, api_call, field_name, TEXT_FREE, discussion_post, discussion_thread_of, names_discussion_mutation, env_of, origin, plain_create, PLAIN, new_post_drafts, lint_kind, no_instructions_read, by_agent, written_files, ssh_remote, git_argv, git_globals, operands, unquoted, GUARDED, _nested, Unseen, Where
-from records import branch_record, commit_file, DRIFT_REF, LIMIT, no_approach, no_preflight, STORE
+from records import branch_record, clone_root, commit_file, missing, no_approach, no_preflight, rows, STORE
 import drift, own_actions, review_launch, steward, post_words, testpaths, threads_file, transcript_facts, work_folder
 from owner_ask import ASKED_FOR, asks, reply
 from t3_tasks import under_t3, typed
@@ -24,14 +24,12 @@ def missing_steps(d, head=None):
             rec = commit_file(c); break
         parents, _, body = subprocess.run(['git', '-C', d, 'log', '-1', '--format=%P%x00%B', c], capture_output=True, text=True).stdout.partition('\0')
         if len(parents.split()) != 1 or drift.AGENT_TRAILER.search(body): break
-    kinds = {l.split()[0] for l in open(rec)} if head and os.path.exists(rec) else set()
+    kinds = {r[0] for r in rows(rec)}
     kinds |= {'fresh'} if 'review' in kinds else set()  # records made before the six steps
     kinds |= {'shape'} if {'loopb', 'refactor'} <= kinds else set()  # records made before the shape pass
-    missing = [k for k in ('verify', 'shape', 'reverify', 'fresh', 'gates') if k not in kinds]
     # the approach is chosen once per PR: recorded per repo and branch
-    if head and not os.path.exists(branch_record(d, 'approach')):
-        missing.insert(0, 'approach')
-    return head, missing
+    approach = missing(d, ['approach']) if head else []
+    return head, approach + [k for k in ('verify', 'shape', 'reverify', 'fresh', 'gates') if k not in kinds]
 
 def check_union(d, repo, num, base=None, branch=None, head=None):
     """Two ready PRs (MRs) of ours that change one file can each pass alone and break their base merged (#188): each other open, non-draft
@@ -62,7 +60,7 @@ def check_union(d, repo, num, base=None, branch=None, head=None):
     if not (others := [p for p in prs if p is not this and not p['isDraft']]): return
     base = base or this['baseRefName']
     head = head or git_head(d)
-    done = {s for l in (open(RECORDS + head) if os.path.exists(RECORDS + head) else []) if l.split()[:1] == ['union'] for s in l.split()[3:]}  # pairs already checked
+    done = {s for r in rows(commit_file(head)) if r[0] == 'union' for s in r[3:]}  # pairs already checked
     if not (others := [p for p in others if p['baseRefName'] == base and p['headRefOid'] not in done]): return
     def paths(p):  # None: cut short
         if not lab: return {f['path'] for f in p['files']} if len(p['files']) >= p['changedFiles'] else None
@@ -805,9 +803,7 @@ def check_refactor_ask(repo, num, comment, drafts=()):
 
 def real_passes(sha):
     """The (step, report, time) shape records of sha whose report is a pass, not a carry."""
-    rec = commit_file(sha)
-    rows = [l.split()[:3] for l in open(rec) if len(l.split()) >= 3] if sha and os.path.isfile(rec) else []
-    return [r for r in rows if r[0] == 'shape' and os.path.isfile(r[1]) and 'carries the pass of' not in open(r[1], errors='replace').read()]
+    return [r[:3] for r in rows(commit_file(sha)) if len(r) >= 3 and r[0] == 'shape' and os.path.isfile(r[1]) and 'carries the pass of' not in open(r[1], errors='replace').read()]
 
 def gh_repo(args, env, run_dir):
     return shellcmd.gh_repo(args, env, lambda: origin(known(run_dir)))
@@ -946,14 +942,14 @@ def title_setter(repo, num):
 RECORDS = os.path.realpath(STORE) + os.sep
 
 def writes_drift_notes(overrides, sub, rest):
-    """Whether git subcommand sub with arguments rest (and -c overrides) writes DRIFT_REF, where pr-steps notes drift records."""
+    """Whether git subcommand sub with arguments rest (and -c overrides) writes drift.DRIFT_REF, where pr-steps notes drift records."""
     if sub == 'notes':
         refs = opt(rest, ['--ref']) or [overrides.get('core.notesRef', '')]
         verb = next((x for x in rest if not x.startswith('-') and x not in refs), 'list')
         full = lambda r: r if r.startswith('refs/') else 'refs/' + r if r.startswith('notes/') else 'refs/notes/' + r  # as git reads --ref
-        return verb in ('add', 'append', 'edit', 'copy', 'merge', 'remove', 'prune') and DRIFT_REF in map(full, filter(None, refs))
-    if sub == 'update-ref': return DRIFT_REF in rest
-    return sub == 'push' and ('--mirror' in rest or any(re.search(rf'(^|[:+])({re.escape(DRIFT_REF)}|refs/notes/\*)(:|$)', x) for x in rest))
+        return verb in ('add', 'append', 'edit', 'copy', 'merge', 'remove', 'prune') and drift.DRIFT_REF in map(full, filter(None, refs))
+    if sub == 'update-ref': return drift.DRIFT_REF in rest
+    return sub == 'push' and ('--mirror' in rest or any(re.search(rf'(^|[:+])({re.escape(drift.DRIFT_REF)}|refs/notes/\*)(:|$)', x) for x in rest))
 def block_record_write(store):
     """Blocks a write to one of pr-steps' record stores, named by store, other than pr-steps' own."""
     block(f"the {store} are written by `pr-steps <step> <its output>` alone, which checks the output first")
@@ -978,7 +974,7 @@ def block_drift(hot, pushed=None):
     """Blocks on the files drift.over found ({file: (its count, the changes it may take)}); pushed: the branch or commit a push publishes,
     None for a commit."""
     if not hot: return
-    allows = lambda may: f" (its recorded plan allows {may})" if may > LIMIT else ''
+    allows = lambda may: f" (its recorded plan allows {may})" if may > drift.LIMIT else ''
     (first, (n, may)), *rest = hot.items()
     block(f"{first} {'got' if pushed else 'would get'} a {n}th change{allows(may)}{''.join(f', {f} a {c}th{allows(m)}' for f, (c, m) in rest)} on {pushed or 'this branch'}: "
           "patch after patch in one place is drift (strip review-round accretion per code §Earn every line). Run the finality pass (mergeworthy:finality steps 2-3) on it and record its plan with "
@@ -1144,8 +1140,7 @@ def check_workflow(what, d, commits, updates=()):
         repos = sorted({m[0] or 'gitlab.com/' + m[1] for m in re.findall(r'github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?(?:\s|$)|gitlab\.com[:/]([\w./-]+?)(?:\.git)?(?:\s|$)', urls)})
         if repos: need_watch(repos, top)  # a host no watcher reads (neither GitHub nor GitLab) has nothing to arm
     for sha in commits:
-        rec = commit_file(sha)
-        logs = [l.split()[1] for l in (open(rec) if os.path.isfile(rec) else []) if l.split()[:1] in (['quick'], ['gates']) and len(l.split()) > 1]
+        logs = [r[1] for r in rows(commit_file(sha)) if r[0] in ('quick', 'gates') and len(r) > 1]
         if not logs:
             block(f"{sha[:10]} has no passing gate record: run the quick gates on it (format, type-check, units, and each failing CI job's command: "
                   f"code §Gates), installing whatever they need, then `pr-steps quick <log>`, before {what}. CI is not where a change is first checked")
@@ -1173,10 +1168,9 @@ def squash_body_fault(body, commits):
 def need_approach(d, what, branch=None):
     """pull-request step 5 comes before the build and the draft PR: the branch's approach record, before it opens a PR or MR (draft or not)
     or updates an open one; branch defaults to the checked-out one."""
-    rec = branch_record(d, 'approach', branch)
-    if not rec:
+    if not clone_root(d):
         block(f"{what} runs from the branch's checkout, so its approach record can be checked")
-    if not os.path.exists(rec):
+    if missing(d, ['approach'], branch):
         block(f"{branch or 'this branch'} has no approach record: rate the approaches before building it and opening its PR or MR (mergeworthy:pull-request step 5), "
               f"then `pr-steps approach <work folder>/approach.md`, before {what}")
 
@@ -1437,7 +1431,7 @@ def check(t, has_cd):
                           "and when two run the same job keep the one with the most progress")
     if p == 'git':
         repo, overrides, sub, rest = git_argv(t, where)
-        if writes_drift_notes(overrides, sub, rest): block_record_write(f'drift records in {DRIFT_REF}')
+        if writes_drift_notes(overrides, sub, rest): block_record_write(f'drift records in {drift.DRIFT_REF}')
         if sub == 'commit' and isinstance(repo, shellcmd.Lost): known(repo)  # its checks need one checkout
         if sub in ('commit', 'push') and repo:
             check_steward(repo)
