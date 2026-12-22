@@ -337,13 +337,18 @@ printf 'R1.1 blocker fixed in abc1234\nR1.2 should fixed in abc1234\n' > "$L/dra
 printf '#!/bin/sh\necho "$@" > %s/ssh-args\nprintf "~/.mergeworthy/work/z/x.ledger.md\\t3\\t0\\t0\\t\\taccepted-all\\n"\n' "$T" > "$T/sshbin/ssh"; chmod +x "$T/sshbin/ssh"
 echo peer > "$HOME/.mergeworthy/steward-hosts"; day=$(iso '-1 day')
 out=$(PATH="$T/sshbin:$PATH" python3 "$R/bin/steward" shipped --since "$day"); h=$(hostname)
-check "shipped: each ledger written in the window with its fixed, declined and listed counts and the PRs it names; 2+ findings none declined or listed is accepted-all; an older one is left out" \
+check "shipped: each ledger written in the window with its fixed, declined and listed counts and the PRs it names; 2+ findings all fixed is accepted-all; an older one is left out" \
   "$h:~/.mergeworthy/work/a/drafts/7/loopb.ledger.md	2	0	0	o/r#7	accepted-all|$h:~/.mergeworthy/work/a/drafts/listed.ledger.md	1	0	1	|$h:~/.mergeworthy/work/a/drafts/one.ledger.md	1	0	0	|$h:~/.mergeworthy/work/a/fresh.ledger.md	1	1	0	" \
   "$(echo "$out" | grep "^$h:" | tr '\n' '|' | sed 's/|$//')"
 check "shipped: each peer host's ledgers come over ssh, read there with --local-only in the same window, prefixed with the host; --local-only reads no peer and names no host" \
   "peer:~/.mergeworthy/work/z/x.ledger.md	3	0	0		accepted-all|peer ~/.mergeworthy/current/bin/steward shipped --local-only --since $day|0 4" \
   "$(echo "$out" | grep '^peer:')|$(sed 's/^.* peer /peer /' "$T/ssh-args")|$(PATH="$T/sshbin:$PATH" python3 "$R/bin/steward" shipped --local-only --since "$day" | grep -c -e peer -e "^$h:") $(python3 "$R/bin/steward" shipped --local-only --since "$day" | grep -c '^~/')"
 rm "$HOME/.mergeworthy/steward-hosts"
+C="$HOME/.mergeworthy/work/c"; mkdir -p "$C/drafts"
+printf 'R1.1 should disputed: still checking\nR1.2 should disputed: waiting for review\n' > "$C/drafts/disputed.ledger.md"
+printf 'R1.1 should fixed in abc1234\nR1.2 should disputed: waiting for review\n' > "$C/drafts/half.ledger.md"
+out=$(python3 "$R/bin/steward" shipped --local-only --since "$day")
+check "shipped: a ledger with a finding not fixed, disputed mid-round, isn't accepted-all" "0|0" "$(echo "$out" | grep -c 'disputed.ledger.md.*accepted-all')|$(echo "$out" | grep -c 'half.ledger.md.*accepted-all')"
 # ---------- fired: failclosed logs each block once a day by the line that wrote it; `steward fired` reads that log against the hooks ----------
 guard() { printf '{"tool_name":"Bash","tool_input":{"command":"%s"},"cwd":"%s"}' "$1" "$T" | bash "$R/hooks/run" pre-bash-guard.py; }
 gate='block(f"no gate record for {p}: run post-lint'; changed='block(f"{p} changed after its gate'; LOG="$HOME/.mergeworthy/hooks-fired.log"
