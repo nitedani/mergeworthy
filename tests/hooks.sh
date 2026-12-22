@@ -4398,8 +4398,8 @@ check "BLOCK: a subshell that runs a source or . of a file setting D to the repo
   "$(ibash "$IT" "D=$T/nogit; (source $T/nogit/e.sh; cd \$D; echo x > a.txt)" "$T/nogit") $(ibash "$IT" "D=$T/nogit; (. $T/nogit/e.sh; cd \$D; echo x > a.txt)" "$T/nogit") $(ibash "$IT" "D=$T/nogit; (trap 'D=$I' DEBUG; cd \$D; echo x > a.txt)" "$T/nogit") $(ibash "$IT" "D=$T/nogit; x='D=$I'; (eval \"\$x\"; cd \$D; echo x > a.txt)" "$T/nogit")"
 check "a trap whose written-out action changes no variable keeps \$W: a write to \$W/a.log after trap 'rm -rf …' DEBUG passes; after trap 'W=<repo>' DEBUG, or a DEBUG trap of \"\$CMD\", it blocks" "0 2 2" \
   "$(ibash "$IT" "W=$T/nogit; trap 'rm -rf $T/nogit/x' DEBUG; echo x > \$W/a.log" "$T/nogit") $(ibash "$IT" "W=$T/nogit; trap 'W=$I' DEBUG; echo x > \$W/a.log" "$T/nogit") $(ibash "$IT" "W=$T/nogit; trap \"\$CMD\" DEBUG; echo x > \$W/a.log" "$T/nogit")"
-check "a trap only on EXIT (or 0) runs after the line's last command, so it keeps \$G: a write to \$G/src/a.ts after trap \"rm -rf \$X\" EXIT, or after trap 'W=<repo>' 0, passes" "0 0" \
-  "$(ibash "$IT" "X=\$(mktemp -d); trap \"rm -rf \$X\" EXIT; G=\$X/g; mkdir -p \$G/src; echo x > \"\$G/src/a.ts\"" "$T/nogit") $(ibash "$IT" "W=$T/nogit; trap 'W=$I' 0; echo x > \$W/a.log" "$T/nogit")"
+check "a trap only on EXIT (or 0) runs after the line's last command, so it keeps \$G: a write to \$G/src/a.ts after trap \"rm -rf \$X\" EXIT, or after trap 'W=<repo>' 0, passes; trap 'W=<repo>' EXIT DEBUG still blocks it" "0 0 2" \
+  "$(ibash "$IT" "X=\$(mktemp -d); trap \"rm -rf \$X\" EXIT; G=\$X/g; mkdir -p \$G/src; echo x > \"\$G/src/a.ts\"" "$T/nogit") $(ibash "$IT" "W=$T/nogit; trap 'W=$I' 0; echo x > \$W/a.log" "$T/nogit") $(ibash "$IT" "W=$T/nogit; trap 'W=$I' EXIT DEBUG; echo x > \$W/a.log" "$T/nogit")"
 check "BLOCK: a trap whose action changes dir leaves \$PWD unknown: a write to \$PWD/a.log after trap 'cd /tmp' DEBUG" 2 \
   "$(ibash "$IT" "W=$T/nogit; trap 'cd /tmp' DEBUG; echo x > \$PWD/a.log" "$T/nogit")"
 check "a trap action that tests with [ before its cleanup keeps \$W: a write to \$W/a.log after it passes" 0 \
