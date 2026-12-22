@@ -23,14 +23,16 @@ IMPERATIVE = {'merge': rf'merge{HU}', 'push': rf'push{HU}|release{HU}|publish{HU
               'ask-first': rf'update{HU}|restart{HU}|frissíts(?:d|ed|[eé]tek|[üu]k)?'}
 NEGATED = re.compile(r"\b(?:don'?t|\w+n['’]t|(?:does|did|should|would|could|is|are|was|were|has|have|had|must|need)nt|cant|wont|aint|do not|never|not|no|ne|nem|majd|várj|varj|wait|later|after|once|when|until|if|ha|miután)\b", re.I)
 # a clause opening with a question word ("why isn't it merged") asks about the action, a suggestion ("how about", "what if", "why don't we",
-# "why not") excepted; a question about who let the agent act ("who asked you to merge it?") holds; "don't wait for me" holds nothing back
-# unless more of the sentence hangs on its "don't" ("don't wait for me or merge #41")
+# "why not") excepted; "why not merge it" (miért ne) asks for it, so its "not" holds nothing back; a question about who let the agent act
+# ("who asked you to merge it?") holds; "don't wait for me" holds nothing back unless more of the sentence hangs on its "don't"
+# ("don't wait for me or merge #41")
 QUESTION = r"\W*(?:(?:but|so|and|like|actually|de)\W+)*(?:why|who|how|what|which|where|miért|miert|hogyan|ki|mi|mit)\b(?!\W+(?:about|if|not)\b|\W+don['’]?t\W+we\b)"
 CHALLENGE = r"\b(?:who|why)\b.*\b(?:aske?d|told|let|allowed|did)\s+you\b"
+WHY_NOT = r"^\W*(?:why\s+not|mi[eé]rt\s+ne)\b"
 NO_WAIT = r"\b(?:(?:don['’]?t|do not) wait(?: for me)?|ne v[áa]rj(?: r[áa]m)?(?: ezekkel)?)\b(?!.*\b(?:or|vagy)\b)"
 # an ask opens a clause, after a list bullet, a please, a "let's" or a "can you" at most; "merge conflicts", "release notes" and "update plan"
 # name a thing, not the action
-LEAD = r"(?:[-*•]\s*)?(?:(?:please|pls|ok(?:ay)?|now|just|then|aztán|let['’]?s|let us|i want you to|i'd like you to|(?:can|could|would) you|go ahead and|you can|kérlek|kerlek|most)\W+)*"
+LEAD = r"(?:[-*•]\s*)?(?:(?:please|pls|ok(?:ay)?|now|just|then|aztán|let['’]?s|let us|i want you to|i'd like you to|(?:can|could|would) you|go ahead and|you can|kérlek|kerlek|most|why not|mi[eé]rt ne)\W+)*"
 MENTION = r'(?!\s+(?:conflicts?|requests?|notes?|plans?|queue)\b)'
 
 PR_REF = re.compile(r'(?:github\.com/([\w.-]+/[\w.-]+)/pull/|gitlab\.com/([\w./-]+?)/-/merge_requests/|\b([\w.-]+/[\w./-]*[\w-])[#!]|[#!])(\d+)\b')  # a PR, an MR (!N)
@@ -53,7 +55,7 @@ def asks(text, kind, repo=None, num=None, branch=None):
     for s in re.split(r'(?<=[.!?])\s+|\n', text):
         if not re.search(words, bare(s), re.I): continue
         clauses = re.split(r'[,;]|\b(?:and|és)\b(?!\s*(?:[#!]\d|https?:|[\w.-]+/[\w./-]*[#!]\d))', s)
-        held = [c for c in clauses if re.search(CHALLENGE, bare(c), re.I) or NEGATED.search(re.sub(NO_WAIT, ' ', bare(c), flags=re.I)) and not re.match(QUESTION, bare(c), re.I)]
+        held = [c for c in clauses if re.search(CHALLENGE, bare(c), re.I) or NEGATED.search(re.sub(NO_WAIT, ' ', re.sub(WHY_NOT, ' ', bare(c), flags=re.I), flags=re.I)) and not re.match(QUESTION, bare(c), re.I)]
         if any(not named(c) or hits(named(c)) for c in held): return False
         found = found or not s.rstrip().endswith('?') and any(
             c not in held and re.match(LEAD + rf'(?=(?:{IMPERATIVE[kind]})\b)' + words, bare(c).strip(), re.I) and (not (t := named(c) or (refs(text) if kind == 'merge' else [])) or hits(t)) for c in clauses) or None
