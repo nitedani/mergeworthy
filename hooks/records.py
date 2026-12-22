@@ -18,7 +18,7 @@ def lines(path):
 
 def rows(path):
     """The lines of the record file at path, each as its fields: the step, its output, the time and what the step adds."""
-    return [l.split() for l in lines(path)]
+    return [re.split(r'[ \t]+', l.strip(' \t\n')) for l in lines(path)]  # fields split as awk does: a non-breaking space stays in a name
 
 
 def names_output(path, out):
