@@ -11,10 +11,12 @@ def authored(message):
     return re.sub(r'`[^`\n]*`|"[^"\n]*"|[“„][^”\n]*”|^>[^\n]*$', ' ', uncoded(message, lambda block: ' '), flags=re.M)
 
 
-# An offer, or a hand-back of work the agent can do or wait for itself ("tell me when to re-check CI", "nothing will notify me")
+# An offer, or a hand-back of work the agent can do or wait for itself ("tell me when to re-check CI", "nothing will notify me", "waiting on your OK before pushing")
 OFFER = (r"(when you say (go|so)|say the word|(do|would) you (want|like) me to|want me to|shall I\b|should I\b|if you want|\bif wanted|if you'd (rather|like)|your call|"
          r"is yours to|up to you|or would you rather|which do you (want|prefer)|let me know (if|when|whether)|"
-         r"(?:^[\s>*\-•]*|[.!?:;,]\s*|\b(?:or|and|just|please)\s+)(?:tell me (when|to|if|whether)|ask me (to|when|if)|ping me)|nothing (will|would|is going to) (notify|wake|tell) me|(won't|will not|doesn't|does not|can't) (notify|wake) me|send(?: me)? a new message|cannot start in this thread|needs a new message to start)\b")
+         r"(?:^[\s>*\-•]*|[.!?:;,]\s*|\b(?:or|and|just|please)\s+)(?:tell me (when|to|if|whether)|ask me (to|when|if)|ping me)|nothing (will|would|is going to) (notify|wake|tell) me|(won't|will not|doesn't|does not|can't) (notify|wake) me|send(?: me)? a new message|cannot start in this thread|needs a new message to start|"
+         r"(?<!without )(?<!not )(?<!n't )(?<!no longer )wait(?:ing)? (?:on|for) your (?:OK|okay|go-ahead|go|approval|confirmation|review)|\b(?:ready|up|left|open) for your review|(?<!no longer )pending your (?:review|OK|okay|go-ahead|approval|confirmation)|"
+         r"\b(?:need|want|like|awaiting|give me) your (?:OK|okay|go-ahead|approval|confirmation)\b[^.!?\n]{0,80}\bbefore (?:pushing|I push|merging))\b")
 # A checkable fact left unchecked ("I don't know whether", "I haven't read its source"); its paragraph showing the attempt that
 # failed lets it stand: an error a tool printed (404, E404, "error:", timed out, in quotes or code too), or what the agent ran
 # and how it failed ("I fetched the tarball; the registry refused it")
@@ -37,7 +39,7 @@ def unchecked(message):
             if m and not re.search(PREFERENCE, sentence, re.I): return m
 
 
-def offer(message): return re.search(OFFER, authored(message), re.I | re.M)
+def offer(message): return re.search(OFFER, re.sub(r'[*_]+', '', authored(message)), re.I | re.M)  # **OK** is still OK
 def forks(text): return {re.sub(r'\W+', ' ', f).strip().lower() for f in re.findall(r'^GENUINE-FORK:(.*)$', text, re.M)}
 # The reasons a fork is the user's to decide (always-on: Do, don't offer); each GENUINE-FORK line opens with one and a colon
 FORK_REASONS = ('irreversible', 'money', 'credentials', 'global setting', 'maintainer', 'unranked')
