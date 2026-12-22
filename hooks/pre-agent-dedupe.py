@@ -426,10 +426,12 @@ if req.role not in ('research', 'test') and not k.refresh:
         refused()
 # A brief of a work folder (the launcher's cwd's, its brief files', its worktrees') whose scope.md records user decisions quotes each verbatim (delegate §Brief)
 if req.role != 'research' and not k.refresh:
-    flat = ' '.join(brief.split())  # a decision wrapped over two lines is still quoted
+    plain = lambda s: ' '.join(re.sub(r'[*_`]+', '', s).split())  # quoted words count wrapped and without emphasis or code ticks
+    said = plain(brief)
+    quoted = lambda dec: re.search(rf'(?<!\w){re.escape(plain(dec))}(?!\w)', said)
     for scope in sorted({os.path.join(f, 'scope.md') for p in [req.cwd or '/', *L.files, *L.worktrees] if (f := task_of(p))}):
         text = open(scope, errors='replace').read() if os.path.isfile(scope) else ''
-        if lost := [dec for dec in dict.fromkeys(decisions(text)) if ' '.join(dec.split()) not in flat]:
+        if lost := [dec for dec in dict.fromkeys(decisions(text)) if not quoted(dec)]:
             sys.stderr.write(f"BLOCKED: {scope} records user decisions this brief doesn't quote; paste each verbatim into the task or the brief file it names (mergeworthy:delegate §Brief):\n"
                              + '\n'.join(dec if len(dec) <= 200 else dec[:200] + '…' for dec in lost) + '\n')
             refused()

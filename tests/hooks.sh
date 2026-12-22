@@ -6955,10 +6955,11 @@ printf 'Review the serializer diff.\nUser decisions: "drop non promise support,\
 check "BLOCK: a brief from a work folder whose scope.md records user decisions, naming each it leaves out; quoting them all (wrapped too) or a research launch passes" "2 3 0 0 0" \
   "$(ud bare review) $(grep -cE '^("drop non promise support, no thenable"|Room stays one class|no compat shims for 0.x)$' "$T/err") $(grep -c 'CI lane' "$T/err") $(ud quoted review) $(ud bare research)"
 printf 'Tier: S, because test\n- [x] split agents # user decision 2026-11-02: "AZ IMPLEMENTER MARAD AHOGY VAN"\n## User decisions: serializer\n- Accept native promises only,\n  no thenables.\n- **No thenables** in `Room`\n+ Use Node 2\n```text\n- example\n```\n' > "$UD/scope.md"
-printf 'Accept native promises only, no thenables. **No thenables** in `Room`. Use Node 2.\n' > "$UD/drafts/all.prompt.md"
+printf 'Accept native promises only, no thenables. No thenables in Room. Use Node 2.\n' > "$UD/drafts/all.prompt.md"
+printf 'Accept native promises only, no thenables. No thenables in Room. Use Node 26.\n' > "$UD/drafts/node26.prompt.md"
 printf 'Accept native promises only,\n' > "$UD/drafts/cut.prompt.md"
-check "BLOCK: a decisions heading's list items count whole, wrapped lines joined and + bullets too; its own words, a checked item's marker and a fenced example don't" "0 2 3 0" \
-  "$(ud all review) $(ud cut review) $(grep -cxE 'Accept native promises only, no thenables\.|\*\*No thenables\*\* in `Room`|Use Node 2' "$T/err") $(grep -cE 'AZ IMPLEMENTER|^serializer$|example' "$T/err")"
+check "BLOCK: a decisions heading's list items count whole, wrapped lines joined and + bullets too; its own words, a checked item's marker and a fenced example don't; a quote matches without emphasis or code ticks, on word boundaries" "0 2 3 0 2 1" \
+  "$(ud all review) $(ud cut review) $(grep -cxE 'Accept native promises only, no thenables\.|\*\*No thenables\*\* in `Room`|Use Node 2' "$T/err") $(grep -cE 'AZ IMPLEMENTER|^serializer$|example' "$T/err") $(ud node26 review) $(grep -cx 'Use Node 2' "$T/err")"
 rm -rf "$UD"
 # ---------- root-cause & rules gates: stop-lint symptom-patch / rules self-excuse, pre-design-gate session work-folder fallback, steward CORRECTION ----------
 sl_rc() { # <text> [opened_rules: 0|1] [edited_path] [sid]
