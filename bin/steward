@@ -17,7 +17,7 @@ that `round` writes <folder>'s watcher files, `metrics` appends its records to <
   tokens, turns, hours, the PRs they name, and each message the owner typed since --since (Codex's archived logs too), with its line, marked `correction` when it likely
   corrects the agent, else `turn`; then the feedback memory files (~/.claude/projects/*/memory/feedback_*.md) written since. Paths relative to ~.
 - shipped: each review ledger (delegate §Review rounds) of a work folder written in the same window, here and on each peer host:
-  `<host>:<path>\t<fixed>\t<declined>\t<listed>\t<the PRs it links, or #N of the repo whose thread N threads.txt lists, else of the folder's sole repo, for one under drafts/<N>/, <repo>@<branch> of that sole repo beside a drafts/<branch>/pr-body.md>`, ending `accepted-all` when it has 2+ findings, every one fixed.
+  `<host>:<path>\t<fixed>\t<declined>\t<listed>\t<the PRs it links, else the commits its findings were fixed in>`, ending `accepted-all` when it has 2+ findings, every one fixed in a commit.
 - metrics: the PRs the author opened (default: each github.com account gh is logged in to; of the active one's, only those whose body
   starts with an agent's badge) settled (merged or closed)
   since --since (default: the time on the last line of <folder>/passes.txt, the last pass's first read, else 60 days), in the window as long before it, and still open:
@@ -34,7 +34,6 @@ from steward import sorted_as, sorted_verdicts
 from agy import REQUEST
 from t3_tasks import typed as owner_text
 from ledger import LINE as FINDING
-import threads_file
 
 HOME = os.path.expanduser('~')
 NOW = time.time()
@@ -212,20 +211,6 @@ def sessions(since, hosts=()):
         remote(host, 'sessions', since)
 
 
-def draft_prs(d, path):
-    """A ledger under <work folder>/drafts/<N>/ reviews PR #N of each repo whose thread N threads.txt lists, else of the folder's sole repo
-    (repos.txt's, or threads.txt's when it names none: the watcher drops a bare repos.txt line once it posts). One beside a pr-body.md under drafts/<branch>/
-    (each / of the branch a directory) reviews the PR of that branch of the folder's sole repo, named <repo>@<branch>."""
-    m = re.match(r'drafts/(?:(\d+)/|(.+)/[^/]+$)', os.path.relpath(path, d))
-    if not m or not (m[1] or os.path.isfile(os.path.join(os.path.dirname(path), 'pr-body.md'))):
-        return set()
-    threads = threads_file.read(os.path.join(d, 'threads.txt'))[0]
-    if m[1] and (watched := {f"{r}#{n}" for r, n in threads if n == m[1]}):
-        return watched
-    repos = set(w[0] for l in read(os.path.join(d, 'repos.txt')).splitlines() if (w := l.split('#', 1)[0].split())) or {r for r, _ in threads}
-    return {f"{r}#{m[1]}" if m[1] else f"{r}@{m[2]}" for r in repos} if len(repos) == 1 else set()
-
-
 def shipped(since, hosts=(), here=''):
     """Each review ledger of a work folder written since then, with its fixed, declined and listed findings, here and on the peer hosts."""
     for d in folders():
@@ -234,9 +219,10 @@ def shipped(since, hosts=(), here=''):
             text = read(p)
             rows = [m[3] for m in map(FINDING.match, text.splitlines()) if m]
             n = {k: sum(o.startswith(k) for o in rows) for k in ('fixed in', 'declined:', 'listed:')}
-            flag = '\taccepted-all' if len(rows) >= 2 and n['fixed in'] == len(rows) else ''
-            prs = ' '.join(sorted({f"{r}#{num}" for r, num in PR_URL.findall(text)} | draft_prs(d, p)))
-            print(f"{here}{p.replace(HOME, '~', 1)}\t{n['fixed in']}\t{n['declined:']}\t{n['listed:']}\t{prs}{flag}")
+            shas = [m[1] for o in rows if (m := re.match(r'fixed in ([0-9a-f]{7,40})\b', o))]
+            flag = '\taccepted-all' if len(rows) >= 2 and len(shas) == len(rows) else ''
+            prs = sorted({f"{r}#{num}" for r, num in PR_URL.findall(text)}) or sorted(set(shas))
+            print(f"{here}{p.replace(HOME, '~', 1)}\t{n['fixed in']}\t{n['declined:']}\t{n['listed:']}\t{' '.join(prs)}{flag}")
     for host in hosts:
         remote(host, 'shipped', since)
 

@@ -263,7 +263,7 @@ check "done: an owner turn typed after the pass's first read, before done, is in
 ST=$(cat "$S/pass-read"); PATH="$T/bin:$PATH" python3 "$R/bin/steward" done "$S" $'merged two PRs\nreviewed one'  # the check above was this pass's first read
 check "done: a two-line summary is written on one line, so the stamped time stays the next window's start" "1|$ST merged two PRs reviewed one" "$(python3 "$R/bin/steward" sessions "$S" | grep -c "^# feedback memory written since $ST:")|$(tail -1 "$S/passes.txt")"
 # round: gh-watch-start --round on the folder with each open PR of yours (steward_line adds the mergeworthy repo for a declared folder)
-SB="$T/sbin"; mkdir -p "$SB" "$T/hooks"; cp "$R/bin/steward" "$SB/"; cp "$R/hooks/gh_common.py" "$R/hooks/agy.py" "$R/hooks/steward.py" "$R/hooks/t3_tasks.py" "$R/hooks/session_catalog.py" "$R/hooks/ledger.py" "$R/hooks/threads_file.py" "$T/hooks/"; printf '#!/bin/sh
+SB="$T/sbin"; mkdir -p "$SB" "$T/hooks"; cp "$R/bin/steward" "$SB/"; cp "$R/hooks/gh_common.py" "$R/hooks/agy.py" "$R/hooks/steward.py" "$R/hooks/t3_tasks.py" "$R/hooks/session_catalog.py" "$R/hooks/ledger.py" "$T/hooks/"; printf '#!/bin/sh
 echo "$@" > "%s/args"
 ' "$T" > "$SB/gh-watch-start"; chmod +x "$SB/gh-watch-start"
 printf '#!/bin/sh
@@ -337,8 +337,8 @@ printf 'R1.1 blocker fixed in abc1234\nR1.2 should fixed in abc1234\n' > "$L/dra
 printf '#!/bin/sh\necho "$@" > %s/ssh-args\nprintf "~/.mergeworthy/work/z/x.ledger.md\\t3\\t0\\t0\\t\\taccepted-all\\n"\n' "$T" > "$T/sshbin/ssh"; chmod +x "$T/sshbin/ssh"
 echo peer > "$HOME/.mergeworthy/steward-hosts"; day=$(iso '-1 day')
 out=$(PATH="$T/sshbin:$PATH" python3 "$R/bin/steward" shipped --since "$day"); h=$(hostname)
-check "shipped: each ledger written in the window with its fixed, declined and listed counts and the PRs it names; 2+ findings all fixed is accepted-all; an older one is left out" \
-  "$h:~/.mergeworthy/work/a/drafts/7/loopb.ledger.md	2	0	0	o/r#7	accepted-all|$h:~/.mergeworthy/work/a/drafts/listed.ledger.md	1	0	1	|$h:~/.mergeworthy/work/a/drafts/one.ledger.md	1	0	0	|$h:~/.mergeworthy/work/a/fresh.ledger.md	1	1	0	" \
+check "shipped: each ledger written in the window with its fixed, declined and listed counts and the PRs it links, else its fix commits; 2+ findings all fixed in commits is accepted-all; an older one is left out" \
+  "$h:~/.mergeworthy/work/a/drafts/7/loopb.ledger.md	2	0	0	o/r#7	accepted-all|$h:~/.mergeworthy/work/a/drafts/listed.ledger.md	1	0	1	abc1234|$h:~/.mergeworthy/work/a/drafts/one.ledger.md	1	0	0	abc1234|$h:~/.mergeworthy/work/a/fresh.ledger.md	1	1	0	abc1234" \
   "$(echo "$out" | grep "^$h:" | tr '\n' '|' | sed 's/|$//')"
 check "shipped: each peer host's ledgers come over ssh, read there with --local-only in the same window, prefixed with the host; --local-only reads no peer and names no host" \
   "peer:~/.mergeworthy/work/z/x.ledger.md	3	0	0		accepted-all|peer ~/.mergeworthy/current/bin/steward shipped --local-only --since $day|0 4" \
@@ -350,24 +350,12 @@ printf 'R1.1 should fixed in abc1234\nR1.2 should disputed: waiting for review\n
 out=$(python3 "$R/bin/steward" shipped --local-only --since "$day")
 rows() { echo "$out" | grep -F "/work/$1/" | tr '\n' '|' | sed 's/|$//'; }
 check "shipped: a ledger with a finding not fixed, disputed mid-round, isn't accepted-all" \
-  "~/.mergeworthy/work/c/drafts/disputed.ledger.md	0	0	0	|~/.mergeworthy/work/c/drafts/half.ledger.md	1	0	0	" "$(rows c)"
-printf 'o/r all  # watched whole\n' > "$C/repos.txt"; mkdir -p "$C/drafts/12" "$C/drafts/issue" "$C/drafts/fix-x"
-printf 'R1.1 should fixed in abc1234\nR1.2 should fixed in abc1234\n' | tee "$C/drafts/12/pr-body.ledger.md" "$C/drafts/fix-x/pr-body.ledger.md" > "$C/drafts/issue/issue.ledger.md"; touch "$C/drafts/fix-x/pr-body.md" "$C/drafts/issue/issue.md"
-D="$HOME/.mergeworthy/work/d"; mkdir -p "$D/drafts/12"; printf 'o/r\nx/y\n' > "$D/repos.txt"; echo 'x/y 12' > "$D/threads.txt"; cp "$C/drafts/12/pr-body.ledger.md" "$D/drafts/12/"
+  "~/.mergeworthy/work/c/drafts/disputed.ledger.md	0	0	0	|~/.mergeworthy/work/c/drafts/half.ledger.md	1	0	0	abc1234" "$(rows c)"
+printf 'R1.1 should fixed in abc1234: one\nR1.2 should fixed in def5678: two\n' > "$C/drafts/verify-x.ledger.md"
+printf 'R1.1 should fixed in r2\nR1.2 should fixed in r2\n' > "$C/drafts/pr-body.ledger.md"
 out=$(python3 "$R/bin/steward" shipped --local-only --since "$day")
-check "shipped: a ledger under drafts/<N>/ names PR #N of its folder's repo, of several the one whose thread N it watches; one beside a PR body under drafts/<branch>/ names repo@branch; an issue post's names none" \
-  "~/.mergeworthy/work/c/drafts/12/pr-body.ledger.md	2	0	0	o/r#12	accepted-all|~/.mergeworthy/work/c/drafts/disputed.ledger.md	0	0	0	|~/.mergeworthy/work/c/drafts/fix-x/pr-body.ledger.md	2	0	0	o/r@fix-x	accepted-all|~/.mergeworthy/work/c/drafts/half.ledger.md	1	0	0	|~/.mergeworthy/work/c/drafts/issue/issue.ledger.md	2	0	0		accepted-all|~/.mergeworthy/work/d/drafts/12/pr-body.ledger.md	2	0	0	x/y#12	accepted-all" "$(rows c)|$(rows d)"
-P="$HOME/.mergeworthy/work/p"; mkdir -p "$P/drafts/12" "$P/drafts/fix/x"; : > "$P/repos.txt"; echo 'x/y#12  # review' > "$P/threads.txt"
-cp "$C/drafts/12/pr-body.ledger.md" "$P/drafts/12/"; cp "$C/drafts/fix-x/pr-body.ledger.md" "$C/drafts/fix-x/pr-body.md" "$P/drafts/fix/x/"
-Q="$HOME/.mergeworthy/work/q"; mkdir -p "$Q/drafts/12"; echo 'o/r all' > "$Q/repos.txt"; echo 'x/y 12' > "$Q/threads.txt"; cp "$C/drafts/12/pr-body.ledger.md" "$Q/drafts/12/"
-out=$(python3 "$R/bin/steward" shipped --local-only --since "$day")
-check "shipped: once a post drops the bare repos.txt line, the thread threads.txt lists (any form) names the PR, ahead of another watched repo; a branch, its / a directory, takes that sole repo" \
-  "~/.mergeworthy/work/p/drafts/12/pr-body.ledger.md	2	0	0	x/y#12	accepted-all|~/.mergeworthy/work/p/drafts/fix/x/pr-body.ledger.md	2	0	0	x/y@fix/x	accepted-all|~/.mergeworthy/work/q/drafts/12/pr-body.ledger.md	2	0	0	x/y#12	accepted-all" "$(rows p)|$(rows q)"
-S="$HOME/.mergeworthy/work/s"; mkdir -p "$S/drafts/12" "$S/drafts/fix-y"; echo 'o/r' > "$S/repos.txt"; printf 'a/b 5\nc/d 7\n' > "$S/threads.txt"
-cp "$C/drafts/12/pr-body.ledger.md" "$S/drafts/12/"; cp "$C/drafts/fix-x/pr-body.ledger.md" "$C/drafts/fix-x/pr-body.md" "$S/drafts/fix-y/"
-out=$(python3 "$R/bin/steward" shipped --local-only --since "$day")
-check "shipped: a folder whose repos.txt names one repo keeps it as the sole repo while threads.txt lists other repos' threads" \
-  "~/.mergeworthy/work/s/drafts/12/pr-body.ledger.md	2	0	0	o/r#12	accepted-all|~/.mergeworthy/work/s/drafts/fix-y/pr-body.ledger.md	2	0	0	o/r@fix-y	accepted-all" "$(rows s)"
+check "shipped: a ledger linking no PR names the commits its findings were fixed in; a post's ledger, fixed in later rounds, names none and is no accepted-all" \
+  "~/.mergeworthy/work/c/drafts/disputed.ledger.md	0	0	0	|~/.mergeworthy/work/c/drafts/half.ledger.md	1	0	0	abc1234|~/.mergeworthy/work/c/drafts/pr-body.ledger.md	2	0	0	|~/.mergeworthy/work/c/drafts/verify-x.ledger.md	2	0	0	abc1234 def5678	accepted-all" "$(rows c)"
 mkdir -p "$T/oldbin" "$T/downbin"
 printf '#!/bin/sh\necho "steward round <folder> | owed | sessions" >&2\necho "  more usage" >&2\nexit 1\n' > "$T/oldbin/ssh"; printf '#!/bin/sh\necho "ssh: connect to host peer port 22: Connection refused" >&2\nexit 255\n' > "$T/downbin/ssh"; chmod +x "$T/oldbin/ssh" "$T/downbin/ssh"
 check "shipped: a reachable peer whose steward fails says so with its exit code and first error line; one ssh can't reach is unreachable" \
