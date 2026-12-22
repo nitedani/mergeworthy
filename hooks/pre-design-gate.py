@@ -33,7 +33,7 @@ def waits(near, code):
     top = subprocess.run(['git', '-C', near, 'rev-parse', '--show-toplevel'], capture_output=True, text=True).stdout.strip()
     if not top:
         return None
-    work = work_folder.of(top) or work_folder.of(cwd) or top + '-work'
+    work = work_folder.of(top) or work_folder.of(cwd) or work_folder.for_session_repo(d.get('session_id'), top) or top + '-work'
     try:
         tier = open(os.path.join(work, 'scope.md')).readline()
     except OSError:

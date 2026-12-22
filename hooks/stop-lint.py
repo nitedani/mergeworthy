@@ -525,6 +525,36 @@ if not child and last:
                   "a gap in an API this goal ships is a critical-path item in scope.md with a finality pass (task §Dispositions, finality step 1), "
                   "never 'not a regression'. Fix/track it in scope.md or name the PR/issue, or state explicitly that it is outside this goal.", file=sys.stderr)
             sys.exit(2)
+    # A self-admitted symptom patch or deferred root fix isn't a stopping point (code §Root cause, rules step 1)
+    plain_prose = re.sub(r'`[^`\n]*`', '', plain_last)
+    SYMPTOM_ADMIT = re.compile(
+        r"\b(?:(?:I|we)\s+(?:did(?:n't| not)\s+fix(?:\s+\w+){0,3}\s+at\s+the\s+root|"
+        r"(?:still\s+)?(?:patched|fixed)\s+the\s+symptom|"
+        r"shipped\s+a\s+symptom\s+patch|"
+        r"added\s+a\s+workaround\s+instead\s+of\s+(?:fixing\s+)?(?:the\s+)?root)|"
+        r"(?:left|leaving)\s+the\s+symptom\s+patch)\b",
+        re.I,
+    )
+    FIX_CITED = re.compile(r"\b(?:fixed|reverted|replaced|removed|landed)\s+in\s+[0-9a-f]{7,40}\b", re.I)
+    if (m := SYMPTOM_ADMIT.search(plain_prose)) and not FIX_CITED.search(plain_last):
+        print(f"Your reply admits leaving a symptom patch or unfixed root cause ({m.group(0)!r}) without citing a fixing commit: "
+              "fix the producer at the root now (code §Root cause) and cancel stale runs on the broken head instead of deferring (mergeworthy:rules step 1).", file=sys.stderr)
+        sys.exit(2)
+    # After opening mergeworthy:rules, a non-steward session doesn't wave off a user-named failure as purely its own shortcut without filing an issue or fixing a rule file (rules step 2)
+    SELF_EXCUSE = re.compile(
+        r"\b(?:(?:purely|just|only)\s+my\s+own\s+(?:shortcut|miss|mistake|fault)|"
+        r"my\s+own\s+(?:shortcut|miss),\s+not\s+a\s+(?:broken\s+plugin|missing\s+rule|hook\s+gap)|"
+        r"not\s+a\s+(?:broken\s+plugin|missing\s+rule))\b",
+        re.I,
+    )
+    RULE_ACTION = (
+        re.search(r"nitedani/mergeworthy#\d+|github\.com/nitedani/mergeworthy/issues/\d+", plain_last, re.I)
+        or any(re.search(r'(?:^|/)(?:AGENTS\.md|CLAUDE\.md|always-on\.md|skills/|hooks/)', p) for p in facts.edited)
+    )
+    if facts.opened_rules and not steward.is_steward(d.get('session_id'), cwd_d) and (m := SELF_EXCUSE.search(plain_prose)) and not RULE_ACTION:
+        print(f"Your reply waves off a failure after opening mergeworthy:rules ({m.group(0)!r}) without filing an issue on nitedani/mergeworthy or fixing a rule file: "
+              "trace why no gate caught it and open an issue on nitedani/mergeworthy for the steward (mergeworthy:rules step 2).", file=sys.stderr)
+        sys.exit(2)
 # Before a turn ends, one check-in (not twice in a row: on the stop after a block, stop_hook_active skips it)
 # At most once per MERGEWORTHY_STOP_CHECKIN_SECONDS (default 30 min): every extra turn re-reads the whole context from cache
 # Not while T3 holds a delegated task or background command for the session: nothing can be read yet, and its end wakes the session

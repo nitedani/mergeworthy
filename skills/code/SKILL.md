@@ -15,12 +15,12 @@ description: "The standard every diff meets: code, tests, comments, module shape
 
 ### Root cause
 
-Fix at the root; never document around a defect. A sentence telling users to work around the product ("may miss for 60 s") is a bug to fix, upstream included, unless the user explicitly accepts it.
-- A workaround for another project's bug ships only once that bug is filed there (an issue, or the PR that fixes it), with a one-line `TODO: remove once <issue or PR link> is released` at the workaround.
-- These workarounds need the user's OK, with a written reason the root fix is impossible: parsing twice, encoding to dodge a transport, retry or reload loops, a second code path for old runtimes, silent fallbacks.
+Fix the producer at the root; never document around a defect or filter bogus output in one consumer or renderer with a hardcoded list while the producer still emits it. Telling users to work around the product ("may miss for 60 s") is a bug to fix, upstream included, unless the user accepts it.
+- A workaround for another project's bug ships only after filing it there (issue or PR), with `TODO: remove once <issue or PR link> is released` beside it.
+- These need the user's OK with a written reason the root fix is impossible: parsing twice, encoding solely to bypass a transport limit, retry or reload loops, old-runtime branches, silent fallbacks.
 - Unreleased, experimental or pre-1.0 code gets no compatibility shims; losing behavior from `main` is still a regression.
-- Before an upstream PR, find which side relies on behavior the other side doesn't promise (hook order, file layout). Fix that side first, ours included.
-- Before changing a mechanism (a hook, a scheduler, an agent's lifecycle), state how it starts and what running and finished look like, checked against one real observation of it.
+- Before an upstream PR, find which side relies on unpromised behavior (hook order, file layout) and fix that side first, ours included.
+- Before changing a mechanism (hook, scheduler, agent lifecycle), state how it starts and what running and finished look like, checked against one real observation.
 
 ### Earn every line
 
