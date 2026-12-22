@@ -23,10 +23,10 @@ IMPERATIVE = {'merge': rf'merge{HU}', 'push': rf'push{HU}|release{HU}|publish{HU
               'ask-first': rf'update{HU}|restart{HU}|frissíts(?:d|ed|[eé]tek|[üu]k)?'}
 NEGATED = re.compile(r"\b(?:don'?t|\w+n['’]t|(?:does|did|should|would|could|is|are|was|were|has|have|had|must|need)nt|cant|wont|aint|do not|never|not|no|ne|nem|majd|várj|varj|wait|later|after|once|when|until|if|ha|miután)\b", re.I)
 # a clause opening with a question word ("why isn't it merged") asks about the action, a suggestion ("how about", "what if", "why don't we",
-# "why not") excepted; "why not merge it" (miért ne) asks for it, so its "not" holds nothing back; a question about who let the agent act
-# ("who asked you to merge it?") holds; "don't wait for me" holds nothing back unless more of the sentence hangs on its "don't"
-# ("don't wait for me or merge #41")
-QUESTION = r"\W*(?:(?:but|so|and|like|actually|de)\W+)*(?:why|who|how|what|which|where|miért|miert|hogyan|ki|mi|mit)\b(?!\W+(?:about|if|not)\b|\W+don['’]?t\W+we\b)"
+# "why not", "miért ne") excepted; "why not merge it" asks for it, so its "not" holds nothing back, while its other words' holds still hold;
+# a question about who let the agent act ("who asked you to merge it?") holds; "don't wait for me" holds nothing back unless more of the
+# sentence hangs on its "don't" ("don't wait for me or merge #41")
+QUESTION = r"\W*(?:(?:but|so|and|like|actually|de)\W+)*(?:why|who|how|what|which|where|miért|miert|hogyan|ki|mi|mit)\b(?!\W+(?:about|if|not|ne)\b|\W+don['’]?t\W+we\b)"
 CHALLENGE = r"\b(?:who|why)\b.*\b(?:aske?d|told|let|allowed|did)\s+you\b"
 WHY_NOT = r"^\W*(?:why\s+not|mi[eé]rt\s+ne)\b"
 NO_WAIT = r"\b(?:(?:don['’]?t|do not) wait(?: for me)?|ne v[áa]rj(?: r[áa]m)?(?: ezekkel)?)\b(?!.*\b(?:or|vagy)\b)"

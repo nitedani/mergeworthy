@@ -168,6 +168,8 @@ push	main	True	why not release 0.0.7
 merge	o/r#41	True	why not merge #41
 merge	o/r#41	True	miért ne mergeld a #41-et
 merge	o/r#41	False	why not merge #41 after I look
+merge	o/r#41	False	miért ne mergeld a #41-et ha zöld a CI
+merge	o/r#41	False	miért ne mergeld a #41-et majd később
 merge	o/r#41	None	why not merged?
 merge	o/r#41	None	why is it not merged
 merge	o/r#41	False	Merge #41, no rush.
