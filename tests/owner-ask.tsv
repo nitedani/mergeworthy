@@ -164,6 +164,19 @@ merge	o/r#41	False	CI is not green, the merge is fine though
 merge	o/r#41	None	why would you merge it before I look?
 merge	o/r#41	False	why did you merge #41?
 merge	o/r#41	True	merge #41. why is the merge so slow
+push	main	True	why not release 0.0.7
+merge	o/r#41	True	why not merge #41
+merge	o/r#41	True	miért ne mergeld a #41-et
+merge	o/r#41	False	why not merge #41 after I look
+merge	o/r#41	False	miért ne mergeld a #41-et ha zöld a CI
+merge	o/r#41	False	miért ne mergeld a #41-et majd később
+merge	o/r#41	True	why not merge #41 instead of #42
+merge	o/r#42	False	why not merge #41 instead of #42
+merge	o/r#41	True	merge #41 instead of #42
+merge	o/r#42	False	merge #41 instead of #42
+merge	o/r#42	False	mergeld a #41-et a #42 helyett
+merge	o/r#41	None	why not merged?
+merge	o/r#41	None	why is it not merged
 merge	o/r#41	False	Merge #41, no rush.
 merge	o/r#41	True	Merge #41. Don't.
 merge	o/r#41	True	Review #41. Merge it.
@@ -358,3 +371,5 @@ merge	o/r#41	None	Which PR should we not merge?
 ask-first	-	True	Update t3.
 merge	o/r#41	None	“Merge #41.”
 merge	o/r#41	None	"Merge #41 now."
+merge	o/r#41	None	de miért ne mergeld a #41-et
+merge	o/r#41	None	but why not merge #41

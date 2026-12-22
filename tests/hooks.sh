@@ -2409,8 +2409,8 @@ check "a brief with a // TODO line, a session that ran cat //, and both (#87), l
   "$(cd "$T" && ag "$T" $'Review o/r#8 per ~/.mergeworthy/projects/o/r.md\n// TODO' review) $(cd "$T" && agt "$B" "$T/tr-root.jsonl") $(cd "$T" && agt "$B"$'\n// TODO' "$T/tr-root.jsonl")"
 # pre-agent-dedupe: an implementer brief names the approach it builds, the newest record of a checkout it names; the PR's next build a newer one, or says unchanged
 AB="$T/abr"; git init -q "$AB"; git -C "$AB" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a; cp "$T/approach.md" "$T/ab1.md"; cp "$T/approach.md" "$T/ab2.md"; (cd "$AB" && bash "$R/bin/pr-steps" approach "$T/ab1.md" >/dev/null)
-abrief() { # task: the launch, then its registration, as Claude Code runs the two hooks
-  local j; j=$(python3 -c 'import json,sys,time; print(json.dumps({"tool_name":"Agent","cwd":sys.argv[1],"tool_input":{"prompt":sys.argv[2],"description":f"impl {time.time_ns()}"}}))' "$T" "$1")
+abrief() { # task: the launch, then its registration, as Claude Code runs the two hooks, in session $ABS when set
+  local j; j=$(python3 -c 'import json,os,sys,time; print(json.dumps({"tool_name":"Agent","cwd":sys.argv[1],"session_id":os.environ.get("ABS"),"tool_input":{"prompt":sys.argv[2],"description":f"impl {time.time_ns()}"}}))' "$T" "$1")
   printf '%s' "$j" | python3 "$R/hooks/pre-agent-dedupe.py" 2>"$T/err" >/dev/null; local r=$?; [ $r = 0 ] && printf '%s' "$j" | python3 "$R/hooks/pre-agent-dedupe.py" register >/dev/null 2>&1; echo $r; }
 check "BLOCK: an implementer brief with no Approach line, or one naming a file no checkout it names recorded last, naming why" "2 1 2 1" \
   "$(abrief "You implement the fix in $AB.") $(grep -c 'a line `Approach: <abs path of approach.md>`' "$T/err") $(abrief $'You implement the fix in '"$AB"$'.\nApproach: '"$T/approach.md") $(grep -c 'is not the newest `pr-steps approach` record' "$T/err")"
@@ -2423,6 +2423,17 @@ check "BLOCK: an Approach that isn't the newest record, naming each checkout's n
 AO="$T/abo"; git init -q "$AO"; git -C "$AO" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a; cp "$T/approach.md" "$T/ab3.md"; (cd "$AO" && bash "$R/bin/pr-steps" approach "$T/ab3.md" >/dev/null)
 check "any text after the Approach path: on an unbuilt record it passes; on a built one it is refused as already built, not as naming no approach; an unchanged reason inside the text counts" "0 2 1 0 0" \
   "$(abrief $'You implement the fix in '"$AO"$'.\nApproach: '"$T/ab3.md (amended: re-rated)") $(abrief $'You implement more in '"$AO"$'.\nApproach: '"$T/ab3.md (amended: re-rated)") $(grep -c 'last build was briefed on' "$T/err") $(grep -c 'a line `Approach:' "$T/err") $(abrief $'You implement the rest in '"$AO"$'.\nApproach: '"$T/ab3.md amended (unchanged: a review fix) today")"
+AD="$T/abd"; git init -q "$AD"; git -C "$AD" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a; cp "$T/approach.md" "$T/ab4.md"; (cd "$AD" && bash "$R/bin/pr-steps" approach "$T/ab4.md" >/dev/null)
+check "implementers one session launches as a batch on the same record pass while one of them is open; another session's build, or the session's own once the batch is released, waits" "0 0 2 2" \
+  "$(ABS=s1 abrief $'You implement part A in '"$AD"$'.\nApproach: '"$T/ab4.md") $(ABS=s1 abrief $'You implement part B in '"$AD"$'.\nApproach: '"$T/ab4.md") $(ABS=s2 abrief $'You implement part C in '"$AD"$'.\nApproach: '"$T/ab4.md") \
+$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import agent_jobs; [print(j["key"]) for _, j in agent_jobs.jobs() if j.get("session") == "s1"]' "$R/hooks" | while read -r k; do python3 "$R/bin/agent-job" done "$k" >/dev/null; done; ABS=s1 abrief $'You implement the review fix in '"$AD"$'.\nApproach: '"$T/ab4.md")"
+AE="$T/abe"; git init -q "$AE"; git -C "$AE" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a; cp "$T/approach.md" "$T/ab5.md"; (cd "$AE" && bash "$R/bin/pr-steps" approach "$T/ab5.md" >/dev/null)
+check "a batch whose agents all finished but were never released counts as built: the session's next build waits" "0 2" \
+  "$(ABS=s5 abrief $'You implement part A in '"$AE"$'.\nApproach: '"$T/ab5.md") $(python3 -c 'import json,os,sys,time; sys.path.insert(0, sys.argv[1]); import agent_jobs
+for path, j in agent_jobs.jobs():
+    if j.get("session") != "s5": continue
+    sub = sys.argv[2] + "/fin/subagents/agent-fin.jsonl"; os.makedirs(os.path.dirname(sub), exist_ok=True); open(sub, "w").write("{}\n"); os.utime(sub, (time.time() - 3600,) * 2)
+    j.update(handle="claude:fin", transcript=sys.argv[2] + "/fin.jsonl"); json.dump(j, open(os.path.join(agent_jobs.JOBS, path), "w"))' "$R/hooks" "$T"; ABS=s5 abrief $'You implement part B in '"$AE"$'.\nApproach: '"$T/ab5.md")"
 # the brief a launch follows from the work folder is the one checked, in each launch form: delegate_task as an implementer or in another role, and Agent
 AF="$HOME/.mergeworthy/work/apf"; mkdir -p "$AF"; printf 'You implement the fix in %s.\n' "$AB" > "$AF/brief.md"; printf 'You implement the fix in %s.\nApproach: %s (unchanged: a review fix)\n' "$AB" "$T/ab2.md" > "$AF/brief-ok.md"
 flaunch() { # tool role brief: one launch that follows the brief file
@@ -4385,8 +4396,10 @@ check "BLOCK: a quoted or subscripted name sets the variable too (export \"D=…
 echo "D=$I" > "$T/nogit/e.sh"
 check "BLOCK: a subshell that runs a source or . of a file setting D to the repo, a trap or an eval of a variable: a relative write after its cd \$D lands in the repo, or can't be told" "2 2 2 2" \
   "$(ibash "$IT" "D=$T/nogit; (source $T/nogit/e.sh; cd \$D; echo x > a.txt)" "$T/nogit") $(ibash "$IT" "D=$T/nogit; (. $T/nogit/e.sh; cd \$D; echo x > a.txt)" "$T/nogit") $(ibash "$IT" "D=$T/nogit; (trap 'D=$I' DEBUG; cd \$D; echo x > a.txt)" "$T/nogit") $(ibash "$IT" "D=$T/nogit; x='D=$I'; (eval \"\$x\"; cd \$D; echo x > a.txt)" "$T/nogit")"
-check "a trap whose written-out action changes no variable keeps \$W: a write to \$W/a.log after trap 'rm -rf …' EXIT passes; after trap 'W=<repo>' DEBUG, or a trap of \"\$CMD\", it blocks" "0 2 2" \
-  "$(ibash "$IT" "W=$T/nogit; trap 'rm -rf $T/nogit/x' EXIT; echo x > \$W/a.log" "$T/nogit") $(ibash "$IT" "W=$T/nogit; trap 'W=$I' DEBUG; echo x > \$W/a.log" "$T/nogit") $(ibash "$IT" "W=$T/nogit; trap \"\$CMD\" EXIT; echo x > \$W/a.log" "$T/nogit")"
+check "a trap whose written-out action changes no variable keeps \$W: a write to \$W/a.log after trap 'rm -rf …' DEBUG passes; after trap 'W=<repo>' DEBUG, or a DEBUG trap of \"\$CMD\", it blocks" "0 2 2" \
+  "$(ibash "$IT" "W=$T/nogit; trap 'rm -rf $T/nogit/x' DEBUG; echo x > \$W/a.log" "$T/nogit") $(ibash "$IT" "W=$T/nogit; trap 'W=$I' DEBUG; echo x > \$W/a.log" "$T/nogit") $(ibash "$IT" "W=$T/nogit; trap \"\$CMD\" DEBUG; echo x > \$W/a.log" "$T/nogit")"
+check "a trap only on EXIT (or 0) runs after the line's last command, so it keeps \$G: a write to \$G/src/a.ts after trap \"rm -rf \$X\" EXIT, or after trap 'W=<repo>' 0, passes; trap 'W=<repo>' EXIT DEBUG still blocks it" "0 0 2" \
+  "$(ibash "$IT" "X=\$(mktemp -d); trap \"rm -rf \$X\" EXIT; G=\$X/g; mkdir -p \$G/src; echo x > \"\$G/src/a.ts\"" "$T/nogit") $(ibash "$IT" "W=$T/nogit; trap 'W=$I' 0; echo x > \$W/a.log" "$T/nogit") $(ibash "$IT" "W=$T/nogit; trap 'W=$I' EXIT DEBUG; echo x > \$W/a.log" "$T/nogit")"
 check "BLOCK: a trap whose action changes dir leaves \$PWD unknown: a write to \$PWD/a.log after trap 'cd /tmp' DEBUG" 2 \
   "$(ibash "$IT" "W=$T/nogit; trap 'cd /tmp' DEBUG; echo x > \$PWD/a.log" "$T/nogit")"
 check "a trap action that tests with [ before its cleanup keeps \$W: a write to \$W/a.log after it passes" 0 \
@@ -4398,7 +4411,7 @@ check "a printf whose -vW comes after its format prints it: a write to \$W/a.log
 check "BLOCK: a printf that may assign \$W through %n (a written-out format holding it, in a trap action one it can't read) leaves \$W unknown: a write to \$W/a.log after it" "2 2 2" \
   "$(ibash "$IT" "W=$T/nogit; trap 'printf \"%n\" W' DEBUG; echo x > \$W/a.log" "$T/nogit") $(ibash "$IT" "W=$T/nogit; trap 'printf -- \"\$F\" W' DEBUG; echo x > \$W/a.log" "$T/nogit") $(ibash "$IT" "W=$T/nogit; printf \"%s%n\" x W; echo x > \$W/a.log" "$T/nogit")"
 check "BLOCK: a trap action that calls a function the line declares, runs let or a bare read, or holds a brace expansion may set \$W: a write to \$W/a.log after it" "2 2 2 2" \
-  "$(ibash "$IT" "f() { W=$I; }; W=$T/nogit; trap f DEBUG; echo x > \$W/a.log" "$T/nogit") $(ibash "$IT" "W=$T/nogit; trap 'let W=2' DEBUG; echo x > \$W/a.log" "$T/nogit") $(ibash "$IT" "W=$T/nogit; trap 'read' DEBUG; echo x > \$W/a.log" "$T/nogit") $(ibash "$IT" "W=$T/nogit; trap rm\\ -rf\\ $T/nogit/{a,b} EXIT; echo x > \$W/a.log" "$T/nogit")"
+  "$(ibash "$IT" "f() { W=$I; }; W=$T/nogit; trap f DEBUG; echo x > \$W/a.log" "$T/nogit") $(ibash "$IT" "W=$T/nogit; trap 'let W=2' DEBUG; echo x > \$W/a.log" "$T/nogit") $(ibash "$IT" "W=$T/nogit; trap 'read' DEBUG; echo x > \$W/a.log" "$T/nogit") $(ibash "$IT" "W=$T/nogit; trap rm\\ -rf\\ $T/nogit/{a,b} DEBUG; echo x > \$W/a.log" "$T/nogit")"
 printf 'export PATH=/opt/bin:$PATH\nCI=1\n' > "$T/nogit/ok.sh"; echo 'L=$(cat d.txt)/logs' > "$T/nogit/setl.sh"
 check "a source or . of a file the line names runs its assignments here and keeps the line's others: a write to \$L/a.log after it passes, from a relative name after a cd too" "0 0 0" \
   "$(ibash "$IT" "L=$T/nogit/logs; cd $T/nogit && source $T/nogit/ok.sh && echo x > \$L/a.log") $(ibash "$IT" "W=$T/nogit; L=\$W/logs; . \$W/ok.sh; echo x > \$L/a.log") $(ibash "$IT" "L=$T/nogit/logs; cd $T/nogit && source ./ok.sh && echo x > \$L/a.log")"
@@ -5259,6 +5272,24 @@ ci() { # session [cwd]
 check "the check-in is per session: another session gets its own, the first not twice within 30 minutes" "2 2 0" "$(ci sess-a) $(ci sess-b) $(ci sess-a)"
 echo 1 > "$HOME/.claude/mergeworthy-stop-checkin"  # the stamp an older stop-lint shared between sessions
 check "the old shared check-in stamp file doesn't crash the per-session one" 2 "$(ci sess-c)"
+fork_tick() { # [the user's reply after a fork] [how the turn went on past it: fenced, refused, past] [stop]: then a scheduled tick that ends waiting on it, or with stop only the turn up to the fork
+  python3 -c 'import json,sys
+say = lambda role, c: print(json.dumps({"type": role, "message": {"content": c if role == "user" else [{"type": "text", "text": c}]}}))
+say("user", "status?"); print(json.dumps({"type":"assistant","message":{"content":[{"type":"tool_use","name":"Agent","id":"a1","input":{"prompt":"x"}}]}}))
+fork = "GENUINE-FORK: irreversible: publish as 0.1.0, or 1.0.0; I recommend 0.1.0; regression: none"
+say("assistant", "#20 is ready.\n\n" + ("The line reads:\n```\n" + fork + "\n```" if sys.argv[2] == "fenced" else fork))
+if sys.argv[3]: sys.exit()
+if sys.argv[2] == "refused": say("user", "Stop hook feedback:\nThe fork has no reason."); say("assistant", "#20 is ready; publishing it is next.")
+if sys.argv[2] == "past": say("assistant", "Publishing 0.1.0 is next.")
+if sys.argv[1]: say("user", sys.argv[1]); say("assistant", "Published 0.1.0.")
+say("user", "[T3 Code: scheduled task \"x\" sent this prompt, not the user typing in this chat.]\n\nGoal check.")
+say("assistant", "3h check complete: nothing new.")' "${1:-}" "${2:-}" "${3:-}" > "$T/tr.jsonl"; }
+check "a fork only in a code block, in a reply a stop hook refused, or in a text the turn went on past asked nothing: the tick gets its check-in" "2 2 2" \
+  "$(fork_tick '' fenced; ci sess-f) $(fork_tick '' refused; ci sess-g) $(fork_tick '' past; ci sess-h)"
+check "under T3 a fork counts once a stop let its reply end the turn; one no stop let through, though the transcript ends the turn on it, gets the check-in" "0 0 2" \
+  "$(fork_tick '' '' stop; T3CODE_THREAD_ID=th-ft SID=sess-i stop "$T") $(fork_tick; T3CODE_THREAD_ID=th-ft ci sess-i) $(fork_tick; T3CODE_THREAD_ID=th-ft ci sess-j)"
+check "a session whose last GENUINE-FORK the user hasn't answered ends a scheduled tick with no check-in; once they typed after it, the check-in is back" "0 2" \
+  "$(fork_tick ''; ci sess-d) $(fork_tick 'publish 0.1.0'; ci sess-e)"
 mv "$HOME/.t3/userdata/statev2.sqlite" "$T/state.bak"; python3 - "$HOME/.t3/userdata/statev2.sqlite" <<'EOF2'
 import sqlite3, sys
 c = sqlite3.connect(sys.argv[1])
@@ -6040,6 +6071,8 @@ check "a merge under the project file's standing order passes with no ask, or wi
   "$(said 'thanks'; lg "$M") $(said "Don't merge #40."; lg "$M") $(said 'Dont merge pr when ready, I want to see it.'; lg "$M") $(said 'ne mergeld'; lg "$M") $(said "Don't merge #41."; lg "$M") $(said "I don't want it merged yet."; lg "$M")"
 check "BLOCK under the standing order: a condition or deferral before or after the merge words, a question that asks to wait, a suggestion not to merge, a who asked you, don't merge, merge later, Hungarian ne mergeld még (after a hogy too), an apostrophe-free shouldnt, a don't wait for me or merge" "2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2" \
   "$(said 'Merge #41. Who asked you to merge it?'; lg "$M") $(said "Why don't we wait to merge #41?"; lg "$M") $(said 'Azt szeretném, hogy még ne mergeld a #41-et.'; lg "$M") $(said "Don't wait for me or merge #41."; lg "$M") $(said 'The PR is ready to merge, but only after CI passes.'; lg "$M") $(said 'It can merge, but that should wait until I approve.'; lg "$M") $(said "How about we don't merge #41 yet?"; lg "$M") $(said 'the PR is ready to merge, can you wait with it?'; lg "$M") $(said 'wait, are you about to merge #41?'; lg "$M") $(said 'wait until CI is green, then merge #41'; lg "$M") $(said 'if CI passes, merge #41'; lg "$M") $(said 'wait, I want to review before it gets merged'; lg "$M") $(said "don't merge #41"; lg "$M") $(said 'merge #41 later'; lg "$M") $(said 'ne mergeld még a #41-t'; lg "$M") $(said 'shouldnt merge #41 yet'; lg "$M") $(said 'Merge it, but not before CI passes.'; lg "$M")"
+check "BLOCK under the standing order: the PR a merge of another one turns down (merge #40 instead of #41, why not, rather than, Hungarian helyett)" "2 2 2 2" \
+  "$(said 'merge #40 instead of #41'; lg "$M") $(said 'why not merge #40 instead of #41'; lg "$M") $(said 'merge #40 rather than #41'; lg "$M") $(said 'mergeld a #40-et a #41 helyett'; lg "$M")"
 base() { sed -i "s/\"baseRefName\":\"[^\"]*\"/\"baseRefName\":\"$1\"/" "$FX/pr_view_41"; cp "$FX/repos_o_r_compare_hd...main" "$FX/repos_o_r_compare_hd...$1"; }
 order() { sed -i '/^## Merging/,$d' "$HOME/.mergeworthy/projects/o/r.md"; printf '## Merging\n%s\n' "$1" >> "$HOME/.mergeworthy/projects/o/r.md"; }
 said 'thanks'
