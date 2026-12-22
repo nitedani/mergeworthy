@@ -5357,6 +5357,8 @@ check "words that only contain an offer (your callback, ping messages) aren't on
 tr_file 'README tidied.' work
 check "BLOCK: an impersonal offer (if wanted, in a bold heading too); \"if needed\", \"wanted\" alone and \"if desired replicas\" pass" "2 2 0 0 0" \
   "$(slj '**Structural repetition / tangles (bigger refactor if wanted):**') $(slj '**Fix, if wanted:** apply the clear in teardown.') $(slj 'Restart the watcher if needed.') $(slj 'The owner wanted one PR per fix.') $(slj 'The controller scales up if desired replicas exceed current replicas.')"
+check "BLOCK: a hand-back waiting on the user's OK or review; thanks for a review, a plain ready for review and waiting on CI before merging pass" "2 2 2 2 0 0 0" \
+  "$(slj 'Committed locally; waiting on your OK for the local 3909de9 rewrite before pushing.') $(slj 'The fix is committed; waiting for your go-ahead.') $(slj 'The draft is ready for your review.') $(slj 'I need your OK before pushing.') $(slj 'Thanks for your review, fixed in 1a2b3c4.') $(slj 'The PR is ready for review.') $(slj 'CI is waiting for a runner before merging.')"
 tr_file 'README tidied.'
 echo '{"number":42,"title":"a bug"}' > "$FX/repos_o_r_issues_42"
 check "a state with no PR in its sentence, local checks, or an issue's state is no PR claim" "0 0 0" \
