@@ -11,9 +11,19 @@ def commit_file(sha):
     return os.path.join(STORE, sha)
 
 
+def lines(path):
+    """The lines of the record file at path, blank ones left out; [] with no file."""
+    return [l for l in open(path) if l.strip()] if os.path.isfile(path) else []
+
+
 def rows(path):
-    """The lines of the record file at path, each as its fields: the step, its output, the time and what the step adds; [] with no file."""
-    return [l.split() for l in open(path) if l.strip()] if os.path.isfile(path) else []
+    """The lines of the record file at path, each as its fields: the step, its output, the time and what the step adds."""
+    return [l.split() for l in lines(path)]
+
+
+def names_output(path, out):
+    """Whether a line of the record file at path names the output out, between spaces."""
+    return any(f' {out} ' in l for l in lines(path))
 
 
 def last_row(path):
@@ -164,5 +174,7 @@ if __name__ == '__main__' and sys.argv[1] == 'store':  # bin/pr-steps: the folde
 elif __name__ == '__main__' and sys.argv[1] == 'rows':  # bin/pr-steps: the lines of record file sys.argv[2], of the kinds after it when given
     for r in rows(sys.argv[2]):
         if not sys.argv[3:] or r[0] in sys.argv[3:]: print(*r)
+elif __name__ == '__main__' and sys.argv[1] == 'names-output':  # bin/pr-steps: exits 0 when record file sys.argv[2] names output sys.argv[3]
+    sys.exit(0 if names_output(sys.argv[2], sys.argv[3]) else 1)
 elif __name__ == '__main__':  # bin/pr-steps: the record path of the checked-out branch for kind sys.argv[1]
     print(branch_record(os.getcwd(), sys.argv[1]) or sys.exit(f'{os.getcwd()} is not in a git work tree'))

@@ -146,7 +146,7 @@ drift_note() {
 # record <step> <line>...: records $out on $sha as a line per step named, after its drift note as <step>; an output recorded already is refused
 record() {
   local step=$1; shift
-  grep -qsF " $(realpath "$out") " "$store/$sha" && { echo "$out is already recorded for $sha: each step has its own output" >&2; exit 1; }
+  records names-output "$store/$sha" "$(realpath "$out")" && { echo "$out is already recorded for $sha: each step has its own output" >&2; exit 1; }
   drift_note "$step"
   # a finality's line also holds its plan size, which a clone in this home reads where it has no note (hooks/drift.py)
   for k in "$@"; do echo "$k $(realpath "$out") $(date -u +%FT%TZ)$([ "$k" != finality ] || echo " $plan")" >> "$store/$sha"; done
