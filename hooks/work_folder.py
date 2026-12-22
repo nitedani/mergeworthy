@@ -88,14 +88,31 @@ def task_of(path):
     return next((c for c in cands if os.path.isfile(os.path.join(c, 'scope.md'))), cands[0] if cands else None)
 
 
+MARKER = re.compile(r'#\s*user decision[^:\n]*:\s*(.+)$', re.I | re.M)
+
+
+def markers(text):
+    """What follows `# user decision <date>:` on each line of text."""
+    return [m.strip() for m in MARKER.findall(text)]
+
+
 def decisions(scope):
-    """The user decisions a scope.md's text records: what follows `# user decision <date>:` on a line, and each bullet under a
-    heading naming user decisions (`## Standing user decisions & taste rules`)."""
-    out, under = [], False
+    """The user decisions a scope.md still stands by: the markers of its open lines, and each list item (its indented continuation
+    lines joined) under a heading naming user decisions (`## Standing user decisions & taste rules`). A heading, a fenced block
+    and a checked item (`- [x]`) record none."""
+    bullet = re.compile(r'\s*[-*+]\s+(?:\[ \]\s+)?')
+    items, under, fence, joinable = [], False, False, False
     for l in scope.splitlines():
-        if m := re.search(r'#\s*user decision[^:\n]*:\s*(.+)$', l, re.I): out.append(m[1].strip())
-        elif h := re.match(r'#+\s', l): under = 'user decision' in l[h.end():].lower()
-        elif under and (b := re.match(r'\s*[-*]\s+(.*\S)', l)): out.append(b[1])
+        if tick := re.match(r'\s*(```|~~~)', l): fence = not fence
+        head = not fence and not tick and re.match(r'#+\s', l)
+        if head: under = 'user decision' in l[head.end():].lower()
+        if tick or fence or head or not l.strip(): joinable = False
+        elif joinable and l[0].isspace() and not bullet.match(l): items[-1][0] += ' ' + l.strip()
+        else: items.append([l, under and bullet.match(l)]); joinable = True
+    out = []
+    for text, b in items:
+        if not re.match(r'\s*[-*+]\s+\[[xX]\]', text):
+            out += markers(text) or ([text[b.end():].strip()] if b else [])
     return out
 
 

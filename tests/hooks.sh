@@ -6938,10 +6938,14 @@ printf 'Tier: S, because test\n- [ ] Keep manual button (# user decision: resolv
 printf '{"type":"user","message":{"content":"continue"}}\n{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Skill","input":{"skill":"mergeworthy:task"}},{"type":"text","text":"GENUINE-FORK: unranked: automatic or manual button for resolve stays forever; I recommend manual; regression: none"}]}}\n' > "$T/sl224.jsonl"
 r224=$(python3 -c 'import json,sys; print(json.dumps({"session_id":"s224","cwd":sys.argv[1],"transcript_path":sys.argv[2]}))' "$GB2" "$T/sl224.jsonl" | python3 "$R/hooks/stop-lint.py" 2>"$T/sl224.err" >/dev/null; echo $?)
 c224=$(grep -c 'already recorded in scope.md' "$T/sl224.err")
+printf 'Tier: S, because test\n- [ ] document the serializer\n\n## User decisions\n- Keep serializer support for native promises\n' > "$WFB2/scope.md"
+printf '{"type":"user","message":{"content":"continue"}}\n{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Skill","input":{"skill":"mergeworthy:task"}},{"type":"text","text":"GENUINE-FORK: maintainer: A) document native promises in the serializer guide or B) put them in the README; I recommend A; regression: none"}]}}\n' > "$T/sl224b.jsonl"
+c224b=$(python3 -c 'import json,sys; print(json.dumps({"session_id":"s224b","cwd":sys.argv[1],"transcript_path":sys.argv[2]}))' "$GB2" "$T/sl224b.jsonl" | python3 "$R/hooks/stop-lint.py" 2>&1 >/dev/null | grep -c 'already recorded in scope.md')
 c107=$(grep -c 'reply with one short line' "$R/hooks/stop-lint.py")
 rm -rf "$WFB2"
 check "Batch 2 hooks & bins: trailing comment (#319), .mdx carry (#264), non-rating shape table (#387), loc-breakdown (#159), bisect worktree (#153), mem guard (#284), GENUINE-FORK vs user decision (#224), check-in line (#107)" "0 0 0 0 2 0 2 0 2 1 1" \
   "$r319 $r264 $r387 $r159 $r153_blk $r153_ok $r284_blk $r284_ok $r224 $c224 $c107"
+check "a GENUINE-FORK sharing words with a bullet under a user decisions heading is no repeat of it: only \`# user decision\` lines are read" 0 "$c224b"
 # pre-agent-dedupe: a brief of a work folder whose scope.md records user decisions quotes each (# user decision lines, bullets under a user decisions heading)
 UD="$HOME/.mergeworthy/work/ud-task"; mkdir -p "$UD/drafts"
 printf 'Tier: S, because test\n- [ ] review the serializer # user decision 2026-12-22: "drop non promise support, no thenable"\n\n## Standing user decisions & taste rules\n- Room stays one class\n- no compat shims for 0.x\n\n## Notes\n- the CI lane is slow\n' > "$UD/scope.md"
@@ -6950,6 +6954,11 @@ printf 'Review the serializer diff.\n' > "$UD/drafts/bare.prompt.md"
 printf 'Review the serializer diff.\nUser decisions: "drop non promise support,\nno thenable"; Room stays one class; no compat shims for 0.x.\n' > "$UD/drafts/quoted.prompt.md"
 check "BLOCK: a brief from a work folder whose scope.md records user decisions, naming each it leaves out; quoting them all (wrapped too) or a research launch passes" "2 3 0 0 0" \
   "$(ud bare review) $(grep -cE '^("drop non promise support, no thenable"|Room stays one class|no compat shims for 0.x)$' "$T/err") $(grep -c 'CI lane' "$T/err") $(ud quoted review) $(ud bare research)"
+printf 'Tier: S, because test\n- [x] split agents # user decision 2026-11-02: "AZ IMPLEMENTER MARAD AHOGY VAN"\n## User decisions: serializer\n- Accept native promises only,\n  no thenables.\n- **No thenables** in `Room`\n+ Use Node 2\n```text\n- example\n```\n' > "$UD/scope.md"
+printf 'Accept native promises only, no thenables. **No thenables** in `Room`. Use Node 2.\n' > "$UD/drafts/all.prompt.md"
+printf 'Accept native promises only,\n' > "$UD/drafts/cut.prompt.md"
+check "BLOCK: a decisions heading's list items count whole, wrapped lines joined and + bullets too; its own words, a checked item's marker and a fenced example don't" "0 2 3 0" \
+  "$(ud all review) $(ud cut review) $(grep -cxE 'Accept native promises only, no thenables\.|\*\*No thenables\*\* in `Room`|Use Node 2' "$T/err") $(grep -cE 'AZ IMPLEMENTER|^serializer$|example' "$T/err")"
 rm -rf "$UD"
 # ---------- root-cause & rules gates: stop-lint symptom-patch / rules self-excuse, pre-design-gate session work-folder fallback, steward CORRECTION ----------
 sl_rc() { # <text> [opened_rules: 0|1] [edited_path] [sid]

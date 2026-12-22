@@ -445,7 +445,7 @@ if (opened_task or acted) and not child and not headless:
                   "an agent), arm a Monitor or a background command that ends when it lands, and continue then. Only what the user alone "
                   "can decide ends the turn, as a GENUINE-FORK line (always-on: Every session).", file=sys.stderr)
             sys.exit(2)
-        decs = [dec for t in scopes.values() for dec in work_folder.decisions(t)]
+        decs = [dec for t in scopes.values() for dec in work_folder.markers(t)]
         stop_w = {'that', 'this', 'with', 'from', 'have', 'should', 'would', 'could', 'recommend', 'regression', 'none', 'option', 'whether', 'instead'}
         words_of = lambda s: {w for w in re.findall(r'[a-z0-9]{4,}', s.lower()) if w not in stop_w}
         for fk in fks:
