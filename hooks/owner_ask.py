@@ -34,6 +34,8 @@ NO_WAIT = r"\b(?:(?:don['’]?t|do not) wait(?: for me)?|ne v[áa]rj(?: r[áa]m)
 # name a thing, not the action
 LEAD = r"(?:[-*•]\s*)?(?:(?:please|pls|ok(?:ay)?|now|just|then|aztán|let['’]?s|let us|i want you to|i'd like you to|(?:can|could|would) you|go ahead and|you can|kérlek|kerlek|most|why not|mi[eé]rt ne)\W+)*"
 MENTION = r'(?!\s+(?:conflicts?|requests?|notes?|plans?|queue)\b)'
+# the alternative a clause turns down ("merge #41 instead of #42", "#42 helyett") is held back
+INSTEAD = r"\b(?:instead\s+of|rather\s+than)\b.*|[^\s,;]*[#!]\d+[^\s,;]*\s+helyett\b"
 
 PR_REF = re.compile(r'(?:github\.com/([\w.-]+/[\w.-]+)/pull/|gitlab\.com/([\w./-]+?)/-/merge_requests/|\b([\w.-]+/[\w./-]*[\w-])[#!]|[#!])(\d+)\b')  # a PR, an MR (!N)
 
@@ -56,7 +58,7 @@ def asks(text, kind, repo=None, num=None, branch=None):
         if not re.search(words, bare(s), re.I): continue
         clauses = re.split(r'[,;]|\b(?:and|és)\b(?!\s*(?:[#!]\d|https?:|[\w.-]+/[\w./-]*[#!]\d))', s)
         held = [c for c in clauses if re.search(CHALLENGE, bare(c), re.I) or NEGATED.search(re.sub(NO_WAIT, ' ', re.sub(WHY_NOT, ' ', bare(c), flags=re.I), flags=re.I)) and not re.match(QUESTION, bare(c), re.I)]
-        if any(not named(c) or hits(named(c)) for c in held): return False
+        if any(not named(c) or hits(named(c)) for c in held) or any(hits(named(' '.join(re.findall(INSTEAD, c, re.I)))) for c in clauses): return False
         found = found or not s.rstrip().endswith('?') and any(
             c not in held and re.match(LEAD + rf'(?=(?:{IMPERATIVE[kind]})\b)' + words, bare(c).strip(), re.I) and (not (t := named(c) or (refs(text) if kind == 'merge' else [])) or hits(t)) for c in clauses) or None
     return found
