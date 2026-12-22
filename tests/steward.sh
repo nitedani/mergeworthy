@@ -363,6 +363,11 @@ Q="$HOME/.mergeworthy/work/q"; mkdir -p "$Q/drafts/12"; echo 'o/r all' > "$Q/rep
 out=$(python3 "$R/bin/steward" shipped --local-only --since "$day")
 check "shipped: once a post drops the bare repos.txt line, the thread threads.txt lists (any form) names the PR, ahead of another watched repo; a branch, its / a directory, takes that sole repo" \
   "~/.mergeworthy/work/p/drafts/12/pr-body.ledger.md	2	0	0	x/y#12	accepted-all|~/.mergeworthy/work/p/drafts/fix/x/pr-body.ledger.md	2	0	0	x/y@fix/x	accepted-all|~/.mergeworthy/work/q/drafts/12/pr-body.ledger.md	2	0	0	x/y#12	accepted-all" "$(rows p)|$(rows q)"
+S="$HOME/.mergeworthy/work/s"; mkdir -p "$S/drafts/12" "$S/drafts/fix-y"; echo 'o/r' > "$S/repos.txt"; printf 'a/b 5\nc/d 7\n' > "$S/threads.txt"
+cp "$C/drafts/12/pr-body.ledger.md" "$S/drafts/12/"; cp "$C/drafts/fix-x/pr-body.ledger.md" "$C/drafts/fix-x/pr-body.md" "$S/drafts/fix-y/"
+out=$(python3 "$R/bin/steward" shipped --local-only --since "$day")
+check "shipped: a folder whose repos.txt names one repo keeps it as the sole repo while threads.txt lists other repos' threads" \
+  "~/.mergeworthy/work/s/drafts/12/pr-body.ledger.md	2	0	0	o/r#12	accepted-all|~/.mergeworthy/work/s/drafts/fix-y/pr-body.ledger.md	2	0	0	o/r@fix-y	accepted-all" "$(rows s)"
 mkdir -p "$T/oldbin" "$T/downbin"
 printf '#!/bin/sh\necho "steward round <folder> | owed | sessions" >&2\necho "  more usage" >&2\nexit 1\n' > "$T/oldbin/ssh"; printf '#!/bin/sh\necho "ssh: connect to host peer port 22: Connection refused" >&2\nexit 255\n' > "$T/downbin/ssh"; chmod +x "$T/oldbin/ssh" "$T/downbin/ssh"
 check "shipped: a reachable peer whose steward fails says so with its exit code and first error line; one ssh can't reach is unreachable" \

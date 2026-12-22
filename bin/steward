@@ -214,7 +214,7 @@ def sessions(since, hosts=()):
 
 def draft_prs(d, path):
     """A ledger under <work folder>/drafts/<N>/ reviews PR #N of each repo whose thread N threads.txt lists, else of the folder's sole repo
-    (repos.txt and threads.txt: the watcher drops a bare repos.txt line once it posts). One beside a pr-body.md under drafts/<branch>/
+    (repos.txt's, or threads.txt's when it names none: the watcher drops a bare repos.txt line once it posts). One beside a pr-body.md under drafts/<branch>/
     (each / of the branch a directory) reviews the PR of that branch of the folder's sole repo, named <repo>@<branch>."""
     m = re.match(r'drafts/(?:(\d+)/|(.+)/[^/]+$)', os.path.relpath(path, d))
     if not m or not (m[1] or os.path.isfile(os.path.join(os.path.dirname(path), 'pr-body.md'))):
@@ -222,7 +222,7 @@ def draft_prs(d, path):
     threads = threads_file.read(os.path.join(d, 'threads.txt'))[0]
     if m[1] and (watched := {f"{r}#{n}" for r, n in threads if n == m[1]}):
         return watched
-    repos = set(w[0] for l in read(os.path.join(d, 'repos.txt')).splitlines() if (w := l.split('#', 1)[0].split())) | {r for r, _ in threads}
+    repos = set(w[0] for l in read(os.path.join(d, 'repos.txt')).splitlines() if (w := l.split('#', 1)[0].split())) or {r for r, _ in threads}
     return {f"{r}#{m[1]}" if m[1] else f"{r}@{m[2]}" for r in repos} if len(repos) == 1 else set()
 
 
