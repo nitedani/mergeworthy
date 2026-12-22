@@ -164,7 +164,8 @@ if [ "$step" = small ]; then
   docs='\.mdx?$|(^|/)docs?/'
   skip=$(python3 "$(dirname "$(realpath "$0")")/../hooks/testpaths.py" not-code)
   n=$(git -c core.quotePath=false diff --numstat "$base" HEAD | not_built | awk -F'\t' -v r="$skip" '$3 !~ r {s+=$1+$2} END{print s+0}')
-  [ "$n" -le 60 ] || { echo "$n changed lines outside tests, docs, lockfiles and build output (dist/, linguist-generated): past a small fix's 60, run converge steps 1-4" >&2; exit 1; }
+  cap=$(python3 "$(dirname "$(realpath "$0")")/../hooks/testpaths.py" small-lines)
+  [ "$n" -le "$cap" ] || { echo "$n changed lines outside tests, docs, lockfiles and build output (dist/, linguist-generated): past a small fix's $cap, run converge steps 1-4" >&2; exit 1; }
   if ! git diff --name-only --diff-filter=AM "$base" HEAD | grep -Eq "$testre"; then
     # the first changed line that isn't blank, a whole-line comment, or a trailing comment added to an unchanged code line, or a binary file
     code=$(git diff --numstat "$base" HEAD | awk -v r="$docs" '$3 !~ r && $1 == "-" {print "binary " $3; exit}')

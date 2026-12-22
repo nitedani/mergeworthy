@@ -961,12 +961,16 @@ def emit_maintainer_commits(state, repo, key, old, new, here=True):
 def emit_refactor_stale(repo, key, new):
     """A PR you opened, or another account's PR you drive (a pr-steps record on one of its commits), changed more than ~80
     lines in its own commits since its last shape pass (`pr-steps shape`): the ratings
-    describe old code. Merges of the base branch, tests, lockfiles and dist/ don't count: they aren't the PR's code to rate
+    describe old code. A PR within a small fix's size has none to keep up with. Merges of the base branch, tests, lockfiles and dist/ don't count: they aren't the PR's code to rate
     (with no checkout here, linguist-generated isn't read)."""
     num = key.split('#')[1]
     try:
         pr = request(f"repos/{repo}/pulls/{num}").json()
-        commits = [{'sha': c['sha'], 'merge': len(c['parents']) > 1} for c in request(f"repos/{repo}/compare/{pr['base']['ref']}...{new}").json()['commits']]
+        diff = request(f"repos/{repo}/compare/{pr['base']['ref']}...{new}").json()
+        commits = [{'sha': c['sha'], 'merge': len(c['parents']) > 1} for c in diff['commits']]
+        code = re.compile(testpaths.NOT_CODE + '|' + testpaths.GENERATED)
+        if sum(f['additions'] + f['deletions'] for f in diff.get('files') or [] if not code.search(f['filename'])) <= testpaths.SMALL_LINES:
+            return worked(f"shape check {key}")  # a small fix: its one review stands for the shape pass (converge §Small fix)
         if not is_own(pr['user']['login']) and not any(os.path.exists(records.commit_file(c['sha'])) for c in commits):
             return worked(f"shape check {key}")  # no shape pass to keep up with: checked
         idx = max((i for i, c in enumerate(commits) if any(r[0] in ('shape', 'refactor') for r in records.rows(records.commit_file(c['sha'])))), default=-1)

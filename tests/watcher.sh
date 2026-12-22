@@ -1710,10 +1710,10 @@ check "a temp-HOME main() starts one disk-sweep --delete, which skips Docker and
 # SHAPE STALE counts your PR's code: a committed build bundle (dist/) is not
 got=$(py '
 Answer = lambda data: type("A", (), {"status": 200, "json": lambda self: data})()
-files = [{"filename": "dist/a.mjs", "additions": 300, "deletions": 0}, {"filename": "src/a.ts", "additions": 5, "deletions": 0},
+files = [{"filename": "dist/a.mjs", "additions": 300, "deletions": 0}, {"filename": "src/a.ts", "additions": 70, "deletions": 0},
          {"filename": "unit_tests/test_a.py", "additions": 90, "deletions": 0}, {"filename": "pkg/a_test.go", "additions": 90, "deletions": 0}]
 m.request = lambda path, *a, **k: Answer({"user": {"login": "me"}, "base": {"ref": "main"}} if path.endswith("/pulls/8")
-                                         else {"commits": [{"sha": "c1", "parents": [{}]}]} if "/compare/" in path else {"files": files})
+                                         else {"commits": [{"sha": "c1", "parents": [{}]}], "files": files} if "/compare/" in path else {"files": files})
 buf = io.StringIO()
 with contextlib.redirect_stdout(buf): m.emit_refactor_stale("o/r", "o/r#8", "new")
 print(buf.getvalue().count("### SHAPE STALE"))
@@ -1724,7 +1724,7 @@ check "SHAPE STALE doesn't count a committed build bundle (dist/) or tests in un
 got=$(py '
 Answer = lambda data: type("A", (), {"status": 200, "json": lambda self: data})()
 m.request = lambda path, *a, **k: Answer({"user": {"login": "owner"}, "base": {"ref": "main"}} if path.endswith("/pulls/9")
-                                         else {"commits": [{"sha": "d1", "parents": [{}]}, {"sha": "d2", "parents": [{}]}]} if "/compare/" in path
+                                         else {"commits": [{"sha": "d1", "parents": [{}]}, {"sha": "d2", "parents": [{}]}], "files": [{"filename": "src/a.ts", "additions": 90, "deletions": 0}]} if "/compare/" in path
                                          else {"files": [{"filename": "src/a.ts", "additions": 90, "deletions": 0}]})
 rec = os.path.expanduser("~/.claude/pr-steps"); os.makedirs(rec, exist_ok=True)
 counts = []
@@ -1737,6 +1737,21 @@ for record in (True, False):
 print(*counts)
 ')
 check "SHAPE STALE fires on another account's PR with a pr-steps record on its first commit, and not without one" "1 0" "$got"
+
+# SHAPE STALE skips a small fix (at most 60 lines outside tests, docs and build output in the whole PR), which has no shape pass to keep up with
+got=$(py '
+Answer = lambda data: type("A", (), {"status": 200, "json": lambda self: data})()
+counts = []
+for src in (49, 61):
+    files = [{"filename": "hooks/a.py", "additions": src, "deletions": 0}, {"filename": "tests/a.sh", "additions": 300, "deletions": 0}, {"filename": "skills/a/SKILL.md", "additions": 100, "deletions": 0}]
+    m.request = lambda path, *a, **k: Answer({"user": {"login": "me"}, "base": {"ref": "main"}} if path.endswith("/pulls/7")
+                                             else {"commits": [{"sha": "e1", "parents": [{}]}], "files": files} if "/compare/" in path else {"files": files})
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf): m.emit_refactor_stale("o/r", "o/r#7", "new")
+    counts.append(buf.getvalue().count("### SHAPE STALE"))
+print(*counts)
+')
+check "SHAPE STALE: a PR with 49 code lines (and 300 test, 100 docs lines) is a small fix and gets none; one with 61 code lines gets it" "0 1" "$got"
 
 # #225: emit CI all green when pending checks finish passing; #158: pid-suffixed temp symlink in follow_update
 got=$(py '

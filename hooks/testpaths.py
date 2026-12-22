@@ -11,6 +11,8 @@ GENERATED = r'(^|/)dist/'
 # What a shape pass doesn't rate, and the changed lines past which the code it rated is new work: SHAPE STALE's count, and the round cap's
 NOT_SHAPE = TESTS + r'|(^|/)(pnpm-lock\.yaml|package-lock\.json|yarn\.lock)$|' + GENERATED
 STALE_LINES = 80
+# A small fix's cap on changed lines outside NOT_CODE and build output (converge §Small fix): pr-steps small, the watcher's SHAPE STALE
+SMALL_LINES = 60
 
 def generated(repo, paths, source=None):
     """The paths (from the top of checkout repo, as git diff prints them) that are build output: GENERATED, or
@@ -24,8 +26,9 @@ def generated(repo, paths, source=None):
     a = r.stdout.split('\0')  # path, attribute, value, ...
     return {p for p in paths if re.search(GENERATED, p)} | {p for p, v in zip(a[0::3], a[2::3]) if v in ('set', 'true')}
 
-if __name__ == '__main__':  # no argument: TESTS; `not-code`: NOT_CODE; `generated`: those of the paths on stdin (a line each) in the checkout here
+if __name__ == '__main__':  # no argument: TESTS; `not-code`: NOT_CODE; `small-lines`: SMALL_LINES; `generated`: those of the paths on stdin (a line each) in the checkout here
     import sys
     if sys.argv[1:] == ['generated']: print(*sorted(generated('.', sys.stdin.read().splitlines())), sep='\n')
     elif sys.argv[1:] == ['not-code']: print(NOT_CODE)
+    elif sys.argv[1:] == ['small-lines']: print(SMALL_LINES)
     else: print(TESTS)
