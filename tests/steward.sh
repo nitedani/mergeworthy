@@ -355,6 +355,11 @@ D="$HOME/.mergeworthy/work/d"; mkdir -p "$D/drafts/12"; printf 'o/r\nx/y\n' > "$
 out=$(python3 "$R/bin/steward" shipped --local-only --since "$day")
 check "shipped: a ledger under drafts/<N>/ names PR #N of its folder's repo, of several the one whose thread N it watches; an issue post's names none" \
   "x/y#12|o/r#12|" "$(echo "$out" | grep -F 'work/d/drafts/12/' | cut -f5)|$(echo "$out" | grep -F 'work/c/drafts/12/' | cut -f5)|$(echo "$out" | grep -F 'work/c/drafts/issue/' | cut -f5)"
+mkdir -p "$T/oldbin" "$T/downbin"
+printf '#!/bin/sh\necho "steward round <folder> | owed | sessions" >&2\necho "  more usage" >&2\nexit 1\n' > "$T/oldbin/ssh"; printf '#!/bin/sh\necho "ssh: connect to host peer port 22: Connection refused" >&2\nexit 255\n' > "$T/downbin/ssh"; chmod +x "$T/oldbin/ssh" "$T/downbin/ssh"
+check "shipped: a reachable peer whose steward fails says so with its exit code and first error line; one ssh can't reach is unreachable" \
+  "# peer host peer: steward shipped failed (exit 1): steward round <folder> | owed | sessions|# peer host peer unreachable: ssh: connect to host peer port 22: Connection refused" \
+  "$(PATH="$T/oldbin:$PATH" python3 "$R/bin/steward" shipped --host peer --since "$day" | grep '^# peer host peer[: ]' | grep -v '^# peer host peer (exit')|$(PATH="$T/downbin:$PATH" python3 "$R/bin/steward" shipped --host peer --since "$day" | grep '^# peer host peer[: ]' | grep -v '^# peer host peer (exit')"
 # ---------- fired: failclosed logs each block once a day by the line that wrote it; `steward fired` reads that log against the hooks ----------
 guard() { printf '{"tool_name":"Bash","tool_input":{"command":"%s"},"cwd":"%s"}' "$1" "$T" | bash "$R/hooks/run" pre-bash-guard.py; }
 gate='block(f"no gate record for {p}: run post-lint'; changed='block(f"{p} changed after its gate'; LOG="$HOME/.mergeworthy/hooks-fired.log"
