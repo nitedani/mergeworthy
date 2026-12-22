@@ -969,7 +969,8 @@ def emit_refactor_stale(repo, key, new):
         diff = request(f"repos/{repo}/compare/{pr['base']['ref']}...{new}").json()
         commits = [{'sha': c['sha'], 'merge': len(c['parents']) > 1} for c in diff['commits']]
         code = re.compile(testpaths.NOT_CODE + '|' + testpaths.GENERATED)
-        if sum(f['additions'] + f['deletions'] for f in diff.get('files') or [] if not code.search(f['filename'])) <= testpaths.SMALL_LINES:
+        files = diff.get('files')  # GitHub lists at most 300: a longer list may be cut short
+        if files and len(files) < 300 and sum(f['additions'] + f['deletions'] for f in files if not code.search(f['filename'])) <= testpaths.SMALL_LINES:
             return worked(f"shape check {key}")  # a small fix: its one review stands for the shape pass (converge §Small fix)
         if not is_own(pr['user']['login']) and not any(os.path.exists(records.commit_file(c['sha'])) for c in commits):
             return worked(f"shape check {key}")  # no shape pass to keep up with: checked

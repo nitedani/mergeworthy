@@ -1742,16 +1742,16 @@ check "SHAPE STALE fires on another account's PR with a pr-steps record on its f
 got=$(py '
 Answer = lambda data: type("A", (), {"status": 200, "json": lambda self: data})()
 counts = []
-for src in (49, 61):
+for src, listed in ((49, True), (61, True), (49, False)):
     files = [{"filename": "hooks/a.py", "additions": src, "deletions": 0}, {"filename": "tests/a.sh", "additions": 300, "deletions": 0}, {"filename": "skills/a/SKILL.md", "additions": 100, "deletions": 0}]
     m.request = lambda path, *a, **k: Answer({"user": {"login": "me"}, "base": {"ref": "main"}} if path.endswith("/pulls/7")
-                                             else {"commits": [{"sha": "e1", "parents": [{}]}], "files": files} if "/compare/" in path else {"files": files})
+                                             else {"commits": [{"sha": "e1", "parents": [{}]}], **({"files": files} if listed else {})} if "/compare/" in path else {"files": files})
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf): m.emit_refactor_stale("o/r", "o/r#7", "new")
     counts.append(buf.getvalue().count("### SHAPE STALE"))
 print(*counts)
 ')
-check "SHAPE STALE: a PR with 49 code lines (and 300 test, 100 docs lines) is a small fix and gets none; one with 61 code lines gets it" "0 1" "$got"
+check "SHAPE STALE: a PR with 49 code lines (and 300 test, 100 docs lines) is a small fix and gets none; one with 61 code lines, or a compare answer that lists no files, gets it" "0 1 1" "$got"
 
 # #225: emit CI all green when pending checks finish passing; #158: pid-suffixed temp symlink in follow_update
 got=$(py '
