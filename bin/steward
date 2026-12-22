@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""steward round <folder> | owed | fired [--days N] | sessions [<folder>] [--since ISO] | metrics <folder> [--since ISO] [--author LOGIN]... | done <folder> <summary>:
+"""steward round <folder> | owed | fired [--days N] | sessions [<folder>] [--since ISO] | shipped [<folder>] [--since ISO] | metrics <folder> [--since ISO] [--author LOGIN]... | done <folder> <summary>:
 the numbers and lists one on-demand steward pass reads (mergeworthy:steward), <folder> being the steward's. Reads only, except
 that `round` writes <folder>'s watcher files, `metrics` appends its records to <folder>/metrics.jsonl, `sessions` and `metrics` with
 <folder> stamp the pass's first read in <folder>/pass-read unless it is there, and `done` appends `<that read's UTC time> <summary>`
@@ -16,6 +16,8 @@ that `round` writes <folder>'s watcher files, `metrics` appends its records to <
 - sessions: this machine's Claude Code, Codex and Antigravity logs written since --since (default: the folder's last pass's first read, else 7 days):
   tokens, turns, hours, the PRs they name, and each message the owner typed since --since (Codex's archived logs too), with its line, marked `correction` when it likely
   corrects the agent, else `turn`; then the feedback memory files (~/.claude/projects/*/memory/feedback_*.md) written since. Paths relative to ~.
+- shipped: each review ledger (delegate §Review rounds) of a work folder written in the same window, here and on each peer host:
+  `<host>:<path>\t<fixed>\t<declined>\t<listed>\t<the PRs it names>`, ending `accepted-all` when it has 2+ findings and none declined or listed.
 - metrics: the PRs the author opened (default: each github.com account gh is logged in to; of the active one's, only those whose body
   starts with an agent's badge) settled (merged or closed)
   since --since (default: the time on the last line of <folder>/passes.txt, the last pass's first read, else 60 days), in the window as long before it, and still open:
@@ -25,12 +27,13 @@ that `round` writes <folder>'s watcher files, `metrics` appends its records to <
   FOLLOW-UP MISS/TASTE verdicts, and the tokens (cache reads left out) of the local sessions that name the PR more than any other
   (unknown when none does).
 """
-import glob, json, os, re, statistics, subprocess, sys, time
+import glob, json, os, re, socket, statistics, subprocess, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', 'hooks'))
 from gh_common import BADGE, MAINTAINER, epoch, gh_output, gh_pages, iso, own_accounts, read, search
 from steward import sorted_as, sorted_verdicts
 from agy import REQUEST
 from t3_tasks import typed as owner_text
+from ledger import LINE as FINDING
 
 HOME = os.path.expanduser('~')
 NOW = time.time()
@@ -168,11 +171,14 @@ def peer_hosts(extra=()):
     return list(dict.fromkeys([*(l for l in lines if l), *extra]))
 
 
-def remote_sessions(host, since):
-    """Run `steward sessions --since <iso> --local-only` read-only on a peer host over SSH, prefixing each log line with `<host>:`."""
-    cmd = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', host,
-           '~/.mergeworthy/current/bin/steward', 'sessions', '--local-only', '--since', iso(since)]
-    r = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+def remote(host, cmd, since):
+    """Run `steward <cmd> --since <iso> --local-only` read-only on a peer host over SSH, prefixing each line with `<host>:`."""
+    ssh = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', host,
+           '~/.mergeworthy/current/bin/steward', cmd, '--local-only', '--since', iso(since)]
+    try:
+        r = subprocess.run(ssh, capture_output=True, text=True, timeout=60)
+    except subprocess.TimeoutExpired:
+        return print(f"# peer host {host} timed out after 60s")
     print(f"# peer host {host} (exit {r.returncode})")
     if r.returncode != 0:
         err = (r.stderr or r.stdout or '').strip().splitlines()
@@ -201,10 +207,22 @@ def sessions(since, hosts=()):
         about = re.search(r'^description:\s*(.*)', read(p), re.M)
         print(f"{p.replace(HOME, '~', 1)}\t{iso(os.path.getmtime(p))}\t{about.group(1) if about else ''}")
     for host in hosts:
-        try:
-            remote_sessions(host, since)
-        except subprocess.TimeoutExpired:
-            print(f"# peer host {host} timed out after 60s")
+        remote(host, 'sessions', since)
+
+
+def shipped(since, hosts=(), here=''):
+    """Each review ledger of a work folder written since then, with its fixed, declined and listed findings, here and on the peer hosts."""
+    for d in folders():
+        paths = glob.glob(os.path.join(d, 'drafts', '**', '*.ledger.md'), recursive=True) + glob.glob(os.path.join(d, '*.ledger.md'))
+        for p in sorted(p for p in paths if os.path.getmtime(p) >= since):
+            text = read(p)
+            rows = [m[3] for m in map(FINDING.match, text.splitlines()) if m]
+            n = {k: sum(o.startswith(k) for o in rows) for k in ('fixed in', 'declined:', 'listed:')}
+            flag = '\taccepted-all' if len(rows) >= 2 and not n['declined:'] and not n['listed:'] else ''
+            prs = ' '.join(sorted({f"{r}#{num}" for r, num in PR_URL.findall(text)}))
+            print(f"{here}{p.replace(HOME, '~', 1)}\t{n['fixed in']}\t{n['declined:']}\t{n['listed:']}\t{prs}{flag}")
+    for host in hosts:
+        remote(host, 'shipped', since)
 
 
 def gh(*args):
@@ -402,9 +420,13 @@ def main(a):
     if a[:1] in (['sessions'], ['metrics']) and folder and not os.path.exists(stamp):
         with open(stamp, 'w') as f:  # the pass's first read: the next pass's window starts here
             f.write(iso(NOW) + '\n')
-    if a[:1] == ['sessions']:
-        hosts = () if '--local-only' in a else peer_hosts(opt('--host'))
-        return sessions(epoch(since[-1]) if since else folder and last_pass(folder) or NOW - 7 * 86400, hosts=hosts)
+    if a[:1] in (['sessions'], ['shipped']):
+        local = '--local-only' in a
+        hosts = () if local else peer_hosts(opt('--host'))
+        window = epoch(since[-1]) if since else folder and last_pass(folder) or NOW - 7 * 86400
+        if a[0] == 'sessions':
+            return sessions(window, hosts=hosts)
+        return shipped(window, hosts=hosts, here='' if local else socket.gethostname() + ':')
     if a[:1] == ['metrics'] and folder:
         return metrics(folder, epoch(since[-1]) if since else last_pass(folder) or NOW - 60 * 86400, opt('--author'))
     if a[:1] == ['round'] and folder:  # every open PR of yours an agent wrote, one watcher round (gh-watch-start --round)

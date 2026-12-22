@@ -263,7 +263,7 @@ check "done: an owner turn typed after the pass's first read, before done, is in
 ST=$(cat "$S/pass-read"); PATH="$T/bin:$PATH" python3 "$R/bin/steward" done "$S" $'merged two PRs\nreviewed one'  # the check above was this pass's first read
 check "done: a two-line summary is written on one line, so the stamped time stays the next window's start" "1|$ST merged two PRs reviewed one" "$(python3 "$R/bin/steward" sessions "$S" | grep -c "^# feedback memory written since $ST:")|$(tail -1 "$S/passes.txt")"
 # round: gh-watch-start --round on the folder with each open PR of yours (steward_line adds the mergeworthy repo for a declared folder)
-SB="$T/sbin"; mkdir -p "$SB" "$T/hooks"; cp "$R/bin/steward" "$SB/"; cp "$R/hooks/gh_common.py" "$R/hooks/agy.py" "$R/hooks/steward.py" "$R/hooks/t3_tasks.py" "$R/hooks/session_catalog.py" "$T/hooks/"; printf '#!/bin/sh
+SB="$T/sbin"; mkdir -p "$SB" "$T/hooks"; cp "$R/bin/steward" "$SB/"; cp "$R/hooks/gh_common.py" "$R/hooks/agy.py" "$R/hooks/steward.py" "$R/hooks/t3_tasks.py" "$R/hooks/session_catalog.py" "$R/hooks/ledger.py" "$T/hooks/"; printf '#!/bin/sh
 echo "$@" > "%s/args"
 ' "$T" > "$SB/gh-watch-start"; chmod +x "$SB/gh-watch-start"
 printf '#!/bin/sh
@@ -327,6 +327,23 @@ check "round: the rounds after it report only what is new since: the later comme
 rm "$HOME/.mergeworthy/steward"
 G="$T/daemoned"; mkdir -p "$G"; echo '{"since": "2026-01-01T00:00:00Z", "seen": {}, "prs": {}, "ci": {}, "is_pr": {}}' > "$G/gh-watch-state.json"; sround "$G" > /dev/null
 check "round in a folder whose daemon ran but no round did, not the steward's: it reports, owes and reacts as the daemon would" "0 1 1 1" "$(grep -c '^note: rounds' "$G/events.log") $(grep -c '^### o/r#5 comment 501 ' "$G/events.log") $(grep -c 'o/r#5 comment 501 by boss' "$G/replies-owed.md") $(grep -c ' -X POST .*comments/501/reactions' "$T/stub/calls")"
+# ---------- shipped: each review ledger written in the window, here and on the peer hosts, with its fixed, declined and listed findings ----------
+L="$HOME/.mergeworthy/work/a"; mkdir -p "$L/drafts/7" "$T/sshbin"
+printf 'https://github.com/o/r/pull/7\nR1.1 blocker fixed in abc1234\nR1.2 should fixed in abc1234\nRound: 2\n' > "$L/drafts/7/loopb.ledger.md"
+printf 'R1.1 should fixed in abc1234\nR1.2 should declined: contrived\nRound: 2\n' > "$L/fresh.ledger.md"
+printf 'R1.1 should fixed in abc1234\nR1.2 nit listed: the PR body\n' > "$L/drafts/listed.ledger.md"
+printf 'R1.1 blocker fixed in abc1234\nRound: 2\n' > "$L/drafts/one.ledger.md"
+printf 'R1.1 blocker fixed in abc1234\nR1.2 should fixed in abc1234\n' > "$L/drafts/old.ledger.md"; touch -d '-2 days' "$L/drafts/old.ledger.md"
+printf '#!/bin/sh\necho "$@" > %s/ssh-args\nprintf "~/.mergeworthy/work/z/x.ledger.md\\t3\\t0\\t0\\t\\taccepted-all\\n"\n' "$T" > "$T/sshbin/ssh"; chmod +x "$T/sshbin/ssh"
+echo peer > "$HOME/.mergeworthy/steward-hosts"; day=$(iso '-1 day')
+out=$(PATH="$T/sshbin:$PATH" python3 "$R/bin/steward" shipped --since "$day"); h=$(hostname)
+check "shipped: each ledger written in the window with its fixed, declined and listed counts and the PRs it names; 2+ findings none declined or listed is accepted-all; an older one is left out" \
+  "$h:~/.mergeworthy/work/a/drafts/7/loopb.ledger.md	2	0	0	o/r#7	accepted-all|$h:~/.mergeworthy/work/a/drafts/listed.ledger.md	1	0	1	|$h:~/.mergeworthy/work/a/drafts/one.ledger.md	1	0	0	|$h:~/.mergeworthy/work/a/fresh.ledger.md	1	1	0	" \
+  "$(echo "$out" | grep "^$h:" | tr '\n' '|' | sed 's/|$//')"
+check "shipped: each peer host's ledgers come over ssh, read there with --local-only in the same window, prefixed with the host; --local-only reads no peer and names no host" \
+  "peer:~/.mergeworthy/work/z/x.ledger.md	3	0	0		accepted-all|peer ~/.mergeworthy/current/bin/steward shipped --local-only --since $day|0 4" \
+  "$(echo "$out" | grep '^peer:')|$(sed 's/^.* peer /peer /' "$T/ssh-args")|$(PATH="$T/sshbin:$PATH" python3 "$R/bin/steward" shipped --local-only --since "$day" | grep -c -e peer -e "^$h:") $(python3 "$R/bin/steward" shipped --local-only --since "$day" | grep -c '^~/')"
+rm "$HOME/.mergeworthy/steward-hosts"
 # ---------- fired: failclosed logs each block once a day by the line that wrote it; `steward fired` reads that log against the hooks ----------
 guard() { printf '{"tool_name":"Bash","tool_input":{"command":"%s"},"cwd":"%s"}' "$1" "$T" | bash "$R/hooks/run" pre-bash-guard.py; }
 gate='block(f"no gate record for {p}: run post-lint'; changed='block(f"{p} changed after its gate'; LOG="$HOME/.mergeworthy/hooks-fired.log"
