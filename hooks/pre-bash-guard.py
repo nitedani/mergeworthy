@@ -8,7 +8,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import failclosed, gh_common
 import shellcmd
 from shellcmd import parse, segments, prog, script, opt, api_call, field_name, TEXT_FREE, discussion_post, discussion_thread_of, names_discussion_mutation, env_of, origin, plain_create, PLAIN, new_post_drafts, lint_kind, no_instructions_read, by_agent, written_files, ssh_remote, git_argv, git_globals, operands, unquoted, GUARDED, _nested, Unseen, Where
-from records import branch_record, commit_file, no_approach, no_preflight, rows, STORE
+from records import branch_record, clone_root, commit_file, missing, no_approach, no_preflight, rows, STORE
 import drift, own_actions, review_launch, steward, post_words, testpaths, threads_file, transcript_facts, work_folder
 from owner_ask import ASKED_FOR, asks, reply
 from t3_tasks import under_t3, typed
@@ -27,11 +27,9 @@ def missing_steps(d, head=None):
     kinds = {r[0] for r in rows(rec)}
     kinds |= {'fresh'} if 'review' in kinds else set()  # records made before the six steps
     kinds |= {'shape'} if {'loopb', 'refactor'} <= kinds else set()  # records made before the shape pass
-    missing = [k for k in ('verify', 'shape', 'reverify', 'fresh', 'gates') if k not in kinds]
     # the approach is chosen once per PR: recorded per repo and branch
-    if head and not os.path.exists(branch_record(d, 'approach')):
-        missing.insert(0, 'approach')
-    return head, missing
+    approach = missing(d, ['approach']) if head else []
+    return head, approach + [k for k in ('verify', 'shape', 'reverify', 'fresh', 'gates') if k not in kinds]
 
 def check_union(d, repo, num, base=None, branch=None, head=None):
     """Two ready PRs (MRs) of ours that change one file can each pass alone and break their base merged (#188): each other open, non-draft
@@ -1170,10 +1168,9 @@ def squash_body_fault(body, commits):
 def need_approach(d, what, branch=None):
     """pull-request step 5 comes before the build and the draft PR: the branch's approach record, before it opens a PR or MR (draft or not)
     or updates an open one; branch defaults to the checked-out one."""
-    rec = branch_record(d, 'approach', branch)
-    if not rec:
+    if not clone_root(d):
         block(f"{what} runs from the branch's checkout, so its approach record can be checked")
-    if not os.path.exists(rec):
+    if missing(d, ['approach'], branch):
         block(f"{branch or 'this branch'} has no approach record: rate the approaches before building it and opening its PR or MR (mergeworthy:pull-request step 5), "
               f"then `pr-steps approach <work folder>/approach.md`, before {what}")
 
