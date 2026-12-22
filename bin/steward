@@ -37,7 +37,7 @@ from ledger import LINE as FINDING
 
 HOME = os.path.expanduser('~')
 NOW = time.time()
-CORRECTION = re.compile(r"\b(why (?:did|didn't|are|aren't|is|isn't|not|do)|not good|that's wrong|wrong|you (?:forgot|missed|skipped)|stop|revert|undo|again\?|slop|ugly|trash|bloat(?:ed)?|hacky|spaghetti|convoluted|cryptic|disgusted|furious|pushover|narrowest|i asked|tenaries|ternaries|bang bang|nem jó|miért|rossz|állj|megint)\b", re.I)
+CORRECTION = re.compile(r"\b(?:why (?:did|didn't|are|aren't|is|isn't|not|do)|not good|that's wrong|wrong|you (?:forgot|missed|skipped)|stop|revert|undo|slop|ugly|trash|bloat(?:ed)?|hacky|spaghetti|convoluted|cryptic|disgusted|furious|pushover|narrowest|i asked|tenaries|ternaries|bang bang|at the root|patched the symptom|symptom patch|shortcut|plugin setup broken|nem jó|miért|rossz|állj|megint)\b|\b(?:again|really)\?", re.I)
 PR_URL = re.compile(r'github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)')
 EVENT = re.compile(r'^### (?:FOLLOW-UP|MAINTAINER REVIEW) ([\w.-]+/[\w.-]+#\d+(?:, #\d+)*): (\S+) by .*$', re.M)  # one commit can touch several PRs: o/r#5, #6
 # a pass we owed: a linked prompt, or a refactor, simplify or review round
