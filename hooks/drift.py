@@ -11,7 +11,7 @@ repo reads. pr-steps puts DRIFT_REF in the repo's notes.rewriteRef, so git copie
 reset and a new commit, carries no note: that commit has no record until its next review."""
 import re, subprocess, sys
 import testpaths
-from records import base_ref, commit_file, rows
+from records import base_ref, commit_file, lines, rows
 
 # a review or finality is also noted on its commit under DRIFT_REF, which git carries through an amend or a rebase: the note's kind per step
 DRIFT_REF = 'refs/notes/drift'
@@ -52,7 +52,7 @@ def over(d, head='HEAD', pending=None, amend=False):
     commits = [c.split('\n', 1) for c in log(d, '--first-parent', '--reverse', '--no-notes', f'--notes={DRIFT_REF}', '--format=%x00%H%n%N', head, '--not', base).split('\0')[1:]]
     start = anchor(commits)
     if not start: return {}
-    recorded = [r[3] for r in rows(commit_file(start)) if r[0] == 'finality' and len(r) == 4 and r[3].isdigit()]
+    recorded = re.findall(r'^finality \S+ \S+ (\d+)$', ''.join(lines(commit_file(start))), re.M)  # a name with any Unicode blank gives no plan
     plan = int((re.findall(r'^plan (\d+)$', dict(commits)[start], re.M) or recorded or [0])[-1])
     planned = set(log(d, '--first-parent', '--no-diff-merges', '--no-renames', '--name-only', '-z', '--format=', start, '--not', base).split('\0')) if plan else set()
     limit = lambda f: LIMIT + (plan if f in planned else 0)
