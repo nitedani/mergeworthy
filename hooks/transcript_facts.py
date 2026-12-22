@@ -44,7 +44,7 @@ class Facts:
         self.monitor_ids, self.monitors, self.dead, self.wakers = (j.get(k, {}) for k in ('monitor_ids', 'monitors', 'dead', 'wakers'))
         self.commands, self.monitor_cmds = j.get('commands', []), j.get('monitor_cmds', [])
         self.edited = j.get('edited', [])  # the files its Write, Edit and NotebookEdit calls name
-        self.opened_task, self.delegated = j.get('opened_task', False), j.get('delegated', False)
+        self.opened_task, self.opened_rules, self.delegated = j.get('opened_task', False), j.get('opened_rules', False), j.get('delegated', False)
         self.last, self.last_user = j.get('last', ''), j.get('last_user', '')  # the agent's last text; the user's own last message (t3_tasks.typed)
         self.forks_before_last = j.get('forks_before_last', {})  # the GENUINE-FORK lines of every text the agent wrote but the last
         self.child_opening, self.head_lines = j.get('child_opening', False), j.get('head_lines', 0)  # the first 20 lines open a sub-agent's brief
@@ -107,6 +107,7 @@ class Facts:
                 for tid in re.findall(r'Command running in background with ID: (\w+)|Monitor started \(task (\w+)', t or ''):
                     self.wakers[tid[0] or tid[1]] = 1
             self.opened_task = self.opened_task or '<command-name>/mergeworthy:task</command-name>' in typed
+            self.opened_rules = self.opened_rules or '<command-name>/mergeworthy:rules</command-name>' in typed
         if e.get('type') == 'assistant':
             at = e.get('timestamp') or ''
             self.ran(model := (e.get('message') or {}).get('model'), at)
@@ -120,6 +121,7 @@ class Facts:
                 if x.get('name') == 'Bash': self.commands.append(i.get('command', ''))
                 if x.get('name') in ('Write', 'Edit', 'NotebookEdit'): self.edited.append(i.get('file_path') or i.get('notebook_path') or '')
                 if x.get('name') == 'Skill' and str(i.get('skill', '')) in ('task', 'mergeworthy:task'): self.opened_task = True
+                if x.get('name') == 'Skill' and str(i.get('skill', '')) in ('rules', 'mergeworthy:rules'): self.opened_rules = True
                 if x.get('name') == 'Monitor' and 'events.log' in i.get('command', ''):
                     self.monitor_ids[x.get('id')] = 1
                     self.monitor_cmds.append(i.get('command', ''))
