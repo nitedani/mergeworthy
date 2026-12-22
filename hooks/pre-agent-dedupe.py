@@ -142,21 +142,23 @@ def register_launch():
     """The PostToolUse call: the launch ran, so it records what its admission decided (from its pending record, which becomes
     the job) and makes no admission check. A launch with no pending record (keyless, or one its admission didn't get to write)
     is read from its tool input now."""
-    rec, ran_memory = {}, k.refresh
+    rec, ran_memory, approach = {}, k.refresh, None
     if key:  # nothing names the job (no ticket, title or description) otherwise, so no second launch of it can be told apart
         os.makedirs(agent_jobs.JOBS, exist_ok=True)
         with open(agent_jobs.JOBS + '.lock', 'a') as jobs_lock:  # released before the files below take their own locks
             fcntl.flock(jobs_lock, fcntl.LOCK_EX)
             try: rec = json.load(open(pre)); launched = rec['launched']; ran_memory = rec.get('memory', k.refresh); os.remove(pre)
             except (OSError, ValueError, KeyError, TypeError): rec, launched = {}, time.time()
+            approach = (rec['approach'] if 'approach' in rec else brief_approach(strict=False)) if k.builds else None
             json.dump({'key': key, 'started': time.time(), 'launched': launched, 'brief': req.task, 'role': req.role, 'worktrees': L.worktrees, 'refresh': bool(ran_memory),
-                       'driver': cur_drv, 'session': req.session, 'transcript': req.transcript, 'handle': agent_jobs.handle(req.response)}, open(job_file, 'w'))
+                       'driver': cur_drv, 'session': req.session, 'transcript': req.transcript, 'handle': agent_jobs.handle(req.response),
+                       'approach': approach and approach[0]}, open(job_file, 'w'))
     if req.client_id: agent_jobs.locked_update(agent_jobs.CIDS, lambda seen: [seen.setdefault(c, time.time()) for c in (req.client_id, req.replay)])
     if k.review and not k.post_review:
         agent_jobs.locked_update(agent_jobs.ROUNDS, lambda rounds: rounds.setdefault(k.round[0], []).append([k.round[1], rec['heads'] if 'heads' in rec else round_heads()[1]]))
-    if k.builds and (approach := rec['approach'] if 'approach' in rec else brief_approach(strict=False)):
+    if k.builds and (approach := approach if key else brief_approach(strict=False)):
         os.makedirs(agent_jobs.BUILT, exist_ok=True)
-        open(os.path.join(agent_jobs.BUILT, os.path.basename(approach[0])), 'w').write(f"{approach[1]} {req.session or ''}")
+        open(os.path.join(agent_jobs.BUILT, os.path.basename(approach[0])), 'w').write(approach[1])
     # an agent now runs memory-prep's brief: stop-lint's hourly repeat of the refresh order waits an hour (its folder may be gone by now)
     if ran_memory and os.path.basename(ran_memory).startswith('memory-brief-') and os.path.isdir(os.path.dirname(ran_memory)):
         open(os.path.join(os.path.dirname(ran_memory), '.memory-order-repeated'), 'w').close()
@@ -441,8 +443,9 @@ for pf in sorted({os.path.expanduser('~/.mergeworthy/projects/' + r + '.md') for
 approach = brief_approach() if k.builds else None
 if approach and not approach[2]:
     built = os.path.join(agent_jobs.BUILT, os.path.basename(approach[0]))
-    last, by = (open(built).read().split() + ['', ''])[:2] if os.path.isfile(built) else ('', '')
-    batch = req.session and by == req.session and last == approach[1] and time.time() - os.path.getmtime(built) < 600  # launched with that build
+    last = open(built).read().strip() if os.path.isfile(built) else ''
+    # a sibling of that build: another implementer this session launched on the same record is still open
+    batch = req.session and any(j.get('session') == req.session and j.get('approach') == approach[0] for _, j in agent_jobs.jobs())
     if last >= approach[1] and not batch:
         sys.stderr.write(f"BLOCKED: this PR's last build was briefed on the approach recorded {last}, and this brief names no newer one. A changed "
                          "approach is rated and recorded first (mergeworthy:pull-request step 5); the same approach says so: "
