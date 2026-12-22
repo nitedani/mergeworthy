@@ -349,6 +349,12 @@ printf 'R1.1 should disputed: still checking\nR1.2 should disputed: waiting for 
 printf 'R1.1 should fixed in abc1234\nR1.2 should disputed: waiting for review\n' > "$C/drafts/half.ledger.md"
 out=$(python3 "$R/bin/steward" shipped --local-only --since "$day")
 check "shipped: a ledger with a finding not fixed, disputed mid-round, isn't accepted-all" "0|0" "$(echo "$out" | grep -c 'disputed.ledger.md.*accepted-all')|$(echo "$out" | grep -c 'half.ledger.md.*accepted-all')"
+printf 'o/r all  # watched whole\n' > "$C/repos.txt"; mkdir -p "$C/drafts/12" "$C/drafts/issue"
+printf 'R1.1 should fixed in abc1234\nR1.2 should fixed in abc1234\n' | tee "$C/drafts/12/pr-body.ledger.md" > "$C/drafts/issue/issue.ledger.md"
+D="$HOME/.mergeworthy/work/d"; mkdir -p "$D/drafts/12"; printf 'o/r\nx/y\n' > "$D/repos.txt"; echo 'x/y 12' > "$D/threads.txt"; cp "$C/drafts/12/pr-body.ledger.md" "$D/drafts/12/"
+out=$(python3 "$R/bin/steward" shipped --local-only --since "$day")
+check "shipped: a ledger under drafts/<N>/ names PR #N of its folder's repo, of several the one whose thread N it watches; an issue post's names none" \
+  "x/y#12|o/r#12|" "$(echo "$out" | grep -F 'work/d/drafts/12/' | cut -f5)|$(echo "$out" | grep -F 'work/c/drafts/12/' | cut -f5)|$(echo "$out" | grep -F 'work/c/drafts/issue/' | cut -f5)"
 # ---------- fired: failclosed logs each block once a day by the line that wrote it; `steward fired` reads that log against the hooks ----------
 guard() { printf '{"tool_name":"Bash","tool_input":{"command":"%s"},"cwd":"%s"}' "$1" "$T" | bash "$R/hooks/run" pre-bash-guard.py; }
 gate='block(f"no gate record for {p}: run post-lint'; changed='block(f"{p} changed after its gate'; LOG="$HOME/.mergeworthy/hooks-fired.log"
