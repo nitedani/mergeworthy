@@ -181,10 +181,10 @@ def remote(host, cmd, since):
     except subprocess.TimeoutExpired:
         return print(f"# peer host {host} timed out after 60s")
     print(f"# peer host {host} (exit {r.returncode})")
-    err = (r.stderr or r.stdout or '').strip().splitlines()
-    if r.returncode == 255:  # ssh's own failure: the host was never reached
-        return print(f"# peer host {host} unreachable: {err[-1] if err else 'unknown error'}")
     if r.returncode != 0:
+        err = (r.stderr or r.stdout or '').strip().splitlines()
+        if r.returncode == 255:  # ssh's own failure: the host was never reached
+            return print(f"# peer host {host} unreachable: {err[-1] if err else 'unknown error'}")
         return print(f"# peer host {host}: steward {cmd} failed (exit {r.returncode}): {err[0] if err else 'no output'}")
     for line in r.stdout.splitlines():
         if line.startswith('#'):
