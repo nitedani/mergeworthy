@@ -5357,6 +5357,8 @@ check "words that only contain an offer (your callback, ping messages) aren't on
 tr_file 'README tidied.' work
 check "BLOCK: an impersonal offer (if wanted, in a bold heading too); \"if needed\", \"wanted\" alone and \"if desired replicas\" pass" "2 2 0 0 0" \
   "$(slj '**Structural repetition / tangles (bigger refactor if wanted):**') $(slj '**Fix, if wanted:** apply the clear in teardown.') $(slj 'Restart the watcher if needed.') $(slj 'The owner wanted one PR per fix.') $(slj 'The controller scales up if desired replicas exceed current replicas.')"
+check "BLOCK: a hand-back waiting on the user's OK or review; thanks for a review, a plain ready for review and waiting on CI before merging pass; so does a wait or an approval that is over, and an emphasized OK is still one" "2 2 2 2 0 0 0 0 0 0 2 0 0" \
+  "$(slj 'Committed locally; waiting on your OK for the local 3909de9 rewrite before pushing.') $(slj 'The fix is committed; waiting for your go-ahead.') $(slj 'The draft is ready for your review.') $(slj 'I need your OK before pushing.') $(slj 'Thanks for your review, fixed in 1a2b3c4.') $(slj 'The PR is ready for review.') $(slj 'CI is waiting for a runner before merging.') $(slj 'I pushed without waiting for your OK.') $(slj 'I already had your approval before pushing.') $(slj 'Thanks again for your review.') $(slj "I'm waiting on your **OK**.") $(slj "I didn't wait for your OK. I pushed.") $(slj 'The PR is no longer pending your approval.')"
 tr_file 'README tidied.'
 echo '{"number":42,"title":"a bug"}' > "$FX/repos_o_r_issues_42"
 check "a state with no PR in its sentence, local checks, or an issue's state is no PR claim" "0 0 0" \
@@ -6936,10 +6938,34 @@ printf 'Tier: S, because test\n- [ ] Keep manual button (# user decision: resolv
 printf '{"type":"user","message":{"content":"continue"}}\n{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Skill","input":{"skill":"mergeworthy:task"}},{"type":"text","text":"GENUINE-FORK: unranked: automatic or manual button for resolve stays forever; I recommend manual; regression: none"}]}}\n' > "$T/sl224.jsonl"
 r224=$(python3 -c 'import json,sys; print(json.dumps({"session_id":"s224","cwd":sys.argv[1],"transcript_path":sys.argv[2]}))' "$GB2" "$T/sl224.jsonl" | python3 "$R/hooks/stop-lint.py" 2>"$T/sl224.err" >/dev/null; echo $?)
 c224=$(grep -c 'already recorded in scope.md' "$T/sl224.err")
+printf 'Tier: S, because test\n- [ ] document the serializer\n\n## User decisions\n- Keep serializer support for native promises\n' > "$WFB2/scope.md"
+printf '{"type":"user","message":{"content":"continue"}}\n{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Skill","input":{"skill":"mergeworthy:task"}},{"type":"text","text":"GENUINE-FORK: maintainer: A) document native promises in the serializer guide or B) put them in the README; I recommend A; regression: none"}]}}\n' > "$T/sl224b.jsonl"
+c224b=$(python3 -c 'import json,sys; print(json.dumps({"session_id":"s224b","cwd":sys.argv[1],"transcript_path":sys.argv[2]}))' "$GB2" "$T/sl224b.jsonl" | python3 "$R/hooks/stop-lint.py" 2>&1 >/dev/null | grep -c 'already recorded in scope.md')
 c107=$(grep -c 'reply with one short line' "$R/hooks/stop-lint.py")
 rm -rf "$WFB2"
 check "Batch 2 hooks & bins: trailing comment (#319), .mdx carry (#264), non-rating shape table (#387), loc-breakdown (#159), bisect worktree (#153), mem guard (#284), GENUINE-FORK vs user decision (#224), check-in line (#107)" "0 0 0 0 2 0 2 0 2 1 1" \
   "$r319 $r264 $r387 $r159 $r153_blk $r153_ok $r284_blk $r284_ok $r224 $c224 $c107"
+check "a GENUINE-FORK sharing words with a bullet under a user decisions heading is no repeat of it: only \`# user decision\` lines are read" 0 "$c224b"
+# pre-agent-dedupe: a brief of a work folder whose scope.md records user decisions quotes each (# user decision lines, bullets under a user decisions heading)
+UD="$HOME/.mergeworthy/work/ud-task"; mkdir -p "$UD/drafts"
+printf 'Tier: S, because test\n- [ ] review the serializer # user decision 2026-12-22: "drop non promise support, no thenable"\n\n## Standing user decisions & taste rules\n- Room stays one class\n- no compat shims for 0.x\n\n## Notes\n- the CI lane is slow\n' > "$UD/scope.md"
+ud() { python3 -c 'import json,sys; print(json.dumps({"tool_name":"mcp__t3-code__delegate_task","cwd":sys.argv[1],"session_id":"sUD","tool_input":{"task":sys.argv[2],"title":sys.argv[3],"role":sys.argv[4]}}))' "$T" "Follow $UD/drafts/$1.prompt.md exactly." "ud $1 $2" "$2" | python3 "$R/hooks/pre-agent-dedupe.py" 2>"$T/err" >/dev/null; echo $?; }
+printf 'Review the serializer diff.\n' > "$UD/drafts/bare.prompt.md"
+printf 'Review the serializer diff.\nUser decisions: "drop non promise support,\nno thenable"; Room stays one class; no compat shims for 0.x.\n' > "$UD/drafts/quoted.prompt.md"
+check "BLOCK: a brief from a work folder whose scope.md records user decisions, naming each it leaves out; quoting them all (wrapped too) or a research launch passes" "2 3 0 0 0" \
+  "$(ud bare review) $(grep -cE '^("drop non promise support, no thenable"|Room stays one class|no compat shims for 0.x)$' "$T/err") $(grep -c 'CI lane' "$T/err") $(ud quoted review) $(ud bare research)"
+printf 'Tier: S, because test\n- [x] split agents # user decision 2026-11-02: "AZ IMPLEMENTER MARAD AHOGY VAN"\n## User decisions: serializer\n- Accept native promises only,\n  no thenables.\n- **No thenables** in `Room`\n+ Use Node 2\n```text\n- example\n```\n' > "$UD/scope.md"
+printf 'Accept native promises only, no thenables. No thenables in Room. Use Node 2.\n' > "$UD/drafts/all.prompt.md"
+printf 'Accept native promises only, no thenables. No thenables in Room. Use Node 26.\n' > "$UD/drafts/node26.prompt.md"
+printf 'Accept native promises only,\n' > "$UD/drafts/cut.prompt.md"
+check "BLOCK: a decisions heading's list items count whole, wrapped lines joined and + bullets too; its own words, a checked item's marker and a fenced example don't; a quote matches without emphasis or code ticks, on word boundaries" "0 2 3 0 2 1" \
+  "$(ud all review) $(ud cut review) $(grep -cxE 'Accept native promises only, no thenables\.|\*\*No thenables\*\* in `Room`|Use Node 2' "$T/err") $(grep -cE 'AZ IMPLEMENTER|^serializer$|example' "$T/err") $(ud node26 review) $(grep -cx 'Use Node 2' "$T/err")"
+printf 'Tier: S, because test\n# user decision 2026-12-22: keep foo_bar naming\n- unrelated note\n' > "$UD/scope.md"
+printf 'We keep foo_bar naming.\n' > "$UD/drafts/fb.prompt.md"
+printf 'We keep foobar naming.\n' > "$UD/drafts/fbx.prompt.md"
+check "BLOCK: a standalone \`# user decision\` line is a decision, not a heading, and the bullet after it is none; an underscore inside a word is no emphasis" "2 1 0 0 2" \
+  "$(ud bare review) $(grep -cx 'keep foo_bar naming' "$T/err") $(grep -c 'unrelated note' "$T/err") $(ud fb review) $(ud fbx review)"
+rm -rf "$UD"
 # ---------- root-cause & rules gates: stop-lint symptom-patch / rules self-excuse, pre-design-gate session work-folder fallback, steward CORRECTION ----------
 sl_rc() { # <text> [opened_rules: 0|1] [edited_path] [sid]
   python3 -c 'import json,sys
