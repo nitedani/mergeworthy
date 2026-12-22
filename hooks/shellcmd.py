@@ -1730,6 +1730,11 @@ def written_files(t):
         out += sed_files(args)
     elif p in ('cp', 'mv', 'install'):
         out += opt(args, ['-t', '--target-directory'])[-1:] or files[-1:]
+    elif p == 'rsync':
+        out += files[-1:]
+    elif p == 'tar' and (any(a in ('-x', '--extract', '--get') or (a.startswith('-') and not a.startswith('--') and 'x' in a[1:]) for a in args)
+                         or (args and not args[0].startswith('-') and 'x' in args[0])):
+        out += opt(args, ['-C', '--directory'])[-1:] or ['.']
     return out
 
 

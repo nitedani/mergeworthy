@@ -5,7 +5,7 @@ pytest's conftest.py, and *_test.* (Go, pytest). A POSIX ERE that Python's re re
 has no \\w."""
 TESTS = r'(^|/)(tests?|__tests__|e2e|specs?|[A-Za-z0-9_.-]*_tests?)/|\.(test|spec)\.|(^|/)\.test[A-Za-z-]*\.|(^|/)test[A-Z_-][^/]*$|(^|/)conftest\.py$|_test\.[A-Za-z]+$'
 # What is no code, for the finality counter and pr-steps small's line count: tests, docs, lockfiles and changesets
-NOT_CODE = TESTS + r'|(^|/)docs?/|\.md$|lock\.(json|yaml)$|\.lock$|(^|/)\.changeset/'
+NOT_CODE = TESTS + r'|(^|/)docs?/|\.mdx?$|lock\.(json|yaml)$|\.lock$|(^|/)\.changeset/'
 # Build output: a dist/ path segment (a committed build bundle), plus what generated() finds marked in .gitattributes
 GENERATED = r'(^|/)dist/'
 # What a shape pass doesn't rate, and the changed lines past which the code it rated is new work: SHAPE STALE's count, and the round cap's

@@ -437,12 +437,24 @@ if (opened_task or acted) and not child and not headless:
     open_items = [(f, m) for f, t in sorted(scopes.items()) for m in re.findall(r'^\s*[-*] \[ \] (.+)$', t, re.M)]
     jobs = [j for _, j in agent_jobs.jobs() if j.get('session') == d.get('session_id') and not agent_jobs.finished(j)] if d.get('session_id') else []
     live = [w for w in wakers if w not in dead] + jobs + sorted(t3_dirs)
-    if open_items and not live and not report.fork_lines(last):
-        print(f"{open_items[0][0]}/scope.md still has open items ({'; '.join(m[:80] for _, m in open_items[:3])}) and nothing this session "
-              "started will wake it: no live Monitor, background command or agent. Do the next one now. If it waits on something (CI, a review, "
-              "an agent), arm a Monitor or a background command that ends when it lands, and continue then. Only what the user alone "
-              "can decide ends the turn, as a GENUINE-FORK line (always-on: Every session).", file=sys.stderr)
-        sys.exit(2)
+    if open_items and not live:
+        fks = report.fork_lines(last)
+        if not fks:
+            print(f"{open_items[0][0]}/scope.md still has open items ({'; '.join(m[:80] for _, m in open_items[:3])}) and nothing this session "
+                  "started will wake it: no live Monitor, background command or agent. Do the next one now. If it waits on something (CI, a review, "
+                  "an agent), arm a Monitor or a background command that ends when it lands, and continue then. Only what the user alone "
+                  "can decide ends the turn, as a GENUINE-FORK line (always-on: Every session).", file=sys.stderr)
+            sys.exit(2)
+        decs = [m.strip() for t in scopes.values() for m in re.findall(r'#\s*user decision[^:\n]*:\s*(.+)$', t, re.M | re.I)]
+        stop_w = {'that', 'this', 'with', 'from', 'have', 'should', 'would', 'could', 'recommend', 'regression', 'none', 'option', 'whether', 'instead'}
+        words_of = lambda s: {w for w in re.findall(r'[a-z0-9]{4,}', s.lower()) if w not in stop_w}
+        for fk in fks:
+            fw = words_of(fk)
+            hit = next((dec for dec in decs if len(fw & words_of(dec)) >= 3), None)
+            if hit:
+                print(f"Your GENUINE-FORK re-asks a decision already recorded in scope.md (`# user decision: {hit[:100]}`): "
+                      "follow the recorded user decision and continue the open item instead of stopping (mergeworthy:task §Scope).", file=sys.stderr)
+                sys.exit(2)
 # A person typed in the main session's log after what its memory.md covers, which is nothing from the last 2 hours: the session-start order is repeated, at most hourly
 if not child:
     sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
@@ -533,8 +545,8 @@ if (os.environ.get('MERGEWORTHY_STOP_CHECKIN', 'on') != 'off' and may_wait and n
         and not re.search(r'^GENUINE-FORK:.*\Z', last.rstrip(), re.M) and not steward.pending(d.get('session_id')) and checkin_due()):
     print("Before you stop, check once: is there work the user asked for, or that the "
           "critical path needs, that you could start now? Is anything waiting on you (a reply owed, red CI, a finished agent's result "
-          "to read, a dependency that landed)? If so, do it now, or brief a subagent for it. Otherwise end the turn without writing "
-          "anything: the user already has your answer.",
+          "to read, a dependency that landed)? If so, do it now, or brief a subagent for it. Otherwise reply with one short line "
+          "saying nothing is left.",
           file=sys.stderr)
     sys.exit(2)
 finish()

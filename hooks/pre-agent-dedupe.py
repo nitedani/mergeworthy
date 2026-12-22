@@ -121,9 +121,12 @@ class Kinds:
         # `Fan-out:` line, in the task or its brief, and passes the cap; the fan-out agents already open still count against an ordinary launch
         fan = None if self.builds else re.search(r'^Fan-out: (finality step [23]|design step [34]|pull-request step 5|converge §Running the agents)$', brief, re.M)
         self.fanout = bool(fan)
+        self.fanout_kind = fan[1] if fan else ''
         self.seat = bool(fan) and fan[1] not in ('finality step 2', 'converge §Running the agents')  # one opinion per provider
         self.writer = req.role not in READERS
 k = Kinds(req, brief)
+drivers = req.drivers or {'antigravity' if os.environ.get('MERGEWORTHY_HOST') == 'antigravity' else 'claudeAgent'}
+cur_drv = next(iter(sorted(drivers)), '')
 def is_refresh(r):
     """A pending call's or job's memory-refresh decision, as its admission recorded it; a job a hook before `refresh` registered,
     still open after an update, is classified from its task."""
@@ -147,7 +150,7 @@ def register_launch():
             try: rec = json.load(open(pre)); launched = rec['launched']; ran_memory = rec.get('memory', k.refresh); os.remove(pre)
             except (OSError, ValueError, KeyError, TypeError): rec, launched = {}, time.time()
             json.dump({'key': key, 'started': time.time(), 'launched': launched, 'brief': req.task, 'role': req.role, 'worktrees': L.worktrees, 'refresh': bool(ran_memory),
-                       'session': req.session, 'transcript': req.transcript, 'handle': agent_jobs.handle(req.response)}, open(job_file, 'w'))
+                       'driver': cur_drv, 'session': req.session, 'transcript': req.transcript, 'handle': agent_jobs.handle(req.response)}, open(job_file, 'w'))
     if req.client_id: agent_jobs.locked_update(agent_jobs.CIDS, lambda seen: [seen.setdefault(c, time.time()) for c in (req.client_id, req.replay)])
     if k.review and not k.post_review:
         agent_jobs.locked_update(agent_jobs.ROUNDS, lambda rounds: rounds.setdefault(k.round[0], []).append([k.round[1], rec['heads'] if 'heads' in rec else round_heads()[1]]))
@@ -173,6 +176,10 @@ if k.refresh and req.t3 and str(req.tool).endswith('delegate_task') and req.role
     sys.stderr.write("BLOCKED: launch the memory refresh with role research: T3 then opens its task with \"Act as the research sub-agent\"; "
                      "without it the Haiku reads the task as another agent's message, not the user's, and declines it.\n")
     refused()
+if k.fanout_kind == 'finality step 3' and req.t3 and str(req.tool).endswith('delegate_task') and req.role != 'research':
+    sys.stderr.write("BLOCKED: `Fan-out: finality step 3` branches and convergers launch with role `research`, not "
+                     f"`{req.role or 'none'}` (mergeworthy:delegate §Model class, #290).\n")
+    refused()
 @functools.cache
 def cids():
     """agent_jobs.CIDS: when each clientRequestId's launch, and each exact request with one (Request.replay), registered."""
@@ -192,7 +199,6 @@ def codex_reset():
 # it asks for that passes the instance check below (t3_tasks.instead); another linked environment's sessions aren't here, so there it
 # names the driver's own id
 targets = lambda kind: (t3_tasks.instead(kind) if req.here else kind) or f"an instance of {kind} that loads mergeworthy, which no session here has shown yet: open one thread on such an instance first"
-drivers = req.drivers or {'antigravity' if os.environ.get('MERGEWORTHY_HOST') == 'antigravity' else 'claudeAgent'}
 delegated = req.t3 and str(req.tool).endswith('delegate_task')
 if delegated and (k.builds or req.role == 'review' or re.search(r'claude', req.model, re.I)) and req.instance and not req.driver and req.instance not in ('antigravity', 'claudeAgent', 'codex'):
     sys.stderr.write(f"BLOCKED: no session here shows which driver T3's instance {req.instance} runs, which decides whether this launch may run there: "
@@ -488,6 +494,7 @@ def bears_on(r):
     rt, mine = str(r.get('task') or '').strip(), req.task.strip()
     return (r.get('key') == key or bool(rt and mine and (rt in mine or mine in rt))
             or capped and r.get('session') == req.session and not is_refresh(r)
+            or k.fanout_kind == 'finality step 3' and r.get('session') == req.session and r.get('driver') == cur_drv
             or k.writer and bool(set(r.get('worktrees') or []) & set(L.worktrees)))
 calls_out = []  # the launches let through whose call hasn't returned, not registered yet
 for n in os.listdir(agent_jobs.LAUNCHED) if os.path.isdir(agent_jobs.LAUNCHED) else ():
@@ -599,9 +606,20 @@ if capped:
                          + "\nContinue one with a message, or wait for one to finish, read its result and release it with `agent-job done <key>`. "
                          f"A higher limit the user gave for this task goes in {scope} as a line `Agents: <N> (user <YYYY-MM-DD>: \"<their words>\")`, quoting the user's own words from this session.\n")
         refused()
+# A finality step 3 branch fan-out runs one branch per driver (not two ordinary branches on the same driver, #290)
+if k.fanout_kind == 'finality step 3' and req.t3 and cur_drv and re.search(r'\bbranch\d*\b', f"{req.title} {req.client_id} {req.task}", re.I):
+    for j in registered + calls_out:
+        if j.get('session') == req.session and (j in calls_out or not agent_jobs.finished(j)) and j.get('driver') == cur_drv:
+            jb = str(j.get('brief') or j.get('task') or '')
+            jk = str(j.get('key') or '')
+            if 'Fan-out: finality step 3' in jb and re.search(r'\bbranch\d*\b', f"{jk} {jb}", re.I):
+                sys.stderr.write(f"BLOCKED: an open `Fan-out: finality step 3` branch already runs on driver `{cur_drv}` ({jk}): "
+                                 "finality step 3 runs one branch per provider (claudeAgent, codex, antigravity), not two on the same driver (delegate §Model class, #290).\n")
+                refused()
+                break
 admit()
 if not blocked:
-    os.makedirs(agent_jobs.LAUNCHED, exist_ok=True); json.dump({'launched': time.time(), 'key': key, 'task': req.task, 'role': req.role, 'worktrees': L.worktrees, 'tool_use_id': req.tool_use_id,
+    os.makedirs(agent_jobs.LAUNCHED, exist_ok=True); json.dump({'launched': time.time(), 'key': key, 'task': req.task, 'role': req.role, 'driver': cur_drv, 'worktrees': L.worktrees, 'tool_use_id': req.tool_use_id,
                                                            'transcript': req.transcript, 'session': req.session, 'refresh': bool(k.refresh), 'memory': k.refresh,
                                                            **({'approach': list(approach[:2])} if approach else {}),
                                                            **({'heads': round_heads()[1]} if k.review and not k.post_review else {})}, open(pre, 'w'))

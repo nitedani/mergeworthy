@@ -91,13 +91,10 @@ if gaps or overlaps:
         print(f"loc-breakdown: {p}:{'base:' if side == 'base' else ''}{ln} is in {len(hits)} entries: {', '.join(hits)}", file=sys.stderr)
     sys.exit(1)
 
-# the sum of our buckets must equal the diff's numstat (binary files have no line counts)
-want = [0, 0]
-for l in git(repo, 'diff', '--numstat', '--no-renames', rng).splitlines():
-    a, r, _ = l.split('\t', 2)
-    if a != '-': want[0] += int(a); want[1] += int(r)
+# the sum of our buckets must equal the changed lines parsed from git diff -U0
+want = [sum(s == 'head' for _, s, _ in changed), sum(s == 'base' for _, s, _ in changed)]
 got = [sum(v[0] for f in buckets.values() for v in f.values()), sum(v[1] for f in buckets.values() for v in f.values())]
-if got != want: die(f"loc-breakdown: internal error: counted +{got[0]} -{got[1]}, git numstat says +{want[0]} -{want[1]}")
+if got != want: die(f"loc-breakdown: internal error: counted +{got[0]} -{got[1]}, diff -U0 says +{want[0]} -{want[1]}")
 
 def size(name): return sum(a + r for a, r in buckets[name].values())
 def where(name):

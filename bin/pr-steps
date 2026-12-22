@@ -160,15 +160,44 @@ not_built() { local ns; ns=$(cat); printf '%s\n' "$ns" | G=$(printf '%s\n' "$ns"
 if [ "$step" = small ]; then
   base=$(pbase); [ -n "$base" ] || { echo "no merge-base with the base branch" >&2; exit 1; }
   testre=$(python3 "$(dirname "$(realpath "$0")")/../hooks/testpaths.py")
-  docs='\.md$|(^|/)docs?/'
+  docs='\.mdx?$|(^|/)docs?/'
   skip=$(python3 "$(dirname "$(realpath "$0")")/../hooks/testpaths.py" not-code)
   n=$(git -c core.quotePath=false diff --numstat "$base" HEAD | not_built | awk -F'\t' -v r="$skip" '$3 !~ r {s+=$1+$2} END{print s+0}')
   [ "$n" -le 60 ] || { echo "$n changed lines outside tests, docs, lockfiles and build output (dist/, linguist-generated): past a small fix's 60, run converge steps 1-4" >&2; exit 1; }
   if ! git diff --name-only --diff-filter=AM "$base" HEAD | grep -Eq "$testre"; then
-    # the first changed line that isn't blank or a whole-line comment (//, /*, *, # , -- , <!--), or a binary file: comments alone are docs
+    # the first changed line that isn't blank, a whole-line comment, or a trailing comment added to an unchanged code line, or a binary file
     code=$(git diff --numstat "$base" HEAD | awk -v r="$docs" '$3 !~ r && $1 == "-" {print "binary " $3; exit}')
-    [ -n "$code" ] || code=$(git diff --name-only "$base" HEAD | grep -Ev "$docs" | xargs -r -d '\n' git diff -U0 "$base" HEAD -- | grep -E '^[-+]' \
-      | grep -Ev '^(\+\+\+|---) (a/|b/|/dev/null)' | grep -Ev '^[-+][[:space:]]*(//|/\*|\*([[:space:]/]|$)|(#|--)([[:space:]]|$)|<!--|$)' | head -n1 || true)
+    [ -n "$code" ] || code=$(git diff --name-only "$base" HEAD | grep -Ev "$docs" | xargs -r -d '\n' git diff -U0 "$base" HEAD -- | python3 -c '
+import re, sys
+whole = re.compile(r"^\s*(//|/\*|\*(\s|/|$)|(#|--)(\s|$)|<!--|$)")
+trail = re.compile(r"\s+(?://|/\*.*?\*/\s*$|#\s|--\s).*$")
+rems, adds = [], []
+def strip_trail(s):
+    m = trail.search(s)
+    if m and s[:m.start()].count(chr(34)) % 2 == 0 and s[:m.start()].count(chr(39)) % 2 == 0:
+        return s[:m.start()].rstrip()
+    return s.rstrip()
+def check(rs, as_):
+    if len(rs) == len(as_):
+        for r, a in zip(rs, as_):
+            if strip_trail(r) == strip_trail(a) and strip_trail(r):
+                continue
+            if not (whole.match(r) and whole.match(a)):
+                return "+" + a
+        return ""
+    for l in rs + as_:
+        if not whole.match(l):
+            return ("-" if l in rs else "+") + l
+    return ""
+for raw in sys.stdin.read().splitlines():
+    if raw.startswith(("+++ ", "--- ")): continue
+    if raw.startswith("@@") or raw.startswith("diff "):
+        if (hit := check(rems, adds)): print(hit); sys.exit(0)
+        rems, adds = [], []
+    elif raw.startswith("-"): rems.append(raw[1:])
+    elif raw.startswith("+"): adds.append(raw[1:])
+if (hit := check(rems, adds)): print(hit)
+' || true)
     # a repo whose habit keeps no PR-proving test (code §Tests): the review's reproduction, red on this base and green on this head
     repro=$(sed -nE 's/^[[:space:]*>-]*Reproduction:.*: red on ([0-9a-f]{7,40}), green on ([0-9a-f]{7,40})[.[:space:]]*$/\1 \2/p' "$out" | head -n1)
     if [ -n "$code" ] && ! { [ -n "$repro" ] && [[ $base == "${repro% *}"* && $sha == "${repro#* }"* ]]; }; then
@@ -213,12 +242,21 @@ def grouped(item):
     return count.search(item) or len(words) > 1 and all(map(ident, words)) or any(re.fullmatch(r'\s*(,|&|\+|/|and)\s*', item[a.end():b.start()], re.I) and kind(a[0]) == kind(b[0]) != 'sha' and not {a[0].strip('`'), b[0].strip('`')} <= reserved
                                      for a, b in zip(spans, spans[1:]))
 low = []
+in_table, rating_table = False, True
 for line in s.splitlines():
+    if line.lstrip().startswith('|'):
+        if not in_table:
+            in_table = True
+            rating_table = bool(re.search(r'\b(rating|score|old|new|before|after)\b|⇒|=>', line, re.I)) and not re.search(r'\b(calls?|count|requests?|bytes?|ms|latency)\b', line, re.I)
+    else:
+        in_table, rating_table = False, True
     # a prose line (no table row or bullet) rating out of ten ('Overall shape 6/10 ⇒ 7.5/10') gives the pass's overall score, not an item's
     rated = line if re.match(r'[\s>]*(\||[-*+]\s|\d+\.\s)', line) else re.sub(r'\d+(\.\d+)?/10 *(⇒|=>) *\d+(\.\d+)?/10', '', line)
     m = re.search(r'([0-9]+|\bnew) *(⇒|=>) *([0-9]+|removed|new|n/a)', rated)
     if not m:
         continue  # only a rating row rates items; a census or findings row may name several
+    if in_table and not rating_table and '/10' not in line:
+        continue  # non-rating data table (e.g. call counts `2 ⇒ 1`, #387)
     cells = line.strip().strip('|').split('|')
     items = cells[:min(i for i, c in enumerate(cells) if m[0] in c) or 1] if line.lstrip().startswith('|') else [rated[:m.start()]]
     if any(map(grouped, items)):
@@ -352,7 +390,7 @@ carry_holds() {
   local files changed code
   files=$(delta "$1"); changed=$(printf '%s' "$files" | grep -c . || true)
   [ "$changed" -le 80 ] || { echo "$changed lines changed since $1: too much to carry, run the $step step again (mergeworthy:converge §Batching)" >&2; exit 1; }
-  code=$(printf '%s\n' "$files" | R="$(python3 "$(dirname "$(realpath "$0")")/../hooks/testpaths.py")|[.]md\$" awk 'NF && $0 !~ ENVIRON["R"] && !f {f = $0} END {print f}')
+  code=$(printf '%s\n' "$files" | R="$(python3 "$(dirname "$(realpath "$0")")/../hooks/testpaths.py")|[.]mdx?\$" awk 'NF && $0 !~ ENVIRON["R"] && !f {f = $0} END {print f}')
   [ -z "$code" ] || { echo "$code changed since $1, and a carry holds for tests and docs alone: run the $step step again (mergeworthy:converge §Batching)" >&2; exit 1; }
 }
 # A small follow-up (carry_holds) carries an earlier head's recorded step: "carries the pass of <sha>"
@@ -535,6 +573,7 @@ if not gm:
 gsec = gm.group(1)
 text = open(out, errors='replace').read()
 passing = [l for l in text.splitlines() if re.search(r' -> exit 0(\b|\s|\()', l)]
+transport_err = ''
 hm = re.search(r'^(?:[-*] +)?Hot paths:\s*(.+)$', gsec, re.M | re.I)
 if hm:
     globs = [g.strip() for g in hm.group(1).split(',') if g.strip()]
@@ -549,14 +588,19 @@ if hm:
         if not base_ref:
             sym = subprocess.run(['git', 'symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD'], capture_output=True, text=True).stdout.strip()
             base_ref = sym.split('/', 1)[-1] if sym else 'main'
-        if not any(re.search(r'bench', l, re.I) and re.search(r'(?:origin/)?\b' + re.escape(base_ref) + r'\b', l, re.I) for l in passing):
+        bench_lines = [l for l in passing if re.search(r'bench', l, re.I) and re.search(r'(?:origin/)?\b' + re.escape(base_ref) + r'\b', l, re.I)]
+        if not bench_lines:
             sys.exit(f"{out} has no passing base-vs-head benchmark line for hot-path edit {hit}: run the benchmark against {base_ref} and record a passing line naming bench and {base_ref} (from {pf} ## Gates Hot paths:, code §No regressions)")
+        if re.search(r'transport', hit, re.I) and not any(re.search(r'\b(req\w*|requests?|posts?|msgs?|messages?|calls?|ops/s|reconnects?)\b', l, re.I) for l in bench_lines):
+            transport_err = f"{out} has no request/message count on its transport benchmark line for {hit}: include request/POST/message counts alongside latency/throughput (code §No regressions, #272)"
 rm = re.search(r'^(?:[-*] +)?Runtimes:\s*(.+)$', gsec, re.M | re.I)
 if rm:
     want = [r.strip() for r in rm.group(1).split(',') if r.strip()]
     miss = [r for r in want if not any(re.search(r'\b' + re.escape(r) + r'\b', l, re.I) for l in passing)]
     if miss:
         sys.exit(f"{out} misses required project-file runtime gate(s): {', '.join(miss)} (from {pf} ## Gates Runtimes:; run every listed runtime, code §Gates)")
+if transport_err:
+    sys.exit(transport_err)
 EOF
     fi
     # a changeset is a sentence or two on what changed for users, naming every package whose files the branch changed (a maintainer's ask)

@@ -1090,7 +1090,7 @@ def fetch_thread(repo, num, since, is_pr_known, author_known, prev_pr, etags, mo
     if is_pr is None or author is None:
         issue = request(f"repos/{repo}/issues/{num}").json()
         is_pr, author, updated, full = 'pull_request' in issue, (issue.get('user') or {}).get('login'), issue.get('updated_at'), True
-    pr_state = red = None
+    pr_state = red = ci_pending = None
     if is_pr:
         resp = request(f"repos/{repo}/pulls/{num}", store=etags, pending=pending, fresh=fresh or not prev_pr)
         if resp.status == 304:
@@ -1108,6 +1108,7 @@ def fetch_thread(repo, num, since, is_pr_known, author_known, prev_pr, etags, mo
             if r.returncode not in (0, 1, 8) and 'no checks reported' not in r.stderr:  # 1 = some failed, 8 = some pending
                 raise RuntimeError(f"gh pr checks {num} -R {repo}: {r.stderr.strip()[:200]}")
             red = sorted(l.split('\t')[0] for l in r.stdout.splitlines() if '\tfail\t' in l)
+            ci_pending = (r.returncode == 8, bool(r.stdout.strip()))
     elif not full or updated is None:
         resp = request(f"repos/{repo}/issues/{num}", store=etags, pending=pending, fresh=fresh)
         if resp.status != 304:
@@ -1124,7 +1125,7 @@ def fetch_thread(repo, num, since, is_pr_known, author_known, prev_pr, etags, mo
                     events.append(('review', r['id'], r['submitted_at'], {**r['user'], 'assoc': r.get('author_association')}, r['html_url'], r.get('body') or '', r.get('state')))
         if not is_pr or pr_state['state'] == 'open':  # nobody is waiting for a reply on a merged or closed PR
             last = fetch_last_comment(repo, num)
-    return is_pr, author, events, pr_state, red, last, pending, full, updated
+    return is_pr, author, events, pr_state, red, last, pending, full, updated, ci_pending
 
 
 _F = ('state comments(last:2){nodes{databaseId url createdAt author{login}}} participants(first:100){nodes{login}} '
@@ -1235,7 +1236,9 @@ def scan(state, jobs):
         for fut, (repo, num, a) in futs.items():
             key = f"{repo}#{num}"
             try:
-                is_pr, author, events, pr_state, red, last, validators, full, updated = fut.result()
+                res = fut.result()
+                is_pr, author, events, pr_state, red, last, validators, full, updated = res[:9]
+                ci_pending = res[9] if len(res) > 9 else None
             except Exception as e:
                 if ROUND and re.search(r'HTTP (?:Error )?(?:404|410)\b', str(e)):  # deleted or private: no later round reads it either
                     emit(f"note: {key} is gone ({str(e)[:120]}); its line in threads.txt can go")
@@ -1291,9 +1294,15 @@ def scan(state, jobs):
                 if mine != 'pending':
                     state['prs'][key] = pr_state
             if red is not None and key not in waits:  # unsaved: once threads.txt lists it, a red is news
-                if red != state['ci'].get(key, []) and (key in state['ci'] or not SEED):  # red already when a seeding round first reads it
+                prev_red = state['ci'].get(key, [])
+                was_pending = state.setdefault('ci_pending', {}).get(key, False)
+                is_pend, has_checks = ci_pending or (False, False)
+                if red != prev_red and (key in state['ci'] or not SEED):  # red already when a seeding round first reads it
                     emit(f"### CI {key}: red={red}: fix it, or if it is not this PR's doing, say why on the PR now with the evidence (mergeworthy:reply §Events)" if red else f"### CI {key}: no longer red")
+                elif not red and not is_pend and has_checks and was_pending and not SEED:
+                    emit(f"### CI {key}: all green")
                 state['ci'][key] = red
+                state['ci_pending'][key] = is_pend
             agent_hashes = agent_post_hashes()  # read after the fetch: a post gated while it ran is the agent's
             for kind, cid, upd, user, url, body, extra in events:
                 note_active(state, user, upd)
@@ -1911,7 +1920,7 @@ def follow_update():
         os.symlink(os.path.expanduser('~/.mergeworthy/current/watcher/gh-watch.py'), link)
     if root and os.path.realpath(root) != RUNNING_ROOT:
         cur = os.path.expanduser('~/.mergeworthy/current')
-        tmp = cur + '.tmp'
+        tmp = f'{cur}.tmp.{os.getpid()}'
         if os.path.lexists(tmp): os.remove(tmp)
         os.symlink(root, tmp)
         os.replace(tmp, cur)

@@ -1737,5 +1737,24 @@ for record in (True, False):
 print(*counts)
 ')
 check "SHAPE STALE fires on another account's PR with a pr-steps record on its first commit, and not without one" "1 0" "$got"
+
+# #225: emit CI all green when pending checks finish passing; #158: pid-suffixed temp symlink in follow_update
+got=$(py '
+m.SEED = False
+m.STATE = os.path.join(m.HERE, "ci225-state.json")
+st = {"since": m.iso(m.time.time()), "seen": {}, "prs": {}, "ci": {}, "is_pr": {}, "etag": {}, "upd": {}, "since_by": {}}
+m.scan_reactions = lambda *a: None
+pr = {"state": "open", "merged": False, "draft": False, "head": {"sha": "abc"}}
+outs = []
+for seq in ((True, True), (False, True), (False, True)):
+    m.fetch_thread = lambda repo, num, *a, _seq=seq, **k: (True, m.ME, [], pr, [], None, {}, True, None, _seq)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        m.scan(st, [("o/r", "10", "normal", None)])
+    outs.append(buf.getvalue().count("### CI o/r#10: all green"))
+src = open(m.__file__).read()
+print(*outs, int("f\x27{cur}.tmp.{os.getpid()}\x27" in src))
+')
+check "watcher emits ### CI <repo>#<N>: all green once when pending checks finish passing (#225) and uses pid-suffixed symlink in follow_update (#158)" "0 1 0 1" "$got"
 rm -rf "$T"
 echo "failures: $fails"; [ "$fails" = 0 ]

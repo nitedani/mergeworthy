@@ -45,12 +45,14 @@ def task_of(path):
     the <prefix>-work/ beside the checkout it is in (`fu185-work/` beside `fu185-gps-fix/`); None when there is none."""
     if wf := of(path): return wf
     home = os.path.realpath(os.path.expanduser('~'))
+    cands = []
     for p in ancestors(real(path)):
-        if p in (home, '/'): return None
-        if p.endswith('-work') and os.path.isdir(p): return p
+        if p in (home, '/'): break
+        if p.endswith('-work') and os.path.isdir(p): cands.append(p)
         name = os.path.basename(p)
         for i in [len(name)] + [m.start() for m in re.finditer('-', name)][::-1]:
-            if os.path.isdir(beside := os.path.join(os.path.dirname(p), name[:i] + '-work')): return beside
+            if os.path.isdir(beside := os.path.join(os.path.dirname(p), name[:i] + '-work')): cands.append(beside)
+    return next((c for c in cands if os.path.isfile(os.path.join(c, 'scope.md'))), cands[0] if cands else None)
 
 
 def watched_by(dirs, session_id, path):

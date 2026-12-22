@@ -1418,6 +1418,14 @@ def check(t, has_cd):
             and ('drafts/' in cmd or any('drafts/' in os.path.abspath(os.path.expanduser(x)) for x in a if not x.startswith('-'))):
         block("never set a draft's file times: the posting gate reads them. Rebuild the record instead (`thread-context <owner/repo#N> --out <its folder>/thread-context.md`), "
               "re-save the draft, and run its review again (mergeworthy:post steps 1-4)")
+    if p in ('vitest', 'jest', 'pytest', 'playwright', 'test-e2e') or (p == 'cargo' and a[:1] == ['test']) or (p in ('pnpm', 'npm', 'yarn') and any(x in ('test', 'test:e2e', 'test:units', 'vitest', 'playwright') for x in a[:3])):
+        min_pct = float(setting('MIN_FREE_MEM_PCT', '10'))
+        if min_pct > 0 and os.path.isfile('/proc/meminfo'):
+            mi = {k: int(v.split()[0]) for l in open('/proc/meminfo') if ':' in l for k, v in [l.split(':', 1)]}
+            tot, avail = mi.get('MemTotal', 0), mi.get('MemAvailable', 0)
+            if tot and avail * 100.0 / tot < min_pct:
+                block(f"available memory is {avail * 100.0 / tot:.1f}% ({avail // 1024} MiB of {tot // 1024} MiB), below the {min_pct:.0f}% headroom floor before starting `{p}` (#284): "
+                      "wait for other runs to finish or free memory before launching a test suite (delegate/agent.md §Machine)")
     if p == 'kill':
         for x in a:
             if x.isdigit():
@@ -1460,6 +1468,11 @@ def check(t, has_cd):
             block_drift(drift.over(repo, pending=[] if merging else sorted(taken), amend='--amend' in rest))  # a merge being made is no change
         if sub == 'add' and repo is not None and os.path.isdir(repo):  # what a `git commit` later in this command reads
             subprocess.run(['git', '-C', repo, 'add', *operands(rest)], capture_output=True, stdin=subprocess.DEVNULL, env={**os.environ, 'GIT_INDEX_FILE': index_copy(repo)})
+        if sub == 'bisect' and rest[:1] == ['run'] and repo and os.path.isfile(os.path.join(repo, '.git')):
+            run_cmd = ' '.join(rest[1:])
+            if 'GIT_DIR' not in run_cmd:
+                block("`git bisect run` in a linked worktree exports GIT_DIR, so tests that run `git init` or `git config` rewrite the shared repo's config (#153): "
+                      "wrap the command with `env -u GIT_DIR -u GIT_WORK_TREE ...` (or `unset GIT_DIR GIT_WORK_TREE` inside the script)")
         if sub == 'push' and {'--dry-run', '-n'} & set(rest):
             sub = 'push --dry-run'  # publishes nothing
         if sub == 'push' and (repo is None or not os.path.isdir(repo)) and '--help' not in rest:

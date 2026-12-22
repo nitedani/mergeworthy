@@ -1685,7 +1685,7 @@ ledger "claudeAgent claudeAgent s-c 300" "antigravity antigravity s-a 300" "anti
 check "BLOCK: under Antigravity an implementer with no target, naming claudeAgent; an implementer on antigravity with a Claude model, or on plain antigravity_2 or bare driverKind; an implementer on antigravity with Gemini Neon passes under either host" "2 1 2 1 2 2 0 0 0" \
   "$(impl '{}' antigravity) $(grep -c "with no target this launch would run on this session's Antigravity: set target.providerInstanceId to claudeAgent" "$T/err") $(impl '{"providerInstanceId":"antigravity","model":"claude-opus-5-5"}') $(grep -c 'first-party Claude' "$T/err") $(impl '{"providerInstanceId":"antigravity_2"}') $(impl '{"driverKind":"antigravity"}') $(impl '{"providerInstanceId":"antigravity","model":"gemini-4-neon"}' antigravity implementation "You implement the cache$AFX") $(impl '{"providerInstanceId":"antigravity","model":"gemini-4-neon"}' '' general "You implement the cache$AFX") $(impl '{"providerInstanceId":"antigravity","model":"gemini-4-neon"}' '' implementation "Build the cache$AFX")"
 check "on an Antigravity target a review, a design, research and a finality branch pass" "0 0 0 0" \
-  "$(impl '{"providerInstanceId":"antigravity"}' '' review 'Review it') $(impl '{"providerInstanceId":"antigravity"}' '' design 'Design the cache') $(impl '{"providerInstanceId":"antigravity"}' '' research 'Research the cache') $(impl '{"providerInstanceId":"antigravity"}' '' general 'Draft the ideal cache design
+  "$(impl '{"providerInstanceId":"antigravity"}' '' review 'Review it') $(impl '{"providerInstanceId":"antigravity"}' '' design 'Design the cache') $(impl '{"providerInstanceId":"antigravity"}' '' research 'Research the cache') $(impl '{"providerInstanceId":"antigravity"}' '' research 'Draft the ideal cache design
 Fan-out: finality step 3')"
 check "BLOCK: under Antigravity a review or research with no target would run there, naming codex for the review and claudeAgent for research" "2 1 2 1" \
   "$(impl '{}' antigravity review 'Review it') $(grep -c "^BLOCKED: with no target this launch would run on this session's Antigravity: set target.providerInstanceId to codex" "$T/err") $(impl '{}' antigravity research 'Research the cache') $(grep -c "^BLOCKED: with no target this launch would run on this session's Antigravity: set target.providerInstanceId to claudeAgent" "$T/err")"
@@ -6673,8 +6673,9 @@ printf '## Gates\nHot paths: **/transport/**, **/*Transport.*\nRuntimes: node, c
 printf 'pnpm run test:units -> exit 0 (12 tests)\n' > "$T/qg0.log"
 printf 'pnpm run test:node -> exit 0 (12 tests)\npnpm run bench origin/main -> exit 0 (8 tests)\n' > "$T/qg1.log"
 printf 'pnpm run test:node -> exit 0 (12 tests)\npnpm run test:cloudflare -> exit 0 (12 tests)\npnpm run bench origin/main -> exit 0 (8 tests)\n' > "$T/qg2.log"
-check "pr-steps gates: BLOCK hot-path edit without base bench (#322), BLOCK missing project-file runtime (cloudflare); pass with both" "1 1 1 1 0" \
-  "$(prsq gates "$T/qg0.log") $(grep -c 'base-vs-head benchmark' "$T/prsq.err") $(prsq gates "$T/qg1.log") $(grep -c 'cloudflare' "$T/prsq.err") $(prsq gates "$T/qg2.log")"
+printf 'pnpm run test:node -> exit 0 (12 tests)\npnpm run test:cloudflare -> exit 0 (12 tests)\npnpm run bench origin/main -> exit 0 (8 tests, 42 requests, 0 reconnects)\n' > "$T/qg3.log"
+check "pr-steps gates: BLOCK hot-path edit without base bench (#322), BLOCK missing runtime (cloudflare), BLOCK transport bench without request/message count (#272); pass with all" "1 1 1 1 1 1 0" \
+  "$(prsq gates "$T/qg0.log") $(grep -c 'base-vs-head benchmark' "$T/prsq.err") $(prsq gates "$T/qg1.log") $(grep -c 'cloudflare' "$T/prsq.err") $(prsq gates "$T/qg2.log") $(grep -c 'request/message count' "$T/prsq.err") $(prsq gates "$T/qg3.log")"
 # #326: pre-bash-guard blocks adding new unit spec when ## Tests has Unit specs: restricted, allows e2e (examples/.test.ts) and Unit-spec: trailer with full path
 (cd "$GQ" && bash "$R/bin/pr-steps" preflight 'none, because test' >/dev/null && printf 'Basis: request: "x"\nRoot cause: none, x\nShared assumption: x y\nProbe: x -> y\n| Candidate | Rating | Why |\n|---|---|---|\n| a | 8 | ok |\n| b | 2 | no |\nChosen: a\n' > "$T/qa.md" && bash "$R/bin/pr-steps" approach "$T/qa.md" >/dev/null)
 mkdir -p "$GQ/examples/demo"
@@ -6868,5 +6869,76 @@ agy_held() { # <the last planner step's text>: agy's verdict on its next command
 rm -f "$AG"/c1.*
 check "agy: a message typed while a command ran holds the next command once, quoted; text in the same response passes" "deny:1 allow:0 allow:0" \
   "$(agy_held '' 1) $(agy_held '' 1) $(rm -f "$AG"/c1.*; agy_held 'It is slow because of the lock.' 2)"
+# ---------- Batch 2 fixes: #107 #150 #153 #159 #214 #220 #224 #228 #257 #264 #284 #290 #319 #323 #387 ----------
+check "testpaths + work_folder + report + shellcmd (#264 #323 #220 #257)" "1 1 3 1 1" "$(python3 - "$R/hooks" "$T" <<'PY'
+import os, re, sys
+sys.path.insert(0, sys.argv[1]); T = sys.argv[2]
+import testpaths, work_folder, report, shellcmd
+mdx = int(bool(re.search(testpaths.NOT_CODE, "docs/guide.mdx")))
+# #323: prefer enclosing prog-work/scope.md over empty sibling checkout-work
+pw = os.path.join(T, "prog-work"); ck = os.path.join(pw, "app"); empty_w = os.path.join(pw, "app-work")
+os.makedirs(ck); os.makedirs(empty_w); open(os.path.join(pw, "scope.md"), "w").write("Tier: S\n")
+wf_ok = int(os.path.realpath(work_folder.task_of(ck)) == os.path.realpath(pw))
+# #220: report.offer catches new-message / cannot-start offers
+offers = sum(bool(report.offer(s)) for s in (
+    "Send me a new message to start the sweep.",
+    "This cannot start in this thread right now.",
+    "That task needs a new message to start.",
+))
+# #257: shellcmd.written_files catches tar -C and rsync destination
+w_tar = shellcmd.written_files(["tar", "-xf", "/tmp/a.tar", "-C", "/tmp/dst"])
+w_rs = shellcmd.written_files(["rsync", "-a", "/tmp/src", "/tmp/dst/"])
+print(mdx, wf_ok, offers, int(any(x.rstrip("/") == "/tmp/dst" for x in w_tar)), int(any(x.rstrip("/") == "/tmp/dst" for x in w_rs)))
+PY
+)"
+# #228 #150 #214: post-lint list-all exemption, plan --no-cap, and narrow Codex subject regex
+printf 'List all failing checks please.\n' > "$T/pl228a.parent.md"
+printf 'I want all matching entries.\n' > "$T/pl228b.parent.md"
+printf 'Done.\n\n<details>\n<summary>Checks</summary>\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n</details>\n' > "$T/pl228.md"
+python3 -c 'print("# Plan\n\n" + " ".join(["This is a short clear plan sentence."] * 380) + "\n")' > "$T/pl150.md"
+printf 'Codex threads and Codex support fail to reconnect after a restart.\n' > "$T/pl214ok.md"
+printf 'Codex reviewed the diff and approved it.\n' > "$T/pl214bad.md"
+check "post-lint: list-all / I want all exempts <details> table (#228); --kind plan --no-cap lifts 2500-word cap (#150); Codex threads/support pass while process prose blocks (#214)" "0 0 1 0 0 1" \
+  "$(MERGEWORTHY_BADGE=off python3 "$R/bin/post-lint" "$T/pl228.md" --kind reply --parent "$T/pl228a.parent.md" >/dev/null 2>&1; echo $?) $(MERGEWORTHY_BADGE=off python3 "$R/bin/post-lint" "$T/pl228.md" --kind reply --parent "$T/pl228b.parent.md" >/dev/null 2>&1; echo $?) $(MERGEWORTHY_BADGE=off python3 "$R/bin/post-lint" "$T/pl150.md" --kind plan >/dev/null 2>&1; echo $?) $(MERGEWORTHY_BADGE=off python3 "$R/bin/post-lint" "$T/pl150.md" --kind plan --no-cap >/dev/null 2>&1; echo $?) $(MERGEWORTHY_BADGE=off python3 "$R/bin/post-lint" "$T/pl214ok.md" --kind reply --parent none >/dev/null 2>&1; echo $?) $(MERGEWORTHY_BADGE=off python3 "$R/bin/post-lint" "$T/pl214bad.md" --kind reply --parent none >/dev/null 2>&1; echo $?)"
+# #290: finality step 3 requires role=research and blocks second open branch on same driver
+B2D="$T/b2-dedupe"; mkdir -p "$B2D"
+d290() { python3 -c 'import json,sys; print(json.dumps({"session_id":"s290","tool_name":"mcp__t3-code__delegate_task","cwd":sys.argv[1],"tool_input":{"task":sys.argv[2],"title":sys.argv[3],"role":sys.argv[4],"clientRequestId":sys.argv[5],"target":{"providerInstanceId":sys.argv[6],"model":"m","options":{"reasoningEffort":"high"}}}}))' "$B2D" "$1" "$2" "$3" "$4" "$5" | T3CODE_THREAD_ID=th290 python3 "$R/hooks/pre-agent-dedupe.py" ${6:+register} 2>"$T/d290.err" >/dev/null; echo $?; }
+r290_role=$(d290 $'Fan-out: finality step 3\nFrame A' "branch1" "design" "f3-role-bad" "codex")
+r290_b1=$(d290 $'Fan-out: finality step 3\nFrame A' "branch1" "research" "f3-codex-b1" "codex")
+d290 $'Fan-out: finality step 3\nFrame A' "branch1" "research" "f3-codex-b1" "codex" reg >/dev/null
+r290_dup=$(d290 $'Fan-out: finality step 3\nFrame B' "branch2" "research" "f3-codex-b2" "codex")
+r290_ok=$(d290 $'Fan-out: finality step 3\nFrame B' "branch2" "research" "f3-claude-b2" "claudeAgent")
+check "pre-agent-dedupe: finality step 3 rejects non-research role and duplicate same-driver branch, allows distinct driver (#290)" "2 0 2 0" "$r290_role $r290_b1 $r290_dup $r290_ok"
+# #387 #319 #264 #159 #153 #284: pr-steps shape non-rating table, pr-steps small trailing comment & .mdx carry, loc-breakdown, bisect worktree & memory guard
+WFB2="$HOME/.mergeworthy/work/b2task"; GB2="$WFB2/repo"; mkdir -p "$GB2/src" "$GB2/docs"; git -C "$GB2" init -q -b main
+printf 'export const x = 1\nexport const y = 2\n' > "$GB2/src/a.ts"
+git -C "$GB2" add -A; git -C "$GB2" -c user.name=t -c user.email=t@t commit -qm init
+git -C "$GB2" update-ref refs/remotes/origin/main HEAD; git -C "$GB2" checkout -q -b fix-b2
+printf 'export const x = 1 // keep parity\nexport const y = 2\n' > "$GB2/src/a.ts"
+printf 'CLEAN\n' > "$T/b2cold.md"
+printf 'NO BUGS\nMERGE AS IS: yes\n' > "$T/b2sm.md"; std "$T/b2sm.md"
+git -C "$GB2" -c user.name=t -c user.email=t@t commit -qam 'add trailing comment' -m "Cold-read: $T/b2cold.md"
+r319=$(cd "$GB2" && bash "$R/bin/pr-steps" small "$T/b2sm.md" >/dev/null 2>&1; echo $?)
+printf '# Guide\n' > "$GB2/docs/g.mdx"; git -C "$GB2" add docs/g.mdx; git -C "$GB2" -c user.name=t -c user.email=t@t commit -qm 'add mdx'
+printf 'Carried from previous commit.\nNO BUGS\n' > "$T/b2mdx.md"; std "$T/b2mdx.md"
+r264=$(cd "$GB2" && bash "$R/bin/pr-steps" verify "$T/b2mdx.md" >/dev/null 2>&1; echo $?)
+printf '| Item | Old ⇒ new | Commit | Reason |\n|---|---|---|---|\n| `src/a.ts` | 6 ⇒ 9 | abc | clean |\n\n| Scenario | Calls |\n|---|---|\n| connect | 2 ⇒ 1 |\n\n✅ src/a.ts\n## Root cause\n- none\nPre-1.0 shims: none\n## 10-second pass\n- none\nCLEAN\n' > "$T/b2sh.md"; std "$T/b2sh.md"
+r387=$(cd "$GB2" && bash "$R/bin/pr-steps" shape "$T/b2sh.md" >/dev/null 2>&1; echo $?)
+printf 'comment\tsrc/a.ts\n' > "$T/b2loc.tsv"
+r159=$(python3 "$R/bin/loc-breakdown" origin/main..HEAD "$T/b2loc.tsv" --repo-dir "$GB2" >/dev/null 2>&1; echo $?)
+git -C "$GB2" worktree add -q "$WFB2/wt" -b wt-b2
+r153_blk=$(bg 'git bisect run ./check.sh' "$WFB2/wt")
+r153_ok=$(bg 'git bisect run env -u GIT_DIR -u GIT_WORK_TREE ./check.sh' "$WFB2/wt")
+r284_blk=$(MERGEWORTHY_MIN_FREE_MEM_PCT=99.9 bg 'cargo test --lib' "$GB2")
+r284_ok=$(MERGEWORTHY_MIN_FREE_MEM_PCT=0 bg 'cargo test --lib' "$GB2")
+# #224 #107: stop-lint blocks GENUINE-FORK re-asking a recorded # user decision; check-in asks for one short line
+printf 'Tier: S, because test\n- [ ] Keep manual button (# user decision: resolve stays manual button forever)\n' > "$WFB2/scope.md"
+printf '{"type":"user","message":{"content":"continue"}}\n{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Skill","input":{"skill":"mergeworthy:task"}},{"type":"text","text":"GENUINE-FORK: unranked: automatic or manual button for resolve stays forever; I recommend manual; regression: none"}]}}\n' > "$T/sl224.jsonl"
+r224=$(python3 -c 'import json,sys; print(json.dumps({"session_id":"s224","cwd":sys.argv[1],"transcript_path":sys.argv[2]}))' "$GB2" "$T/sl224.jsonl" | python3 "$R/hooks/stop-lint.py" 2>"$T/sl224.err" >/dev/null; echo $?)
+c224=$(grep -c 'already recorded in scope.md' "$T/sl224.err")
+c107=$(grep -c 'reply with one short line' "$R/hooks/stop-lint.py")
+rm -rf "$WFB2"
+check "Batch 2 hooks & bins: trailing comment (#319), .mdx carry (#264), non-rating shape table (#387), loc-breakdown (#159), bisect worktree (#153), mem guard (#284), GENUINE-FORK vs user decision (#224), check-in line (#107)" "0 0 0 0 2 0 2 0 2 1 1" \
+  "$r319 $r264 $r387 $r159 $r153_blk $r153_ok $r284_blk $r284_ok $r224 $c224 $c107"
 rm -rf "$T"
 echo "failures: $fails"; [ "$fails" = 0 ]
