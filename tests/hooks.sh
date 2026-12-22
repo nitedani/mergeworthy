@@ -5357,8 +5357,8 @@ check "words that only contain an offer (your callback, ping messages) aren't on
 tr_file 'README tidied.' work
 check "BLOCK: an impersonal offer (if wanted, in a bold heading too); \"if needed\", \"wanted\" alone and \"if desired replicas\" pass" "2 2 0 0 0" \
   "$(slj '**Structural repetition / tangles (bigger refactor if wanted):**') $(slj '**Fix, if wanted:** apply the clear in teardown.') $(slj 'Restart the watcher if needed.') $(slj 'The owner wanted one PR per fix.') $(slj 'The controller scales up if desired replicas exceed current replicas.')"
-check "BLOCK: a hand-back waiting on the user's OK or review; thanks for a review, a plain ready for review and waiting on CI before merging pass; so does a wait or an approval that is over, and an emphasized OK is still one" "2 2 2 2 0 0 0 0 0 0 2" \
-  "$(slj 'Committed locally; waiting on your OK for the local 3909de9 rewrite before pushing.') $(slj 'The fix is committed; waiting for your go-ahead.') $(slj 'The draft is ready for your review.') $(slj 'I need your OK before pushing.') $(slj 'Thanks for your review, fixed in 1a2b3c4.') $(slj 'The PR is ready for review.') $(slj 'CI is waiting for a runner before merging.') $(slj 'I pushed without waiting for your OK.') $(slj 'I already had your approval before pushing.') $(slj 'Thanks again for your review.') $(slj "I'm waiting on your **OK**.")"
+check "BLOCK: a hand-back waiting on the user's OK or review; thanks for a review, a plain ready for review and waiting on CI before merging pass; so does a wait or an approval that is over, and an emphasized OK is still one" "2 2 2 2 0 0 0 0 0 0 2 0 0" \
+  "$(slj 'Committed locally; waiting on your OK for the local 3909de9 rewrite before pushing.') $(slj 'The fix is committed; waiting for your go-ahead.') $(slj 'The draft is ready for your review.') $(slj 'I need your OK before pushing.') $(slj 'Thanks for your review, fixed in 1a2b3c4.') $(slj 'The PR is ready for review.') $(slj 'CI is waiting for a runner before merging.') $(slj 'I pushed without waiting for your OK.') $(slj 'I already had your approval before pushing.') $(slj 'Thanks again for your review.') $(slj "I'm waiting on your **OK**.") $(slj "I didn't wait for your OK. I pushed.") $(slj 'The PR is no longer pending your approval.')"
 tr_file 'README tidied.'
 echo '{"number":42,"title":"a bug"}' > "$FX/repos_o_r_issues_42"
 check "a state with no PR in its sentence, local checks, or an issue's state is no PR claim" "0 0 0" \
@@ -6960,6 +6960,11 @@ printf 'Accept native promises only, no thenables. No thenables in Room. Use Nod
 printf 'Accept native promises only,\n' > "$UD/drafts/cut.prompt.md"
 check "BLOCK: a decisions heading's list items count whole, wrapped lines joined and + bullets too; its own words, a checked item's marker and a fenced example don't; a quote matches without emphasis or code ticks, on word boundaries" "0 2 3 0 2 1" \
   "$(ud all review) $(ud cut review) $(grep -cxE 'Accept native promises only, no thenables\.|\*\*No thenables\*\* in `Room`|Use Node 2' "$T/err") $(grep -cE 'AZ IMPLEMENTER|^serializer$|example' "$T/err") $(ud node26 review) $(grep -cx 'Use Node 2' "$T/err")"
+printf 'Tier: S, because test\n# user decision 2026-12-22: keep foo_bar naming\n- unrelated note\n' > "$UD/scope.md"
+printf 'We keep foo_bar naming.\n' > "$UD/drafts/fb.prompt.md"
+printf 'We keep foobar naming.\n' > "$UD/drafts/fbx.prompt.md"
+check "BLOCK: a standalone \`# user decision\` line is a decision, not a heading, and the bullet after it is none; an underscore inside a word is no emphasis" "2 1 0 0 2" \
+  "$(ud bare review) $(grep -cx 'keep foo_bar naming' "$T/err") $(grep -c 'unrelated note' "$T/err") $(ud fb review) $(ud fbx review)"
 rm -rf "$UD"
 # ---------- root-cause & rules gates: stop-lint symptom-patch / rules self-excuse, pre-design-gate session work-folder fallback, steward CORRECTION ----------
 sl_rc() { # <text> [opened_rules: 0|1] [edited_path] [sid]

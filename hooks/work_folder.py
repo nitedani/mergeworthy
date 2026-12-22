@@ -104,7 +104,7 @@ def decisions(scope):
     items, under, fence, joinable = [], False, False, False
     for l in scope.splitlines():
         if tick := re.match(r'\s*(```|~~~)', l): fence = not fence
-        head = not fence and not tick and re.match(r'#+\s', l)
+        head = not fence and not tick and not MARKER.match(l) and re.match(r'#+\s', l)
         if head: under = 'user decision' in l[head.end():].lower()
         if tick or fence or head or not l.strip(): joinable = False
         elif joinable and l[0].isspace() and not bullet.match(l): items[-1][0] += ' ' + l.strip()

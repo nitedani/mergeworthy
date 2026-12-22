@@ -426,7 +426,7 @@ if req.role not in ('research', 'test') and not k.refresh:
         refused()
 # A brief of a work folder (the launcher's cwd's, its brief files', its worktrees') whose scope.md records user decisions quotes each verbatim (delegate §Brief)
 if req.role != 'research' and not k.refresh:
-    plain = lambda s: ' '.join(re.sub(r'[*_`]+', '', s).split())  # quoted words count wrapped and without emphasis or code ticks
+    plain = lambda s: ' '.join(re.sub(r'(?<!\w)(\*\*|__|\*|_)(?=\S)(.+?)(?<=\S)\1(?!\w)', r'\2', s.replace('`', '')).split())  # quoted words count wrapped and without emphasis or code ticks
     said = plain(brief)
     quoted = lambda dec: re.search(rf'(?<!\w){re.escape(plain(dec))}(?!\w)', said)
     for scope in sorted({os.path.join(f, 'scope.md') for p in [req.cwd or '/', *L.files, *L.worktrees] if (f := task_of(p))}):
