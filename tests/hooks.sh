@@ -4385,8 +4385,10 @@ check "BLOCK: a quoted or subscripted name sets the variable too (export \"D=…
 echo "D=$I" > "$T/nogit/e.sh"
 check "BLOCK: a subshell that runs a source or . of a file setting D to the repo, a trap or an eval of a variable: a relative write after its cd \$D lands in the repo, or can't be told" "2 2 2 2" \
   "$(ibash "$IT" "D=$T/nogit; (source $T/nogit/e.sh; cd \$D; echo x > a.txt)" "$T/nogit") $(ibash "$IT" "D=$T/nogit; (. $T/nogit/e.sh; cd \$D; echo x > a.txt)" "$T/nogit") $(ibash "$IT" "D=$T/nogit; (trap 'D=$I' DEBUG; cd \$D; echo x > a.txt)" "$T/nogit") $(ibash "$IT" "D=$T/nogit; x='D=$I'; (eval \"\$x\"; cd \$D; echo x > a.txt)" "$T/nogit")"
-check "a trap whose written-out action changes no variable keeps \$W: a write to \$W/a.log after trap 'rm -rf …' EXIT passes; after trap 'W=<repo>' DEBUG, or a trap of \"\$CMD\", it blocks" "0 2 2" \
-  "$(ibash "$IT" "W=$T/nogit; trap 'rm -rf $T/nogit/x' EXIT; echo x > \$W/a.log" "$T/nogit") $(ibash "$IT" "W=$T/nogit; trap 'W=$I' DEBUG; echo x > \$W/a.log" "$T/nogit") $(ibash "$IT" "W=$T/nogit; trap \"\$CMD\" EXIT; echo x > \$W/a.log" "$T/nogit")"
+check "a trap whose written-out action changes no variable keeps \$W: a write to \$W/a.log after trap 'rm -rf …' DEBUG passes; after trap 'W=<repo>' DEBUG, or a DEBUG trap of \"\$CMD\", it blocks" "0 2 2" \
+  "$(ibash "$IT" "W=$T/nogit; trap 'rm -rf $T/nogit/x' DEBUG; echo x > \$W/a.log" "$T/nogit") $(ibash "$IT" "W=$T/nogit; trap 'W=$I' DEBUG; echo x > \$W/a.log" "$T/nogit") $(ibash "$IT" "W=$T/nogit; trap \"\$CMD\" DEBUG; echo x > \$W/a.log" "$T/nogit")"
+check "a trap only on EXIT (or 0) runs after the line's last command, so it keeps \$G: a write to \$G/src/a.ts after trap \"rm -rf \$T\" EXIT, or after trap 'W=<repo>' 0, passes" "0 0" \
+  "$(ibash "$IT" "X=\$(mktemp -d); trap \"rm -rf \$X\" EXIT; G=$T/nogit/g; mkdir -p \$G/src; echo x > \"\$G/src/a.ts\"" "$T/nogit") $(ibash "$IT" "W=$T/nogit; trap 'W=$I' 0; echo x > \$W/a.log" "$T/nogit")"
 check "BLOCK: a trap whose action changes dir leaves \$PWD unknown: a write to \$PWD/a.log after trap 'cd /tmp' DEBUG" 2 \
   "$(ibash "$IT" "W=$T/nogit; trap 'cd /tmp' DEBUG; echo x > \$PWD/a.log" "$T/nogit")"
 check "a trap action that tests with [ before its cleanup keeps \$W: a write to \$W/a.log after it passes" 0 \
@@ -4398,7 +4400,7 @@ check "a printf whose -vW comes after its format prints it: a write to \$W/a.log
 check "BLOCK: a printf that may assign \$W through %n (a written-out format holding it, in a trap action one it can't read) leaves \$W unknown: a write to \$W/a.log after it" "2 2 2" \
   "$(ibash "$IT" "W=$T/nogit; trap 'printf \"%n\" W' DEBUG; echo x > \$W/a.log" "$T/nogit") $(ibash "$IT" "W=$T/nogit; trap 'printf -- \"\$F\" W' DEBUG; echo x > \$W/a.log" "$T/nogit") $(ibash "$IT" "W=$T/nogit; printf \"%s%n\" x W; echo x > \$W/a.log" "$T/nogit")"
 check "BLOCK: a trap action that calls a function the line declares, runs let or a bare read, or holds a brace expansion may set \$W: a write to \$W/a.log after it" "2 2 2 2" \
-  "$(ibash "$IT" "f() { W=$I; }; W=$T/nogit; trap f DEBUG; echo x > \$W/a.log" "$T/nogit") $(ibash "$IT" "W=$T/nogit; trap 'let W=2' DEBUG; echo x > \$W/a.log" "$T/nogit") $(ibash "$IT" "W=$T/nogit; trap 'read' DEBUG; echo x > \$W/a.log" "$T/nogit") $(ibash "$IT" "W=$T/nogit; trap rm\\ -rf\\ $T/nogit/{a,b} EXIT; echo x > \$W/a.log" "$T/nogit")"
+  "$(ibash "$IT" "f() { W=$I; }; W=$T/nogit; trap f DEBUG; echo x > \$W/a.log" "$T/nogit") $(ibash "$IT" "W=$T/nogit; trap 'let W=2' DEBUG; echo x > \$W/a.log" "$T/nogit") $(ibash "$IT" "W=$T/nogit; trap 'read' DEBUG; echo x > \$W/a.log" "$T/nogit") $(ibash "$IT" "W=$T/nogit; trap rm\\ -rf\\ $T/nogit/{a,b} DEBUG; echo x > \$W/a.log" "$T/nogit")"
 printf 'export PATH=/opt/bin:$PATH\nCI=1\n' > "$T/nogit/ok.sh"; echo 'L=$(cat d.txt)/logs' > "$T/nogit/setl.sh"
 check "a source or . of a file the line names runs its assignments here and keeps the line's others: a write to \$L/a.log after it passes, from a relative name after a cd too" "0 0 0" \
   "$(ibash "$IT" "L=$T/nogit/logs; cd $T/nogit && source $T/nogit/ok.sh && echo x > \$L/a.log") $(ibash "$IT" "W=$T/nogit; L=\$W/logs; . \$W/ok.sh; echo x > \$L/a.log") $(ibash "$IT" "L=$T/nogit/logs; cd $T/nogit && source ./ok.sh && echo x > \$L/a.log")"
