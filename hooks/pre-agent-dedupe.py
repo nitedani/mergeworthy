@@ -456,7 +456,7 @@ if approach and not approach[2]:
     built = os.path.join(agent_jobs.BUILT, os.path.basename(approach[0]))
     last = open(built).read().strip() if os.path.isfile(built) else ''
     # a sibling of that build: another implementer this session launched on the same record is still open
-    batch = req.session and any(j.get('session') == req.session and j.get('approach') == approach[0] for _, j in agent_jobs.jobs())
+    batch = req.session and any(j.get('session') == req.session and j.get('approach') == approach[0] and not agent_jobs.finished(j) for _, j in agent_jobs.jobs())
     if last >= approach[1] and not batch:
         sys.stderr.write(f"BLOCKED: this PR's last build was briefed on the approach recorded {last}, and this brief names no newer one. A changed "
                          "approach is rated and recorded first (mergeworthy:pull-request step 5); the same approach says so: "

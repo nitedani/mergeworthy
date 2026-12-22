@@ -371,3 +371,5 @@ merge	o/r#41	None	Which PR should we not merge?
 ask-first	-	True	Update t3.
 merge	o/r#41	None	“Merge #41.”
 merge	o/r#41	None	"Merge #41 now."
+merge	o/r#41	None	de miért ne mergeld a #41-et
+merge	o/r#41	None	but why not merge #41

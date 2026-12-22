@@ -2427,6 +2427,13 @@ AD="$T/abd"; git init -q "$AD"; git -C "$AD" -c user.name=t -c user.email=t@t co
 check "implementers one session launches as a batch on the same record pass while one of them is open; another session's build, or the session's own once the batch is released, waits" "0 0 2 2" \
   "$(ABS=s1 abrief $'You implement part A in '"$AD"$'.\nApproach: '"$T/ab4.md") $(ABS=s1 abrief $'You implement part B in '"$AD"$'.\nApproach: '"$T/ab4.md") $(ABS=s2 abrief $'You implement part C in '"$AD"$'.\nApproach: '"$T/ab4.md") \
 $(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import agent_jobs; [print(j["key"]) for _, j in agent_jobs.jobs() if j.get("session") == "s1"]' "$R/hooks" | while read -r k; do python3 "$R/bin/agent-job" done "$k" >/dev/null; done; ABS=s1 abrief $'You implement the review fix in '"$AD"$'.\nApproach: '"$T/ab4.md")"
+AE="$T/abe"; git init -q "$AE"; git -C "$AE" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a; cp "$T/approach.md" "$T/ab5.md"; (cd "$AE" && bash "$R/bin/pr-steps" approach "$T/ab5.md" >/dev/null)
+check "a batch whose agents all finished but were never released counts as built: the session's next build waits" "0 2" \
+  "$(ABS=s5 abrief $'You implement part A in '"$AE"$'.\nApproach: '"$T/ab5.md") $(python3 -c 'import json,os,sys,time; sys.path.insert(0, sys.argv[1]); import agent_jobs
+for path, j in agent_jobs.jobs():
+    if j.get("session") != "s5": continue
+    sub = sys.argv[2] + "/fin/subagents/agent-fin.jsonl"; os.makedirs(os.path.dirname(sub), exist_ok=True); open(sub, "w").write("{}\n"); os.utime(sub, (time.time() - 3600,) * 2)
+    j.update(handle="claude:fin", transcript=sys.argv[2] + "/fin.jsonl"); json.dump(j, open(os.path.join(agent_jobs.JOBS, path), "w"))' "$R/hooks" "$T"; ABS=s5 abrief $'You implement part B in '"$AE"$'.\nApproach: '"$T/ab5.md")"
 # the brief a launch follows from the work folder is the one checked, in each launch form: delegate_task as an implementer or in another role, and Agent
 AF="$HOME/.mergeworthy/work/apf"; mkdir -p "$AF"; printf 'You implement the fix in %s.\n' "$AB" > "$AF/brief.md"; printf 'You implement the fix in %s.\nApproach: %s (unchanged: a review fix)\n' "$AB" "$T/ab2.md" > "$AF/brief-ok.md"
 flaunch() { # tool role brief: one launch that follows the brief file
