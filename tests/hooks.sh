@@ -5265,14 +5265,22 @@ ci() { # session [cwd]
 check "the check-in is per session: another session gets its own, the first not twice within 30 minutes" "2 2 0" "$(ci sess-a) $(ci sess-b) $(ci sess-a)"
 echo 1 > "$HOME/.claude/mergeworthy-stop-checkin"  # the stamp an older stop-lint shared between sessions
 check "the old shared check-in stamp file doesn't crash the per-session one" 2 "$(ci sess-c)"
-fork_tick() { # the user's reply, if any, after a fork; then a scheduled tick that ends waiting on it
+fork_tick() { # [the user's reply after a fork] [how the turn went on past it: fenced, refused, past] [stop]: then a scheduled tick that ends waiting on it, or with stop only the turn up to the fork
   python3 -c 'import json,sys
 say = lambda role, c: print(json.dumps({"type": role, "message": {"content": c if role == "user" else [{"type": "text", "text": c}]}}))
 say("user", "status?"); print(json.dumps({"type":"assistant","message":{"content":[{"type":"tool_use","name":"Agent","id":"a1","input":{"prompt":"x"}}]}}))
-say("assistant", "#20 is ready.\n\nGENUINE-FORK: irreversible: publish as 0.1.0, or 1.0.0; I recommend 0.1.0; regression: none")
+fork = "GENUINE-FORK: irreversible: publish as 0.1.0, or 1.0.0; I recommend 0.1.0; regression: none"
+say("assistant", "#20 is ready.\n\n" + ("The line reads:\n```\n" + fork + "\n```" if sys.argv[2] == "fenced" else fork))
+if sys.argv[3]: sys.exit()
+if sys.argv[2] == "refused": say("user", "Stop hook feedback:\nThe fork has no reason."); say("assistant", "#20 is ready; publishing it is next.")
+if sys.argv[2] == "past": say("assistant", "Publishing 0.1.0 is next.")
 if sys.argv[1]: say("user", sys.argv[1]); say("assistant", "Published 0.1.0.")
 say("user", "[T3 Code: scheduled task \"x\" sent this prompt, not the user typing in this chat.]\n\nGoal check.")
-say("assistant", "3h check complete: nothing new.")' "$1" > "$T/tr.jsonl"; }
+say("assistant", "3h check complete: nothing new.")' "${1:-}" "${2:-}" "${3:-}" > "$T/tr.jsonl"; }
+check "a fork only in a code block, in a reply a stop hook refused, or in a text the turn went on past asked nothing: the tick gets its check-in" "2 2 2" \
+  "$(fork_tick '' fenced; ci sess-f) $(fork_tick '' refused; ci sess-g) $(fork_tick '' past; ci sess-h)"
+check "under T3 a fork counts once a stop let its reply end the turn; one no stop let through, though the transcript ends the turn on it, gets the check-in" "0 0 2" \
+  "$(fork_tick '' '' stop; T3CODE_THREAD_ID=th-ft SID=sess-i stop "$T") $(fork_tick; T3CODE_THREAD_ID=th-ft ci sess-i) $(fork_tick; T3CODE_THREAD_ID=th-ft ci sess-j)"
 check "a session whose last GENUINE-FORK the user hasn't answered ends a scheduled tick with no check-in; once they typed after it, the check-in is back" "0 2" \
   "$(fork_tick ''; ci sess-d) $(fork_tick 'publish 0.1.0'; ci sess-e)"
 mv "$HOME/.t3/userdata/statev2.sqlite" "$T/state.bak"; python3 - "$HOME/.t3/userdata/statev2.sqlite" <<'EOF2'
