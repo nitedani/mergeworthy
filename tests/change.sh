@@ -36,8 +36,9 @@ check "pr-steps join <the change's approach> && git commit passes in one command
   "$(commit "$T/one" "pr-steps join $T/fix.md && ") $(commit "$T/one" "pr-steps join $T/fix.md; ") $(commit "$T/one" "pr-steps join $T/nope.md && ")"
 steps "$T/one" join "$T/fix.md" >/dev/null
 check "it edits and commits once it joined the change, whose approach main never got" "0 0 0" "$(edit "$T/one") $(commit "$T/one") $(git -C "$C" switch -q main; steps "$C" preflight 'none, because no UI' >/dev/null; grep -c "$T/fix.md" "$HOME/.claude/pr-steps/change.$(git -C "$C" config branch.main.mwchange)")"
-check "BLOCK: joining a change from a branch already on another, and joining a path no change has" "1 1" \
-  "$(steps "$C" join "$T/fix.md" | grep -c 'already works on change') $(git -C "$C" switch -q -c loose; steps "$C" join "$T/nope.md" | grep -c 'no change')"
+own=$(git -C "$C" config branch.main.mwchange)
+check "BLOCK: joining a change from a branch already on another, which stays on its own, and joining a path no change has" "1 $own 1" \
+  "$(steps "$C" join "$T/fix.md" >/dev/null; echo $?) $(git -C "$C" config branch.main.mwchange) $(git -C "$C" switch -q -c loose; steps "$C" join "$T/nope.md" >/dev/null; echo $?)"
 check "BLOCK: an approach.md another open change has, naming the join" "1 2" "$(steps "$C" approach "$T/fix.md" | grep -c "pr-steps join $T/fix.md") $(edit "$C")"
 
 # a change with an approach and no preflight: its parent hears it at the launch, not its helper at the first commit
