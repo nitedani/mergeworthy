@@ -378,7 +378,7 @@ def gh_login():
 def check_unit_specs(repo, rest, added):
     """When repo's project file has `Unit specs: restricted` under `## Tests` (#326), block commits adding new unit-spec files unless justified via `Unit-spec: <path> — <why>` in the commit message or this checkout's work folder scope.md."""
     if not added: return
-    tests_re = re.compile(testpaths.TESTS)
+    specs_re = re.compile(testpaths.SPECS)
     e2e_re = re.compile(r'(^|/)(e2e|browser|integration|playground|examples)/|(^|/)\.test[^/]*$|\.browser\.test\.', re.I)
     url = subprocess.run(['git', '-C', repo, 'remote', 'get-url', 'origin'], capture_output=True, text=True).stdout.strip()
     slug = (repo_of(url) or (None, None))[1]
@@ -390,7 +390,7 @@ def check_unit_specs(repo, rest, added):
     em = re.search(r'^(?:[-*] +)?E2E:\s*(.+)$', tsec.group(1), re.M | re.I)
     e2e_globs = [g.strip() for g in em.group(1).split(',') if g.strip()] if em else []
     is_e2e = lambda f: bool(e2e_re.search(f)) or any(pathlib.PurePosixPath(f).match(g) or fnmatch.fnmatch(f, g) for g in e2e_globs)
-    specs = sorted(f for f in added if tests_re.search(f) and not is_e2e(f))
+    specs = sorted(f for f in added if specs_re.search(f) and not is_e2e(f))
     if not specs: return
     msg = '\n'.join(opt(rest, ['-m', '--message']))
     for mf in opt(rest, ['-F', '--file']):
