@@ -89,10 +89,10 @@ def is_open(id):
 
 
 def landed(d, id):
-    """Whether the work change id had at d is all in base_ref: its branch's tip is in it, and is no commit a proof was made at."""
+    """Whether the work change id had at d is all in base_ref: its branch's tip is in it, and is no commit its preflight or approach was recorded at."""
     name, base = place(d)[1], base_ref(d)
     head = git(d, 'rev-parse', f'refs/heads/{name}' if name else 'HEAD')
-    return bool(base) and not any(head in r for r in proofs(id)) and \
+    return bool(base) and not any(head in r for r in proofs(id) if r[0] in ('preflight', 'approach')) and \
         subprocess.run(['git', '-C', d, 'merge-base', '--is-ancestor', head, base], capture_output=True).returncode == 0
 
 

@@ -81,6 +81,8 @@ git -C "$C" switch -q main; pre "$C"; app "$C" m1; git -C "$C" commit -q --allow
 check "main keeps its change's proofs across a push; its next preflight starts a change that waits for its approach" "0 2 1" "$(edit "$C") $(pre "$C"; edit "$C") $(grep -c 'no `pr-steps approach` record' "$T/err")"
 check "a preflight again before any commit, or on unlanded work, stays on the change" "0 0" \
   "$(app "$C" m2; pre "$C"; edit "$C") $(git -C "$C" commit -q --allow-empty -m more; pre "$C"; edit "$C")"
+git -C "$C" commit -q --allow-empty -m last; git -C "$C" worktree add -q -b impl/last "$T/last" main; steps "$T/last" join "$T/m2.md" >/dev/null; git -C "$C" push -q origin main
+check "BLOCK: a preflight on landed work starts a new change though a helper joined the old one at its last commit" "2 2" "$(pre "$C"; edit "$C") $(commit "$C")"
 
 # records from before changes had ids: a branch's own name still finds them, its upstream's never
 clone f; old() { python3 -c 'import hashlib,os,sys; print(os.path.expanduser("~/.claude/pr-steps/")+sys.argv[2]+"."+hashlib.sha256((os.path.realpath(sys.argv[1]+"/.git")+"\n"+sys.argv[3]).encode()).hexdigest()[:40])' "$C" "$1" "$2"; }
