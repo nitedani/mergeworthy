@@ -28,42 +28,51 @@ read_standards() {
   miss=$(standards | while IFS= read -r l; do case "$sec" in *"$l"*) ;; *) printf '%s\n' "$l" ;; esac; done)
   [ -z "$miss" ] || { printf '%s\n' "$out has no '## Standards read' copying the first sentence of each code/SKILL.md section its brief names (read them before checking; the brief of this step: mergeworthy delegate/verifier.md, shape.md or fresh-reader.md). Missing:" "$miss" >&2; exit 1; }
 }
-step=${1:?usage: pr-steps <preflight|approach|small|quick|layout|verify|shape|reverify|fresh|gates|finality|union> <output-file> [--ledger <path>]}; out=${2:?output file}
+step=${1:?usage: pr-steps <preflight|approach|join|small|quick|layout|verify|shape|reverify|fresh|gates|finality|union> <output-file> [--ledger <path>]}; out=${2:?output file}
 ledger=; [ "${3:-}" != --ledger ] || ledger=${4:?--ledger <path>}
 ledger_ok() { [ -n "$ledger" ] && python3 "$(dirname "$(realpath "$0")")/../hooks/ledger.py" "$ledger"; }
-case "$step" in preflight|approach|small|quick|layout|verify|shape|loopb|refactor|reverify|fresh|gates|finality|union) ;; review) step=fresh ;;
-  *) echo "step must be preflight, approach, small, quick, layout, verify, shape, reverify, fresh, gates, finality or union" >&2; exit 1;; esac
-# preflight and approach: one record per repo and branch, the path the hooks read (hooks/records.py branch_record)
+case "$step" in preflight|approach|join|small|quick|layout|verify|shape|loopb|refactor|reverify|fresh|gates|finality|union) ;; review) step=fresh ;;
+  *) echo "step must be preflight, approach, join, small, quick, layout, verify, shape, reverify, fresh, gates, finality or union" >&2; exit 1;; esac
 records() { python3 "$(dirname "$(realpath "$0")")/../hooks/records.py" "$@"; }
 store=$(records store); mkdir -p "$store"
-approach=$(records approach)
+# preflight and approach are lines of the change the checked-out branch works on (hooks/change.py), which its first one starts
+change() { python3 "$(dirname "$(realpath "$0")")/../hooks/change.py" "$@"; }
+approach=$(change approach)
+# in_change start [approach.md] | join <approach.md>: the change the checked-out branch now works on, in $id, and that branch, in $branch
+in_change() { local got; got=$(change "$@"); id=${got%%$'\n'*}; branch=${got#*$'\n'}; }
+# prove <proof line's kind and output> [<what it adds>]: the line, on the change in_change found
+prove() { echo "$1 $(date -u +%FT%TZ) $(git rev-parse -q --verify HEAD || echo -)${2:-}" >> "$store/change.$id"; }
 # A branch whose latest approach record has no `contract: 2` field was started by a session on v1's skills (before the shape
 # pass and the maintainer's fresh read): it finishes under that contract (loopb and refactor, a fresh report without a Maintainer line).
-old_pipeline() { [ -s "$approach" ] && ! records rows "$approach" | tail -n1 | grep -q ' contract: 2$'; }
+old_pipeline() { [ -n "$approach" ] && [ "${approach% contract: 2}" = "$approach" ]; }
 case "$step" in loopb|refactor) old_pipeline || { echo "pr-steps shape replaces loopb and refactor: record Loop B's shape report (mergeworthy:converge step 2). Only a branch whose approach a session on v1's skills recorded (no contract: 2) still records them." >&2; exit 1; };; esac
+# pr-steps join <approach.md>: the checked-out branch works on the change whose newest approach that is, and shares its proofs
+if [ "$step" = join ]; then in_change join "$out"; echo "joined change $id on $branch"; exit 0; fi
 # pr-steps preflight <app URL> [Chrome flags] | <PNG the session's browser MCP took just now> | 'none, because <why>':
 # before any code, the app runs and browser control loads it (pull-request, Check you can finish before you start)
 if [ "$step" = preflight ]; then
-  shift; preflight=$(records preflight); proof=$preflight.png
+  shift; shot=
   case "$out" in
     "none, because "?*) proof=$out ;;
     http://*|https://*)
       shift; chrome=${CHROME:-$(command -v google-chrome chromium chromium-browser | head -n1 || true)}
       [ -n "$chrome" ] || { echo "no Chrome on PATH: screenshot the app with the session's browser MCP, then pr-steps preflight <that PNG>" >&2; exit 1; }
-      profile=$(mktemp -d); trap 'rm -rf "$profile"' EXIT
+      profile=$(mktemp -d); shot=$profile/shot.png; proof=$shot; trap 'rm -rf "$profile"' EXIT
       unset PULSE_SERVER  # WSLg hands its audio server to Chrome: the page would play on the user's speakers
       flags=(--headless=new --mute-audio --user-data-dir="$profile" --ignore-certificate-errors --window-size=1440,900 --virtual-time-budget=15000 "$@")
       timeout 120 "$chrome" "${flags[@]}" --dump-dom "$out" 2>/dev/null | python3 -c 'import re, sys; d = sys.stdin.read()
 sys.exit("main-frame-error" in d or not re.sub(r"<[^>]*>|\s", "", re.sub(r"(?is)<(script|style)\b.*?</\1>", "", d)))' ||
         { echo "$out showed Chrome's error page or a blank page: start the app (and pass the Chrome flags its host needs), then retry" >&2; exit 1; }
-      rm -f "$proof"; timeout 120 "$chrome" "${flags[@]}" --screenshot="$proof" "$out" >/dev/null 2>&1 || { echo "Chrome could not screenshot $out" >&2; exit 1; } ;;
+      timeout 120 "$chrome" "${flags[@]}" --screenshot="$proof" "$out" >/dev/null 2>&1 || { echo "Chrome could not screenshot $out" >&2; exit 1; } ;;
     /*) [ -n "$(find "$out" -mmin -10 2>/dev/null)" ] || { echo "$out is not a screenshot taken in the last 10 minutes" >&2; exit 1; }
         proof=$out ;;
     *) echo "usage: pr-steps preflight <app URL> [Chrome flags], or <absolute path of a PNG the session's browser MCP just took of the app>, or 'none, because <why there is no UI or browser-run code>'" >&2; exit 1 ;;
   esac
   case "$proof" in none,*) ;; *) [ "$(head -c8 "$proof" 2>/dev/null | od -An -tx1 | tr -d ' \n')" = 89504e470d0a1a0a ] || { echo "$proof is not a PNG" >&2; exit 1; } ;; esac
-  echo "preflight $proof $(date -u +%FT%TZ)" >> "$preflight"
-  echo "recorded preflight for branch $(git symbolic-ref --short -q HEAD || echo HEAD): $proof"
+  in_change start
+  [ -z "$shot" ] || { proof=$store/change.$id.png; mv "$shot" "$proof"; }
+  prove "preflight $proof"
+  echo "recorded preflight for change $id on $branch: $proof"
   exit 0
 fi
 # each union head's record names the other's head, the one pre-bash-guard asks for
@@ -117,8 +126,9 @@ if [ "$step" = approach ]; then
   # the contract is the one this session's loaded skills follow (session-start's record): a session on v1's catalog, or one
   # with no record, still records loopb and refactor, so its branch gets no `contract: 2`
   catalog=$(cut -d' ' -f2 ~/.mergeworthy/sessions/"$(basename "${CLAUDE_CODE_SESSION_ID:-${ANTIGRAVITY_CONVERSATION_ID:-none}}")" 2>/dev/null || true)
-  echo "approach $(realpath "$out") $(date -u +%FT%TZ)$([ "$catalog" = graph ] && echo ' contract: 2')" >> "$approach"
-  echo "recorded approach for branch $(git symbolic-ref --short -q HEAD || echo HEAD)"
+  in_change start "$(realpath "$out")"
+  prove "approach $(realpath "$out")" "$([ "$catalog" != graph ] || echo ' contract: 2')"
+  echo "recorded approach for change $id on $branch"
   exit 0
 fi
 [ -s "$out" ] || { echo "$out is empty: run the step and save its output" >&2; exit 1; }

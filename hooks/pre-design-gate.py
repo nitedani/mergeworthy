@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Claude Code PreToolUse hook (matcher: Write, Edit, MultiEdit, NotebookEdit, delegate_task). Exit 2 blocks; stderr goes to the agent.
 An edit inside a git work tree waits until this session read the AGENTS.md and CLAUDE.md at its root (pre-bash-guard checks the files a
-command writes the same way), then for its repo and branch's `pr-steps preflight` and `pr-steps approach` records.
+command writes the same way), then for its change's `pr-steps preflight` and `pr-steps approach` records (change.py).
 At Tier M or L (first line of scope.md in the work folder: ~/.mergeworthy/work/<task>/ holding the checkout, or <repo>-work/ beside it),
 code waits for prior art (task step 6) and the agreed design (design step 9): the work folder's prior-art.md and a decisions/*.md must exist
 before an edit inside the repo, or an implementation agent briefed to work in a checkout of it (the session's own when the brief says none).
@@ -10,9 +10,9 @@ The step records under ~/.claude/pr-steps are pr-steps' to write."""
 import glob, json, os, re, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import failclosed
-from shellcmd import folder, no_instructions_read, transcript
-from records import no_approach, no_preflight, STORE
-import launch, work_folder
+from shellcmd import folder, no_instructions_read
+from records import STORE
+import change, launch, work_folder
 d = launch.obj(json.load(sys.stdin))
 ti = launch.obj(d.get('tool_input'))
 tool = d.get('tool_name', '')
@@ -24,7 +24,7 @@ if 'delegate_task' not in tool:
         sys.stderr.write("BLOCKED: the step records in ~/.claude/pr-steps are written by `pr-steps <step> <its output>` alone, which checks the output first\n")
         sys.exit(2)
     near = folder(target)  # a new file's folder may not exist yet
-    if why := no_instructions_read(target, d) or no_preflight(near, transcript(d)) or no_approach(near, transcript(d)):
+    if why := no_instructions_read(target, d) or change.waits(near):
         sys.stderr.write(f"BLOCKED: {why}\n")
         sys.exit(2)
 def waits(near, code):

@@ -80,7 +80,8 @@ quick() { # <checkout> [extra log lines]: records its HEAD's quick gates
   local f; f=$(mktemp "$T/quick.XXXXXX"); printf 'pnpm test -> exit 0 (3 tests)\n%s' "${2:-}" > "$f"; (cd "$1" && bash "$R/bin/pr-steps" quick "$f" >/dev/null); }
 quick "$TCO"
 printf 'Root cause: src/a.ts:3 does it\nBasis: request: "fix it"\n| Candidate | Rating | Why |\n|---|---|---|\n| Not building it | 3 | the bug stays |\n| Fix it | 8 | one place |\nShared assumption: the bug is in this repo\nProbe: rg -l a.ts -> only src/a.ts\n\nChosen: Fix it\n' > "$T/approach.md"
-(cd "$TCO" && bash "$R/bin/pr-steps" approach "$T/approach.md" >/dev/null)
+own_approach() { local f; f=$(mktemp "$T/approach.XXXXXX.md"); cp "$T/approach.md" "$f"; echo "$f"; }  # a copy for one change: two never share an approach file
+(cd "$TCO" && bash "$R/bin/pr-steps" approach "$(own_approach)" >/dev/null)
 # an implementer brief names its recorded approach (pre-agent-dedupe): the briefs below that test other checks carry this one
 git init -q "$T/afx"; git -C "$T/afx" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a; (cd "$T/afx" && bash "$R/bin/pr-steps" approach "$T/approach.md" >/dev/null); AFX=$'\n'"Approach: $T/approach.md (unchanged: a test fixture)"$'\n'"Checkout: $T/afx"
 prhead() { # <checkout> <view fixture> <url>: `gh pr view` (headRefOid, url) or `glab mr view` (glmr_view_*: sha, web_url) answers the PR or MR at url with the checkout's HEAD as its head, as ready_head reads it
@@ -1568,10 +1569,10 @@ failed_launch() { python3 -c 'import json,sys; print(json.dumps({"hook_event_nam
 check "a launch T3 refused as an MCP error (PostToolUseFailure): the advice and no job; one that failed otherwise: nothing said, no job; hooks.json runs it there" "1 0 0 0 yes" \
   "$(failed_launch 'Execute /tmp/x/refused-err.md' '{"code":"parent_not_active","message":"no active turn"}' | ctx_of PostToolUseFailure) $(launch 'Execute /tmp/x/refused-err.md') $(failed_launch 'Execute /tmp/x/failed.md' 'MCP error -32603: boom' | wc -c) $(launch 'Execute /tmp/x/failed.md') $(python3 -c 'import json,re,sys; print("yes" if any(re.search(g["matcher"], "mcp__t3-code__delegate_task") and any("pre-agent-dedupe.py register" in h["command"] for h in g["hooks"]) for g in json.load(open(sys.argv[1]))["hooks"]["PostToolUseFailure"]) else "no")' "$R/hooks/hooks.json")"
 # an implementer brief file in the work folder, admitted with its recorded Approach, then edited while the call runs
-PB="$HOME/.mergeworthy/work/po/brief.md"; mkdir -p "${PB%/*}"; printf 'You implement the fix in %s.%s\n' "$T/afx" "$AFX" > "$PB"
+AFC="$HOME/.claude/pr-steps/change.$(git -C "$T/afx" config --get-regexp mwchange | cut -d" " -f2)"; PB="$HOME/.mergeworthy/work/po/brief.md"; mkdir -p "${PB%/*}"; printf 'You implement the fix in %s.%s\n' "$T/afx" "$AFX" > "$PB"
 po() { python3 -c 'import json,sys; print(json.dumps({"tool_name":"Agent","session_id":"po","tool_input":{"prompt":sys.argv[1],"description":"po impl","run_in_background":False},"tool_response":{"agentId":"abc"}}))' "Follow $PB exactly" | python3 "$R/hooks/pre-agent-dedupe.py" "$@" 2>"$T/err"; echo $?; }
 check "a launch admitted with its Approach line, whose brief loses that line before the call ends, is registered with the build its admission decided, and its PostToolUse call refuses nothing" "0 0 1 0 1" \
-  "$(rm -rf "$HOME/.claude/approach-builds"; po) $(sed -i '/^Approach:/d' "$PB"; po register) $(python3 "$R/bin/agent-job" list | grep -c 'po impl') $(grep -c BLOCKED "$T/err") $(ls "$HOME/.claude/approach-builds" 2>/dev/null | wc -l)"
+  "$(sed -i "/^built /d" "$AFC"; po) $(sed -i '/^Approach:/d' "$PB"; po register) $(python3 "$R/bin/agent-job" list | grep -c 'po impl') $(grep -c BLOCKED "$T/err") $(grep -c "^built " "$AFC")"
 rm -r "${PB%/*}"
 python3 "$R/bin/agent-job" done 'po impl' >/dev/null
 python3 "$R/bin/agent-job" done /tmp/x/ticket-check.md >/dev/null
@@ -3419,7 +3420,7 @@ check "a merge of main into a head with two merge bases carries, the replay leav
 # a branch whose latest approach record has no `contract: 2` was started by a session on v1's skills: it finishes under the old records
 mkdir -p "$HOME/.mergeworthy/sessions"; echo "/p graph startup 0" > "$HOME/.mergeworthy/sessions/s-graph"; echo "/p v1 startup 0" > "$HOME/.mergeworthy/sessions/s-v1"
 printf 'Root cause: src/a.ts:3 does it\nBasis: request: "fix it"\n| Candidate | Rating | Why |\n|---|---|---|\n| Not building it | 3 | stays |\n| Fix it | 8 | ok |\nShared assumption: the bug is in this repo\nProbe: rg -l a.ts -> only src/a.ts\n\nChosen: Fix it\n' > "$T/apo.md"; CLAUDE_CODE_SESSION_ID=s-graph prs approach "$T/apo.md" >/dev/null
-APF=$(ls -t "$HOME"/.claude/pr-steps/approach.* | head -n1)
+APF="$HOME/.claude/pr-steps/change.$(git -C "$G" config "branch.$(git -C "$G" symbolic-ref --short HEAD).mwchange")"
 check "an approach recorded by a session on the graph catalog carries contract: 2" 1 "$(tail -n1 "$APF" | grep -c ' contract: 2$')"
 printf 'nothing worth changing\nCLEAN\n' > "$T/olb.md"
 check "BLOCK: a new-contract branch can't record loopb or refactor" "1 1" "$(prs loopb "$T/olb.md") $(prs refactor "$T/pass.md")"
@@ -3661,7 +3662,7 @@ printf 'Root cause: src/a.ts:3 does it\nBasis: request: "fix it"\n| Candidate | 
 printf 'Basis: request: "fix it"\n| Candidate | Rating | Why |\n|---|---|---|\n| Not building it | 3 | the bug stays |\n| Fix in place | 8 | ok |\nShared assumption: the bug is in this repo\nProbe: rg -l a.ts -> only src/a.ts\n\nChosen: Fix in place\n' > "$T/apnr.md"
 printf 'Root cause: src/a.ts:3 does it\nBasis: request: "fix it"\n| Candidate | Rating | Why |\n|---|---|---|\n| Not building it | 3 | the bug stays |\n| Fix in place | 6 | misses siblings |\nShared assumption: the bug is in this repo\nProbe: rg -l a.ts -> only src/a.ts\n\nChosen: Fix in place\n' > "$T/ap6.md"
 printf 'Root cause: src/a.ts:3 does it\nBasis: request: "fix it"\n| Candidate | Rating | Why |\n|---|---|---|\n| Not building it | 3 | the bug stays |\n| Fix in place | 8 | ok |\nShared assumption: the bug is in this repo\nProbe: rg -l a.ts -> only src/a.ts\n\nChosen: Rewrite\n' > "$T/apx.md"
-rc=; for c in 'Root cause: unknown yet, logged at 12:30' '- **Root cause:** src/a.ts:3 does it' 'Root cause: none, a feature'; do printf '%s\nBasis: request: "fix it"\n| Candidate | Rating | Why |\n|---|---|---|\n| Not building it | 3 | the bug stays |\n| Fix in place | 8 | ok |\nShared assumption: the bug is in this repo\nProbe: rg -l a.ts -> only src/a.ts\n\nChosen: Fix in place\n' "$c" > "$T/aprc.md"; GR="$T/aprc-$((n=${n:-0}+1))"; git init -q "$GR"; git -C "$GR" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a; rc="$rc $(cd "$GR" && bash "$R/bin/pr-steps" approach "$T/aprc.md" >/dev/null 2>&1; echo $?)"; done
+rc=; for c in 'Root cause: unknown yet, logged at 12:30' '- **Root cause:** src/a.ts:3 does it' 'Root cause: none, a feature'; do GR="$T/aprc-$((n=${n:-0}+1))"; printf '%s\nBasis: request: "fix it"\n| Candidate | Rating | Why |\n|---|---|---|\n| Not building it | 3 | the bug stays |\n| Fix in place | 8 | ok |\nShared assumption: the bug is in this repo\nProbe: rg -l a.ts -> only src/a.ts\n\nChosen: Fix in place\n' "$c" > "$GR.md"; git init -q "$GR"; git -C "$GR" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a; rc="$rc $(cd "$GR" && bash "$R/bin/pr-steps" approach "$GR.md" >/dev/null 2>&1; echo $?)"; done
 check "BLOCK: an approach with no Root cause line citing a path:line, or one citing a time; a bold list item or a feature records" "1 1 0 0" "$(prs2 approach "$T/apnr.md")$rc"
 check "BLOCK: an approach with one candidate" 1 "$(prs2 approach "$T/ap1.md")"
 check "BLOCK: a chosen approach rated 6" 1 "$(prs2 approach "$T/ap6.md")"
@@ -3719,7 +3720,7 @@ printf 'fix: deprecate `vike/fetch` (closes #3608)\n' > "$T/title.md"; printf 'f
 check "post-lint --kind title passes one line and records it; two lines fail" "0 1 1" "$("$R/bin/post-lint" "$T/title.md" --kind title >/dev/null; echo $?) $([ -s "$T/title.md.lint.sha" ] && echo 1) $("$R/bin/post-lint" "$T/title2.md" --kind title >/dev/null; echo $?)"
 echo 'me 42' > "$FX/user"
 IDR="$T/idr"; git init -q "$IDR"; git -C "$IDR" remote add origin https://github.com/o/r.git  # the identity is checked in a checkout of a GitHub repo
-(cd "$IDR" && bash "$R/bin/pr-steps" preflight 'none, because the test repo has no UI' >/dev/null && bash "$R/bin/pr-steps" approach "$T/approach.md" >/dev/null)
+(cd "$IDR" && bash "$R/bin/pr-steps" preflight 'none, because the test repo has no UI' >/dev/null && bash "$R/bin/pr-steps" approach "$(own_approach)" >/dev/null)
 check "BLOCK: a commit as the pushing login but with another email, naming the noreply form; the noreply email passes" "2 1 0" "$(guard "git -C $IDR -c user.name=me -c user.email=real@example.com commit -m a") $(grep -c '42+me@users.noreply.github.com' "$T/err") $(guard "git -C $IDR -c user.name=me -c user.email=42+me@users.noreply.github.com commit -m a")"
 rm "$FX/user"
 # pre-bash-guard: a review's verdict is the reviewer's own output, never the main session's
@@ -3968,7 +3969,7 @@ check "an edit still waits after refused preflights" 2 "$(pfedit "$P/a.ts")"
 check "a commit chained after the same command's pr-steps preflight by && passes that check; after ; it still waits" "0 1" "$(pfcommit "pr-steps preflight 'none, because x' && git commit -m x" | grep -c 'pr-steps preflight') $(pfcommit "pr-steps preflight 'none, because x'; git commit -m x" | grep -c 'pr-steps preflight')"
 check "a preflight on the line that the commit doesn't need says to join with &&" 1 "$(pfcommit "pr-steps preflight 'none, because x'; git commit -m x" | grep -c 'join them with `&&`')"
 check "a URL that renders records the screenshot Chrome took" 0 "$(pfurl '<body><h1>Dashboard</h1></body>')"
-# pull-request step 5 before the code: edits and commits wait for the branch's approach too, a moved branch shares it only by tracking
+# pull-request step 5 before the code: edits and commits wait for the branch's approach too, a branch shares them only by joining their change (tests/change.sh)
 check "BLOCK: with its preflight, an edit and a commit there wait for the branch's approach, naming step 5" "2 1" "$(pfedit "$P/a.ts") $(pfcommit | grep -c 'rate the approaches (mergeworthy:pull-request step 5), then `pr-steps approach <work folder>/approach.md`')"
 AP="pr-steps approach $T/approach.md"; POTHER="$T/ap-other"; git init -q "$POTHER"
 check "a commit chained after the same command's pr-steps approach by && passes that check, after a cd and a git add too" "0 0 0" "$(pfcommit "$AP && git commit -m x" | grep -c 'pr-steps approach') $(pfcommit "cd $P && $AP && git add a && git commit -m x" | grep -c 'pr-steps approach') $(pfcommit "bash $R/bin/pr-steps approach $T/approach.md && git commit -m x" | grep -c 'pr-steps approach')"
@@ -3977,59 +3978,22 @@ check "a record chained to the commit by && passes whatever comes before it: a ;
 check "BLOCK: the forms sessions sent, the record piped or followed by ;, each saying to join with &&" "1 1" "$(pfcommit "date -u; cd $P && $AP 2>&1 | tail -3; echo exit=\$?; git add a && git commit -m x" | grep -c 'join them with `&&`') $(pfcommit "cd $P; $AP 2>&1 | tail -3; git add -A; git commit -m x" | grep -c 'join them with `&&`')"
 check "with no record on the line, the refusal doesn't speak of one" 0 "$(pfcommit | grep -c 'join them with')"
 check "BLOCK: an identical record that may have failed here, then a passing one in another repo chained to a commit here, proves nothing for this repo" 1 "$(pfcommit "$AP; cd $POTHER && $AP && git -C $P commit -m x" | grep -c 'pr-steps approach')"
-(cd "$P" && bash "$R/bin/pr-steps" approach "$T/approach.md" >/dev/null)
+(cd "$P" && bash "$R/bin/pr-steps" approach "$(own_approach)" >/dev/null)
 check "an edit passes once the branch has its preflight and approach" 0 "$(pfedit "$P/a.ts")"
 check "git commit passes it too" 0 "$(pfcommit | grep -c 'pr-steps preflight\|pr-steps approach')"
 git -C "$P" -c user.name=t -c user.email=t@t commit -q --allow-empty -m feat
-check "a worktree's own branch tracking the PR's local branch shares its records; a stacked branch on it, or one that merged it in, doesn't" "0 2 2" \
+check "BLOCK: a branch tracking the PR's local branch, stacked on it, or that merged it in has none of its records" "2 2 2" \
   "$(git -C "$P" checkout -q -b impl --track feat; pfedit "$P/a.ts") $(git -C "$P" checkout -q -b child feat; pfedit "$P/a.ts") $(git -C "$P" checkout -q --orphan indep; git -C "$P" -c user.name=t -c user.email=t@t commit -q --allow-empty -m i; git -C "$P" merge -q --allow-unrelated-histories feat -m m; pfedit "$P/a.ts")"
 git -C "$P" checkout -q -b child2 feat
-check "a branch without its own preflight and approach is told, for each, how to share the PR branch's records" "1 1" \
-  "$(pfcommit | grep -c "pr-steps preflight\` record.*git branch -u") $(pfcommit "$(printf 'pr-steps preflight %s && git commit -m x' "'none, because x'")" | grep -c "pr-steps approach\` record.*git branch -u")"
-# pfs <Approach line> [the checkout it edits in] [the one its brief names] [the folder the session started in], each $P by default.
-# An implementer's session, briefed on the PR branch's approach in its first prompt after a meta entry, shares that branch's records before its own branch tracks it (#69's stacked branch doesn't)
-pfs() { printf '{"type":"user","isMeta":true,"cwd":"%s","message":{"role":"user","content":"<local-command-caveat>Caveat</local-command-caveat>"}}\n{"type":"user","cwd":"%s","message":{"role":"user","content":"Act as the implementation sub-agent.\\n\\nYour brief is the file %s. Read it fully and do exactly what it says."}}\n' "${4:-$P}" "${4:-$P}" "$T/brief-impl.md" > "$T/impl.jsonl"
-  printf 'You implement the fix in %s.\n%s\n' "${3:-$P}" "$1" > "$T/brief-impl.md"
-  # each hook's exit status, then whether its refusal names a missing preflight or approach; the commit's identity is computed, so the identity check passes it
-  python3 -c 'import json,sys; print(json.dumps({"tool_name":"Edit","tool_input":{"file_path":sys.argv[1]},"cwd":sys.argv[2],"transcript_path":sys.argv[3]}))' "${2:-$P}/a.ts" "$T" "$T/impl.jsonl" | python3 "$R/hooks/pre-design-gate.py" 2>"$T/pfs.err"; printf '%s %s ' $? "$(grep -c 'pr-steps preflight\|pr-steps approach' "$T/pfs.err")"
-  python3 -c 'import json,sys; print(json.dumps({"tool_input":{"command":"id=42; git -c user.name=me -c user.email=${id}+me@users.noreply.github.com commit -m x"},"cwd":sys.argv[1],"transcript_path":sys.argv[2]}))' "${2:-$P}" "$T/impl.jsonl" | python3 "$R/hooks/pre-bash-guard.py" 2>"$T/pfs.err" >/dev/null; printf '%s %s\n' $? "$(grep -c 'pr-steps preflight\|pr-steps approach' "$T/pfs.err")"; }
-git -C "$P" checkout -q -b impl2 feat
-check "an implementer session briefed on the recorded branch's approach edits and commits on its own branch at it; briefed on another approach, or on none, it waits" "0 0 0 0 2 1 2 1 2 1 2 1" \
-  "$(pfs "Approach: $T/approach.md") $(pfs "Approach: $T/other-approach.md") $(pfs 'No approach here.')"
-git -C "$P" worktree add -q -b sib "$T/pf-sib" feat; cp "$T/approach.md" "$T/side-approach.md"
-git -C "$P" checkout -q -b side "$(git -C "$P" rev-parse origin/main)"; (cd "$P" && bash "$R/bin/pr-steps" preflight 'none, because x' >/dev/null && bash "$R/bin/pr-steps" approach "$T/side-approach.md" >/dev/null)
-git -C "$P" checkout -q -b stacked feat
-check "BLOCK: the same brief in a sibling worktree of the clone, and one naming the approach of a branch that shares nothing beyond main with this one" "2 1 2 1 2 1 2 1" \
-  "$(pfs "Approach: $T/approach.md" "$T/pf-sib") $(pfs "Approach: $T/side-approach.md")"
-git -C "$P" worktree remove --force "$T/pf-sib"
-git -C "$P" checkout -q -b impl3 feat; git -C "$P" update-ref refs/remotes/origin/feat "$(git -C "$P" commit-tree -p origin/main -m stale "$(git -C "$P" rev-parse 'origin/main^{tree}')")"
-check "a stale remote-tracking ref diverging from the recorded local branch of its name leaves the briefed fallback to the local tip" "0 0 0 0" "$(pfs "Approach: $T/approach.md")"
-git -C "$P" update-ref -d refs/remotes/origin/feat; git -C "$P" checkout -q -b mainonly origin/main; git -C "$P" symbolic-ref -d refs/remotes/origin/HEAD; git -C "$P" update-ref -d refs/remotes/origin/main
-check "BLOCK: in a clone that doesn't know origin's default branch, a briefed branch sharing only main's commit with the recorded one" "2 1 2 1" "$(pfs "Approach: $T/approach.md")"
-git -C "$P" update-ref refs/remotes/origin/main "$(git -C "$P" rev-parse mainonly)"; git -C "$P" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
-git -C "$P" worktree add -q -b wt-impl "$T/pf-wt" feat
-check "a linked worktree on its own branch at the recorded one, briefed to work there, edits and commits with the clone's records" "0 0 0 0" "$(pfs "Approach: $T/approach.md" "$T/pf-wt" "$T/pf-wt")"
-git -C "$P" worktree remove --force "$T/pf-wt"
-git -C "$P" worktree add -q -b t3/abc "$T/t3wt" feat; git -C "$T/t3wt" switch -q -C impl-c "$(git -C "$P" rev-parse feat)"
-check "a session started in T3's isolation worktree, briefed on the clone's checkout, edits and commits there with the recorded branch's records" "0 0 0 0" "$(pfs "Approach: $T/approach.md" "$T/t3wt" "$P" "$T/t3wt")"
-git -C "$P" worktree remove --force "$T/t3wt"
-git -C "$P" worktree add -q -b impl-a "$T/impl-a" feat; (cd "$T/impl-a" && bash "$R/bin/pr-steps" preflight 'none, because x' >/dev/null && bash "$R/bin/pr-steps" approach "$T/approach.md" >/dev/null)
-git -C "$P" worktree add -q -b impl-b "$T/impl-b" feat
-check "a second implementer of the PR, after the first recorded the same approach on its own branch, edits and commits with those records" "0 0 0 0" "$(pfs "Approach: $T/approach.md" "$T/impl-b" "$T/impl-b")"
-git -C "$P" worktree remove --force "$T/impl-a"; git -C "$P" worktree remove --force "$T/impl-b"
+check "a branch on no change is told, for each record, how to join one" "1 1" \
+  "$(pfcommit | grep -c "pr-steps preflight\` record.*pr-steps join") $(pfcommit "$(printf 'pr-steps preflight %s && git commit -m x' "'none, because x'")" | grep -c "pr-steps approach\` record.*pr-steps join")"
 git -C "$P" checkout -q feat
 git -C "$P" checkout -q -b other
 check "BLOCK: another branch needs its own preflight" 2 "$(pfedit "$P/a.ts")"
-Q="$T/q"; git init -q "$Q"; git -C "$Q" -c user.name=t -c user.email=t@t commit -q --allow-empty -m i; qb=$(git -C "$Q" symbolic-ref --short HEAD)
-(cd "$Q" && bash "$R/bin/pr-steps" preflight 'none, because the test repo has no UI' >/dev/null && bash "$R/bin/pr-steps" approach "$T/approach.md" >/dev/null 2>&1)
-git -C "$Q" config remote.origin.url "$Q"; git -C "$Q" config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'; git -C "$Q" update-ref "refs/remotes/origin/$qb" HEAD
-git -C "$Q" checkout -q -b cleanup "origin/$qb" 2>/dev/null
-qedit() { python3 -c 'import json,sys; print(json.dumps({"tool_name":"Edit","tool_input":{"file_path":sys.argv[1]},"cwd":sys.argv[1]}))' "$Q/a.ts" | python3 "$R/hooks/pre-design-gate.py" 2>/dev/null; echo $?; }
-check "a local branch tracking the recorded branch shares its preflight; one tracking nothing doesn't" "0 2" "$(qedit) $(git -C "$Q" checkout -q -b loose; qedit)"
 touch "$T/pf.png"; check "a PNG the browser MCP just took records" 0 "$(pf "$T/pf.png")"
 git -C "$P" checkout -q -b docs
 check "none, because with its reason records" 0 "$(pf 'none, because it only changes a CLI flag')"
-check "an edit passes after it, with the branch's approach" 0 "$( (cd "$P" && bash "$R/bin/pr-steps" approach "$T/approach.md" >/dev/null); pfedit "$P/a.ts")"
+check "an edit passes after it, with the branch's approach" 0 "$( (cd "$P" && bash "$R/bin/pr-steps" approach "$(own_approach)" >/dev/null); pfedit "$P/a.ts")"
 check "preflight's Chrome runs muted and without the WSLg audio server" "2 2" "$( (cd "$P" && PULSE_SERVER=unix:/mnt/wslg/PulseServer FAKE_LOG="$T/chrome.log" CHROME="$T/bin/fakechrome" FAKE_DOM='<html><body>app</body></html>' bash "$R/bin/pr-steps" preflight https://app.test >/dev/null 2>&1); grep -c -- '--mute-audio' "$T/chrome.log") $(grep -c '^pulse=unset ' "$T/chrome.log")"
 # start records are owed only where the work can become a PR: not with no remote or only a gist, nor on a branch sharing no history with origin's default branch
 ow() { git init -q "$T/$1"; git -C "$T/$1" -c user.name=t -c user.email=t@t commit -q --allow-empty -m i; [ -z "${2:-}" ] || git -C "$T/$1" remote add origin "$2"; }
@@ -4054,7 +4018,7 @@ check "codex exec through bash -c without T3 passes" 0 "$(cx '' "bash -c 'codex 
 check "codex login under T3 passes" 0 "$(cx th 'codex login status')"
 # ---------- pre-design-gate: Tier M code waits for prior-art.md and decisions/*.md ----------
 D="$T/dg"; mkdir -p "$D" "$D-work"; git -C "$D" init -q
-(cd "$D" && bash "$R/bin/pr-steps" preflight 'none, because the design gate is tested here' >/dev/null && bash "$R/bin/pr-steps" approach "$T/approach.md" >/dev/null)
+(cd "$D" && bash "$R/bin/pr-steps" preflight 'none, because the design gate is tested here' >/dev/null && bash "$R/bin/pr-steps" approach "$(own_approach)" >/dev/null)
 gate() { python3 -c 'import json,sys; print(json.dumps({"tool_name":sys.argv[1],"tool_input":json.loads(sys.argv[2]),"cwd":sys.argv[3]}))' "$1" "$2" "$D" | python3 "$R/hooks/pre-design-gate.py" 2>"$T/dg.err"; echo $?; }
 check "no scope.md: an edit passes" 0 "$(gate Edit "{\"file_path\":\"$D/a.ts\"}")"
 printf 'Tier: M, because x\n' > "$D-work/scope.md"
@@ -4069,7 +4033,7 @@ check "with no decision, a Tier M prototype written into a plain folder outside 
 mkdir -p "$D-work/decisions"; touch "$D-work/decisions/x.md"
 check "Tier M edit passes once prior art and a decision exist" 0 "$(gate Edit "{\"file_path\":\"$D/a.ts\"}")"
 DW="$HOME/.mergeworthy/work/dg"; D="$DW/repo"; mkdir -p "$D"; git -C "$D" init -q  # the work folder holding the checkout
-(cd "$D" && bash "$R/bin/pr-steps" preflight 'none, because the design gate is tested here' >/dev/null && bash "$R/bin/pr-steps" approach "$T/approach.md" >/dev/null)
+(cd "$D" && bash "$R/bin/pr-steps" preflight 'none, because the design gate is tested here' >/dev/null && bash "$R/bin/pr-steps" approach "$(own_approach)" >/dev/null)
 printf 'Tier: M, because x\n' > "$DW/scope.md"
 check "BLOCK: in ~/.mergeworthy/work/<task>/, a Tier M edit and an implementation agent with no prior art or decision" "2 2" "$(gate Edit "{\"file_path\":\"$D/a.ts\"}") $(gate mcp__t3-code__delegate_task '{"role":"implementation"}')"
 check "there, an artifact-root write passes" 0 "$(gate Write "{\"file_path\":\"$DW/prior-art.md\"}")"
@@ -4089,7 +4053,7 @@ check "a checkout the brief says not to edit is no target: a Tier M one with no 
 # ---------- pre-design-gate and pre-bash-guard: no file change in a repo before this session read its AGENTS.md and CLAUDE.md ----------
 I="$T/instr"; mkdir -p "$I/sub"; git -C "$I" init -q; printf 'rules\n' > "$I/AGENTS.md"; printf '@AGENTS.md\n' > "$I/CLAUDE.md"
 IN="$T/instr-none"; mkdir -p "$IN"; git -C "$IN" init -q
-for x in "$I" "$IN"; do (cd "$x" && bash "$R/bin/pr-steps" preflight 'none, because instruction reads are tested here' >/dev/null && bash "$R/bin/pr-steps" approach "$T/approach.md" >/dev/null); done
+for x in "$I" "$IN"; do (cd "$x" && bash "$R/bin/pr-steps" preflight 'none, because instruction reads are tested here' >/dev/null && bash "$R/bin/pr-steps" approach "$(own_approach)" >/dev/null); done
 ir_tr() { # <transcript> <event>...: read:<path> | bash:<cwd>|<command> | compact; failread: and failbash: get an error result
   python3 - "$@" <<'EOF'
 import json, sys
@@ -4448,7 +4412,7 @@ ir_tr "$IT" "failread:$I/AGENTS.md" "failread:$I/CLAUDE.md"; check "BLOCK: reads
 ir_tr "$IT" "failbash:$I|cat AGENTS.md CLAUDE.md"; check "BLOCK: a cat whose result is an error" 2 "$(iedit "$IT" Edit "$I/a.ts")"
 ir_tr "$IT" "bash:$I|cat \"\$PWD/AGENTS.md\" \"\${PWD}/CLAUDE.md\""; check "a cat of \$PWD/AGENTS.md counts as a read" 0 "$(iedit "$IT" Edit "$I/a.ts")"
 IL="$T/instr-link"; mkdir -p "$IL"; git -C "$IL" init -q; printf 'rules\n' > "$T/shared-agents"; ln -s "$T/shared-agents" "$IL/AGENTS.md"
-(cd "$IL" && bash "$R/bin/pr-steps" preflight 'none, because instruction reads are tested here' >/dev/null && bash "$R/bin/pr-steps" approach "$T/approach.md" >/dev/null)
+(cd "$IL" && bash "$R/bin/pr-steps" preflight 'none, because instruction reads are tested here' >/dev/null && bash "$R/bin/pr-steps" approach "$(own_approach)" >/dev/null)
 ir_tr "$IT" "read:$T/shared-agents"; check "a Read of a symlinked AGENTS.md's target counts" 0 "$(iedit "$IT" Edit "$IL/a.ts")"
 # ---------- pre-skill-gate: an action waits for the skills its always-on row names, opened since the last compaction ----------
 sg_tr() { # <transcript> <event>...: skill:<input.skill> | typed:<name> | compact | text
@@ -4812,7 +4776,7 @@ GW="$T/glw"; mkdir -p "$GW"; : > "$GW/threads.txt"; : > "$GW/repos.txt"
 echo "$GPID" > "$GW/gh-watch.pid"; echo sess-gl > "$GW/session"; echo "$GW" > "$HOME/.claude/gh-watch-dirs.txt"
 glguard() { python3 -c 'import json,sys; print(json.dumps({"session_id":"sess-gl","tool_input":{"command":sys.argv[1]},"cwd":sys.argv[2]}))' "$1" "${2:-$T}" | python3 "$R/hooks/pre-bash-guard.py" 2>"$T/err"; echo $?; }
 check "BLOCK: glab issue create with no watcher on the project" "2 1" "$(glguard 'glab issue create -R ns/sub/proj --title x') $(grep -c 'gitlab.com/ns/sub/proj' "$T/err")"
-git init -q "$T/glrepo"; git -C "$T/glrepo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a; git -C "$T/glrepo" remote add origin git@gitlab.com:ns/sub/proj.git; (cd "$T/glrepo" && bash "$R/bin/pr-steps" approach "$T/approach.md" >/dev/null)
+git init -q "$T/glrepo"; git -C "$T/glrepo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a; git -C "$T/glrepo" remote add origin git@gitlab.com:ns/sub/proj.git; (cd "$T/glrepo" && bash "$R/bin/pr-steps" approach "$(own_approach)" >/dev/null)
 check "BLOCK: glab mr create --draft in a clone of an unwatched project" 2 "$(glguard 'glab mr create --draft --title x' "$T/glrepo")"
 echo gitlab.com/ns/sub/proj > "$GW/repos.txt"
 check "glab issue create passes once a watcher covers the project" "0 0" "$(glguard 'glab issue create -R https://gitlab.com/ns/sub/proj --title x') $(glguard 'glab mr create --draft --title x' "$T/glrepo")"
@@ -4934,7 +4898,7 @@ print(json.dumps({"data": {"viewer": {"login": v}, "repository": {"owner": {"log
 gql nitedani-agent nitedani-agent https://github.com/vikejs/vike/pull/3675  # the session's pushes went to its draft PR's head
 C1="cd $VK; "$'git commit -qam "fix: pass \\`headers\\` to telefunc \\`serve()\\` (telefunc 0.3.0)\n\nCo-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>" && git push origin HEAD:dependabot/npm_and_yarn/telefunc-0.3.0 2>&1 | tail -3'
 check "replay: the first commit and push (a multi-line message), with no preflight: blocked at the commit" "2 1" "$(bg "$C1") $(grep -c 'pr-steps preflight' "$T/err")"
-(cd "$VK" && bash "$R/bin/pr-steps" preflight 'none, because the test repo has no UI' >/dev/null && bash "$R/bin/pr-steps" approach "$T/approach.md" >/dev/null)
+(cd "$VK" && bash "$R/bin/pr-steps" preflight 'none, because the test repo has no UI' >/dev/null && bash "$R/bin/pr-steps" approach "$(own_approach)" >/dev/null)
 check "replay: with a preflight, the push from a checkout in no task's work folder is blocked" "2 1" "$(bg "$C1") $(grep -c "isn't in a task's work folder" "$T/err")"
 check "replay: the push through a git alias, or bash -c, is the same push" "2 2" "$(bg 'git -c alias.p=push p origin HEAD:b') $(bg 'bash -c "git push origin HEAD:b"')"
 C2="cd $VK; "$'gh pr create --repo vikejs/vike --base dependabot/npm_and_yarn/telefunc-0.3.0 --head nitedani-agent:fix-telefunc --draft --title "fix: pass \\`headers\\` to telefunc \\`serve()\\`" --body "Fixes CI of #3671.\n\nPasses \\`headers\\` at the three \\`serve()\\` call sites."'
@@ -4969,7 +4933,7 @@ check "pr-steps quick records a log noting the base wasn't run, or quoting a tes
 TK2="$HOME/.mergeworthy/work/vike-3671"; CK="$TK2/vike"; mkdir -p "$TK2"
 printf 'Tier: S, because one CI fix in one repo\n\n- [ ] Fix CI https://github.com/vikejs/vike/pull/3671\n' > "$TK2/scope.md"
 git init -q -b fix-telefunc "$CK"; git -C "$CK" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a; git -C "$CK" remote add upstream https://github.com/vikejs/vike.git
-(cd "$CK" && bash "$R/bin/pr-steps" approach "$T/approach.md" >/dev/null)
+(cd "$CK" && bash "$R/bin/pr-steps" approach "$(own_approach)" >/dev/null)
 printf '[{"name":"TypeScript","bucket":"fail"},{"name":"Examples Vue/Others (ubuntu-latest)","bucket":"fail"},{"name":"Lint","bucket":"pass"}]' > "$FX/pr_checks_https___github.com_vikejs_vike_pull_3671"
 quick "$CK"
 check "a PR only an open scope.md box links holds no push: its failing jobs aren't asked of this head" 0 "$(MERGEWORTHY_WATCHER=off bg 'git push https://github.com/nitedani-agent/vike.git HEAD:fix-telefunc' "$CK")"
@@ -5032,11 +4996,11 @@ echo "union $T/u.log 2026-11-15T00:00:00Z b0b0b0b0" >> "$HOME/.claude/pr-steps/$
 check "a union record on this head naming the other's head passes them; a new head on the other PR blocks again" "0 0 2" "$(bg "$UR" "$CK") $(bg "$UP" "$CK") $(ul false main c1c1c1c1 b.ts 1; bg "$UR" "$CK")"
 # a push is checked with the union record and files of the head it publishes, not the checkout's
 rec5() { for k in verify shape reverify fresh gates; do echo "$k $T/x 2026-11-15T00:00:00Z" >> "$HOME/.claude/pr-steps/$1"; done; }  # the five converge records on a commit
-git -C "$CK" checkout -q -b other; git -C "$CK" -c user.name=t -c user.email=t@t commit -q --allow-empty -m o -m 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>'; quick "$CK"; rec5 "$(git -C "$CK" rev-parse HEAD)"; (cd "$CK" && bash "$R/bin/pr-steps" approach "$T/approach.md" >/dev/null); git -C "$CK" checkout -q fix-telefunc
+git -C "$CK" checkout -q -b other; git -C "$CK" -c user.name=t -c user.email=t@t commit -q --allow-empty -m o -m 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>'; quick "$CK"; rec5 "$(git -C "$CK" rev-parse HEAD)"; (cd "$CK" && bash "$R/bin/pr-steps" approach "$(own_approach)" >/dev/null); git -C "$CK" checkout -q fix-telefunc
 ul false main b0b0b0b0 b.ts 1; UG='git push https://github.com/nitedani-agent/vike.git'
 check "BLOCK: a push of another branch to a ready PR, while HEAD holds the union record, needs that branch's own, naming the other PR; with several refs, each PR is checked on the head pushed for it" "0 2 1 2 0" \
   "$(bg "$UG HEAD:fix-telefunc" "$CK") $(bg "$UG other:fix-telefunc" "$CK") $(grep -c 'vikejs/vike#3680, also yours and ready, changes b.ts' "$T/err") $(bg "$UG other:fix-telefunc HEAD:x2" "$CK") $(bg "$UG HEAD:fix-telefunc other:x2" "$CK")"
-git -C "$CK" checkout -q -b bare; git -C "$CK" -c user.name=t -c user.email=t@t commit -q --allow-empty -m b -m 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>'; quick "$CK"; (cd "$CK" && bash "$R/bin/pr-steps" approach "$T/approach.md" >/dev/null); git -C "$CK" checkout -q fix-telefunc
+git -C "$CK" checkout -q -b bare; git -C "$CK" -c user.name=t -c user.email=t@t commit -q --allow-empty -m b -m 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>'; quick "$CK"; (cd "$CK" && bash "$R/bin/pr-steps" approach "$(own_approach)" >/dev/null); git -C "$CK" checkout -q fix-telefunc
 ul false main c1c1c1c1 c.ts 1
 check "BLOCK: a push of another branch to a ready PR is held to that branch's converge records, not HEAD's: none blocks, naming its commit; its own five pass" "2 1 0" \
   "$(bg "$UG bare:fix-telefunc" "$CK") $(grep -c "out of draft and its pushed commit $(git -C "$CK" rev-parse bare | cut -c1-10) has no pr-steps verify" "$T/err") $(rec5 "$(git -C "$CK" rev-parse bare)"; bg "$UG bare:fix-telefunc" "$CK")"
@@ -5055,7 +5019,7 @@ check "BLOCK: a file list GitHub cut counts as shared; gh failing to list blocks
 # the local diff is from the base of the remote naming the PR's repo, not from a stale fork/main sorting first (#340)
 git -C "$CK" checkout -q -b moved; echo c > "$CK/c.ts"; git -C "$CK" add c.ts; git -C "$CK" -c user.name=t -c user.email=t@t commit -q -m 'main moves'; git -C "$CK" update-ref refs/remotes/upstream/main HEAD
 git -C "$CK" remote add fork https://github.com/nitedani-agent/vike.git; git -C "$CK" update-ref refs/remotes/fork/main fix-telefunc
-git -C "$CK" -c user.name=t -c user.email=t@t commit -q --allow-empty -m m -m 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>'; quick "$CK"; rec5 "$(git -C "$CK" rev-parse HEAD)"; (cd "$CK" && bash "$R/bin/pr-steps" approach "$T/approach.md" >/dev/null); git -C "$CK" checkout -q fix-telefunc
+git -C "$CK" -c user.name=t -c user.email=t@t commit -q --allow-empty -m m -m 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>'; quick "$CK"; rec5 "$(git -C "$CK" rev-parse HEAD)"; (cd "$CK" && bash "$R/bin/pr-steps" approach "$(own_approach)" >/dev/null); git -C "$CK" checkout -q fix-telefunc
 check "a ready PR changing a file only a stale fork/main lacks, sorting before upstream (the PR's repo), shares nothing with this one (#340)" 0 "$(ul false main c1c1c1c1 c.ts 1; bg "$UG moved:fix-telefunc" "$CK")"
 git -C "$CK" remote remove fork; git -C "$CK" update-ref -d refs/remotes/upstream/main
 ul false main c1c1c1c1 b.ts 1; sed -i 's/"isDraft": false/"isDraft": true/' "$FX/graphql"
@@ -5085,7 +5049,7 @@ check "a recorded close is its own only once its command succeeded: the failed o
 # two tasks' work folders, one watched by session sess-a: its events wake that session alone, so a session acting from the other folder needs a watcher of its own
 printf 'vikejs/vike\ngitlab.com/ns/proj\n' > "$TK2/repos.txt"; echo sess-a > "$TK2/session"
 TK4="$HOME/.mergeworthy/work/vike-other"; CK4="$TK4/vike"; mkdir -p "$TK4"; printf 'Tier: S, because one fix\n\n- [ ] Fix it https://github.com/vikejs/vike/issues/1\n' > "$TK4/scope.md"
-git init -q -b fix-telefunc "$CK4"; git -C "$CK4" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a; git -C "$CK4" remote add upstream https://github.com/vikejs/vike.git; quick "$CK4"; (cd "$CK4" && bash "$R/bin/pr-steps" approach "$T/approach.md" >/dev/null)
+git init -q -b fix-telefunc "$CK4"; git -C "$CK4" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a; git -C "$CK4" remote add upstream https://github.com/vikejs/vike.git; quick "$CK4"; (cd "$CK4" && bash "$R/bin/pr-steps" approach "$(own_approach)" >/dev/null)
 bgs() { # session command cwd: pre-bash-guard's exit code, its message in $T/err
   python3 -c 'import json,sys; print(json.dumps({"session_id":sys.argv[1],"tool_input":{"command":sys.argv[2]},"cwd":sys.argv[3]}))' "$@" | python3 "$R/hooks/pre-bash-guard.py" 2>"$T/err"; echo $?; }
 unwatched() { bgs "$@" >/dev/null; grep -c 'no running watcher' "$T/err"; }
@@ -5143,7 +5107,7 @@ check "BLOCK: that PR's create with its output filtered (no URL) joins no watche
     | python3 "$R/hooks/post-bash-register.py" 2>"$T/err"; echo "$?:$(cat "$SWD/live/threads.txt" 2>/dev/null || echo none):$(cat "$SWD/threads.txt" 2>/dev/null || echo none):$(grep -c "run \`gh-watch-start $SWD/live vikejs/vike <N>\`" "$T/err")")"
 # the push that follows is checked against the same watcher: the live dir's covers it, the quiet folder's doesn't
 printf 'Tier: S, because one fix\n\n- [ ] Fix it https://github.com/vikejs/vike/issues/1\n' > "$SWD/scope.md"; : > "$SWD/repos.txt"
-git init -q -b fix-telefunc "$SWD/wt"; git -C "$SWD/wt" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a; git -C "$SWD/wt" remote add upstream https://github.com/vikejs/vike.git; quick "$SWD/wt"; (cd "$SWD/wt" && bash "$R/bin/pr-steps" approach "$T/approach.md" >/dev/null)
+git init -q -b fix-telefunc "$SWD/wt"; git -C "$SWD/wt" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a; git -C "$SWD/wt" remote add upstream https://github.com/vikejs/vike.git; quick "$SWD/wt"; (cd "$SWD/wt" && bash "$R/bin/pr-steps" approach "$(own_approach)" >/dev/null)
 echo 'vikejs/vike 9' > "$SWD/threads.txt"; b=$(bgs sess-s "$PUSH" "$SWD/wt") be=$(grep -c "gh-watch-start $SWD/live " "$T/err"); echo 'vikejs/vike 9' > "$SWD/live/threads.txt"
 check "a push from a worktree in the steward's folder passes while its live dir watches the PR; with only the folder listing it, blocked, naming the live dir" "0 2 1" \
   "$(bgs sess-s "$PUSH" "$SWD/wt") $b $be"
@@ -5211,7 +5175,7 @@ check "BLOCK: a shell write of a step record, and a Write of one" "2 2" "$(bg 'e
 check "BLOCK: a GitHub write through curl" 2 "$(bg 'curl -X POST -H "Authorization: token x" https://api.github.com/repos/o/r/issues/5/comments -d @body.json')"
 check "BLOCK: a command that doesn't parse, holding a guarded verb, saying so; one without passes" "2 1 0" "$(bg 'git commit -m "oops') $(grep -c "doesn't parse" "$T/err") $(bg 'echo "oops')"
 check "BLOCK: a comment while gh can't read the thread (two in a row can't be checked)" "2 1" "$(GH_STUB_403=1 bg "gh issue comment 5 --repo o/r --body-file $D/new.md" "$T") $(grep -c "couldn't read o/r#5" "$T/err")"
-(cd "$TCO" && bash "$R/bin/pr-steps" preflight 'none, because the test repo has no UI' >/dev/null && bash "$R/bin/pr-steps" approach "$T/approach.md" >/dev/null); rm -f "$FX/user" "$HOME/.claude/gh-user.txt"
+(cd "$TCO" && bash "$R/bin/pr-steps" preflight 'none, because the test repo has no UI' >/dev/null && bash "$R/bin/pr-steps" approach "$(own_approach)" >/dev/null); rm -f "$FX/user" "$HOME/.claude/gh-user.txt"
 check "a commit while gh can't say which account pushes (offline, nothing cached) passes: it stays local" 0 "$(bg 'git commit -m x' "$TCO")"
 check "an identity the command computes (\${id}, \$(git log ...)) isn't compared as written" 0 "$(echo 'me 42' > "$HOME/.claude/gh-user.txt"; bg 'id=42; git -c user.name=me -c user.email=${id}+me@users.noreply.github.com commit -m x' "$TCO")"
 echo 'me 42' > "$HOME/.claude/gh-user.txt"
@@ -5219,7 +5183,7 @@ check "the account gh last named is the one checked while gh can't answer" "2 1"
 check "BLOCK: a hook that crashes (here on input it can't read) blocks, saying the check failed" "2 1" "$(printf 'not json' | python3 "$R/hooks/pre-bash-guard.py" 2>"$T/err"; echo $?) $(grep -c 'the check itself failed' "$T/err")"
 mkdir -p "$T/hk"; cp "$R/hooks/run" "$T/hk/run"; printf 'import sys; sys.exit(3)\n' > "$T/hk/bad.py"; printf 'import time; time.sleep(5)\n' > "$T/hk/slow.py"
 check "hooks/run: a hook exiting with neither 0 nor 2, or past its time, blocks" "2 2 1" "$(bash "$T/hk/run" bad.py </dev/null 2>/dev/null; echo $?) $(MERGEWORTHY_HOOK_SECONDS=1 bash "$T/hk/run" slow.py </dev/null 2>"$T/err"; echo $?) $(grep -c 'after 1s' "$T/err")"
-TK3="$HOME/.mergeworthy/work/unscoped"; git init -q "$TK3/r"; (cd "$TK3/r" && bash "$R/bin/pr-steps" preflight 'none, because the test repo has no UI' >/dev/null && bash "$R/bin/pr-steps" approach "$T/approach.md" >/dev/null)
+TK3="$HOME/.mergeworthy/work/unscoped"; git init -q "$TK3/r"; (cd "$TK3/r" && bash "$R/bin/pr-steps" preflight 'none, because the test repo has no UI' >/dev/null && bash "$R/bin/pr-steps" approach "$(own_approach)" >/dev/null)
 check "BLOCK: an edit in a task's checkout before scope.md has its Tier line" "2" "$(python3 -c 'import json,sys; print(json.dumps({"tool_name":"Edit","tool_input":{"file_path":sys.argv[1]},"cwd":sys.argv[2]}))' "$TK3/r/a.ts" "$TK3/r" | python3 "$R/hooks/pre-design-gate.py" 2>/dev/null; echo $?)"
 sg_tr "$T/sg.jsonl" skill:mergeworthy:task skill:mergeworthy:merging
 check "replay: the inline-body draft PR waits for pull-request, post and writing" "2 mergeworthy:post mergeworthy:pull-request mergeworthy:writing" \
@@ -5519,7 +5483,7 @@ EOF
 GL="$T/gl"; git init -q -b scratch "$GL"; git -C "$GL" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a; git -C "$GL" remote add origin git@gitlab.com:me/app.git
 for mr in me_2Fapp_merge_requests_4 me_2Fapp_merge_requests_5 me_2Fapp_merge_requests_6 acme_2Fapp_merge_requests_9; do echo '{"head_pipeline":null}' > "$FX/gl_projects_$mr"; done  # the MRs below have no pipeline
 echo me > "$FX/gl_login"; echo '[]' > "$FX/gl_projects_me_2Fapp_merge_requests_state_opened_source_branch_scratch"; echo '[]' > "$FX/gl_projects_acme_2Fapp_merge_requests_state_opened_source_branch_scratch"
-(cd "$GL" && bash "$R/bin/pr-steps" preflight 'none, because the test repo has no UI' >/dev/null && bash "$R/bin/pr-steps" approach "$T/approach.md" >/dev/null)
+(cd "$GL" && bash "$R/bin/pr-steps" preflight 'none, because the test repo has no UI' >/dev/null && bash "$R/bin/pr-steps" approach "$(own_approach)" >/dev/null)
 check "a commit in a checkout of a GitLab repo isn't held to gh's account" 0 "$(bg 'git -c user.name=Someone -c user.email=me@example.com commit -q --allow-empty -m x' "$GL")"
 check "GitLab: ssh://git@gitlab.com:22/ is the same own namespace" 0 "$(bg 'git push ssh://git@gitlab.com:22/me/app.git HEAD:scratch' "$GL")"
 check "GitLab: a push to its own namespace with no MR passes; to a group's repo, or an open MR's branch, it is blocked, naming why" "0 2 1 2 1" \
@@ -5546,7 +5510,7 @@ check "BLOCK: an issue or MR opened through the API by a project's numeric id, o
   "$(bg 'glab api projects/123/issues -X POST -f title=x' "$T") $(grep -c "can't tell which repo this acts on" "$T/err")"
 check "a GitLab project path through the API is on --hostname's or GITLAB_HOST's host" "2 1 2 1" \
   "$(bg 'glab api --hostname gl.example.com projects/nobody%2Fx/issues -X POST -f title=x' "$T") $(grep -c 'no running watcher of this task or session covers gl.example.com/nobody/x' "$T/err") $(bg 'GITLAB_HOST=https://h.example.com glab api projects/nobody%2Fx/issues -X POST -f title=x' "$T") $(grep -c 'no running watcher of this task or session covers h.example.com/nobody/x' "$T/err")"
-(cd "$NA" && bash "$R/bin/pr-steps" approach "$T/approach.md" >/dev/null)
+(cd "$NA" && bash "$R/bin/pr-steps" approach "$(own_approach)" >/dev/null)
 check "each passes once the branch has its approach record" "0 0 0 0 0 0 0 0 0 0" "$(na)"
 check "the API forms pass too" "0 0 0 0 0 0 0" "$(api_forms)"
 # GitLab: two ready MRs of ours that change one file are checked merged before the second goes ready or takes a push (#188)
@@ -5571,10 +5535,10 @@ check "GitLab: no shared file, the other a draft or on another target branch: pa
 check "GitLab, BLOCK: an overflowing change list counts as shared; glab failing to list blocks, asking to retry" "2 2 1" \
   "$(gll false main e1e1e1e1 z.py true; glb 'glab mr update 5 --ready') $(mv "$GLL" "$GLL.off"; glb 'glab mr update 5 --ready') $(grep -c 'glab couldn.t read your open MRs of gitlab.com/me/app.*retry once glab answers' "$T/err")"
 mv "$GLL.off" "$GLL"
-git -C "$NA" checkout -q -b gbare; git -C "$NA" -c user.name=t -c user.email=t@t commit -q --allow-empty -m b -m 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>'; quick "$NA"; (cd "$NA" && bash "$R/bin/pr-steps" approach "$T/approach.md" >/dev/null); git -C "$NA" checkout -q mr-b
+git -C "$NA" checkout -q -b gbare; git -C "$NA" -c user.name=t -c user.email=t@t commit -q --allow-empty -m b -m 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>'; quick "$NA"; (cd "$NA" && bash "$R/bin/pr-steps" approach "$(own_approach)" >/dev/null); git -C "$NA" checkout -q mr-b
 gll false main e1e1e1e1 c.py false
-check "GitLab, BLOCK: a push of another branch to a ready MR is held to that branch's converge records, not HEAD's: none blocks; its own five pass" "2 1 0" \
-  "$(glb 'git push origin gbare:mr-b') $(grep -c 'out of draft and its pushed commit' "$T/err") $(rec5 "$(git -C "$NA" rev-parse gbare)"; glb 'git push origin gbare:mr-b')"
+check "GitLab, BLOCK: a push of another branch to a ready MR is held to that branch's converge records, not HEAD's: none blocks; its own five pass, from a branch with no approach too" "2 1 0 0" \
+  "$(glb 'git push origin gbare:mr-b') $(grep -c 'out of draft and its pushed commit' "$T/err") $(rec5 "$(git -C "$NA" rev-parse gbare)"; glb 'git push origin gbare:mr-b') $(git -C "$NA" checkout -q -b noapproach; glb 'git push origin gbare:mr-b'; git -C "$NA" checkout -q mr-b)"
 gll false main e1e1e1e1 b.py false
 echo '[{"web_url":"https://gitlab.com/me/app/-/merge_requests/5","draft":true}]' > "$FX/gl_projects_me_2Fapp_merge_requests_state_opened_source_branch_mr-b"
 check "GitLab: a push to a draft MR passes beside an overlapping ready one" 0 "$(glb 'git push origin HEAD:mr-b')"
@@ -5604,7 +5568,7 @@ rm "$GLL" "$FX"/gl_projects_me_2Fapp_merge_requests_[58]_changes
 git -C "$NA" checkout -q -b unrelated
 echo '[{"web_url":"https://gitlab.com/me/app/-/merge_requests/6","draft":true}]' > "$FX/gl_projects_me_2Fapp_merge_requests_state_opened_source_branch_unrecorded"
 check "a push of a recorded branch passes from an unrecorded one; of an unrecorded branch with an open MR, from a recorded one, it blocks, naming the branch" "0 2 1" \
-  "$(MERGEWORTHY_WATCHER=off bg 'git push origin mr-b:mr-b' "$NA") $( (cd "$NA" && bash "$R/bin/pr-steps" approach "$T/approach.md" >/dev/null); git -C "$NA" branch -q unrecorded; MERGEWORTHY_WATCHER=off bg 'git push origin unrecorded:unrecorded' "$NA") $(grep -c 'unrecorded has no approach record' "$T/err")"
+  "$(MERGEWORTHY_WATCHER=off bg 'git push origin mr-b:mr-b' "$NA") $( (cd "$NA" && bash "$R/bin/pr-steps" approach "$(own_approach)" >/dev/null); git -C "$NA" branch -q unrecorded; MERGEWORTHY_WATCHER=off bg 'git push origin unrecorded:unrecorded' "$NA") $(grep -c 'unrecorded has no approach record' "$T/err")"
 # a PR or MR create is held to the record of the branch it names (--head, -H owner:branch, --source-branch, -s, head=, source_branch=), else the checked-out one
 named() { for c in 'glab mr create --draft --source-branch unrecorded --title x' 'glab mr create --draft -s unrecorded --title x' \
     "gh pr create --draft --repo o/r --title \"\$(cat /w/drafts/title.md)\" --body-file $T/na.md --head $1" "gh pr create --draft --repo o/r --title \"\$(cat /w/drafts/title.md)\" --body-file $T/na.md -H someone:$1" \
@@ -5622,7 +5586,7 @@ echo '[{"web_url":"https://gitlab.com/acme/app/-/merge_requests/9","draft":true}
 check "BLOCK: a push updating an open MR of a group's GitLab project (not the login's) needs the record too, naming it" "2 1" \
   "$(MERGEWORTHY_WATCHER=off bg 'git push git@gitlab.com:acme/app.git fresh:fresh' "$NA") $(grep -c 'fresh has no approach record' "$T/err")"
 # an MR's failing jobs are read from its head pipeline through glab, on the MR's host
-git -C "$NA" checkout -q fresh; (cd "$NA" && bash "$R/bin/pr-steps" approach "$T/approach.md" >/dev/null); git -C "$NA" checkout -q unrelated
+git -C "$NA" checkout -q fresh; (cd "$NA" && bash "$R/bin/pr-steps" approach "$(own_approach)" >/dev/null); git -C "$NA" checkout -q unrelated
 echo '{"head_pipeline":{"id":77}}' > "$FX/gl_projects_acme_2Fapp_merge_requests_9"
 echo '[{"name":"flaky","status":"failed","allow_failure":true}]' > "$FX/gl_projects_acme_2Fapp_pipelines_77_jobs_scope[]_failed_scope[]_canceled_per_page_100"
 check "a push updating a draft MR of a group's GitLab project passes with its approach recorded and only an allowed-to-fail job failing" 0 \
@@ -5709,7 +5673,7 @@ check "'the watcher will tell me when' is no hand-back; 'Tell me when' and 'or a
 # ---------- pre-bash-guard: a code file's 6th change on the branch waits for `pr-steps finality` ----------
 SP="$T/simp"; git init -q -b main "$SP"; sc() { git -C "$SP" -c user.name=t -c user.email=t@t commit -q --trailer 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>' "$@"; }
 echo 0 > "$SP/a.py"; mkdir "$SP/tests"; echo 0 > "$SP/tests/a_test.py"; git -C "$SP" add -A; sc -m base
-git -C "$SP" update-ref refs/remotes/origin/main HEAD; git -C "$SP" checkout -q -b fix; (cd "$SP" && bash "$R/bin/pr-steps" preflight 'none, because no UI' >/dev/null && bash "$R/bin/pr-steps" approach "$T/approach.md" >/dev/null)
+git -C "$SP" update-ref refs/remotes/origin/main HEAD; git -C "$SP" checkout -q -b fix; (cd "$SP" && bash "$R/bin/pr-steps" preflight 'none, because no UI' >/dev/null && bash "$R/bin/pr-steps" approach "$(own_approach)" >/dev/null)
 for i in 1 2 3 4 5 6; do echo "d$i" >> "$SP/a.py"; sc -am "d$i"; done; echo d7 >> "$SP/a.py"; git -C "$SP" add a.py
 check "before the branch's first review, a code file's 7th change passes: building counts nothing" 0 "$(bg 'git commit -m d7' "$SP")"
 sc -m d7; printf 'NO LOOP B COMMITS\n' > "$T/rv.md"; (cd "$SP" && bash "$R/bin/pr-steps" reverify "$T/rv.md" >/dev/null) || echo "pr-steps verify failed in the patch-gate setup"
@@ -5722,7 +5686,7 @@ check "a commit of other paths (--only) after the same command's git add of the 
 SQ="$T/simpq"; git init -q -b main "$SQ"; qc() { git -C "$SQ" -c user.name=t -c user.email=t@t commit -q --trailer 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>' "$@"; }
 echo 0 > "$SQ/a file.py"; echo 0 > "$SQ/ár.py"; git -C "$SQ" add -A; qc -m base; git -C "$SQ" update-ref refs/remotes/origin/main HEAD; git -C "$SQ" checkout -q -b fix
 echo 1 | tee -a "$SQ/a file.py" >> "$SQ/ár.py"; qc -am reviewed
-(cd "$SQ" && bash "$R/bin/pr-steps" preflight 'none, because no UI' >/dev/null && bash "$R/bin/pr-steps" approach "$T/approach.md" >/dev/null && bash "$R/bin/pr-steps" reverify "$T/rv.md" >/dev/null)
+(cd "$SQ" && bash "$R/bin/pr-steps" preflight 'none, because no UI' >/dev/null && bash "$R/bin/pr-steps" approach "$(own_approach)" >/dev/null && bash "$R/bin/pr-steps" reverify "$T/rv.md" >/dev/null)
 echo q0 >> "$SQ/ár.py"; qc -am q0
 for i in 1 2 3 4 5 6; do echo "q$i" | tee -a "$SQ/a file.py" >> "$SQ/ár.py"; [ $i = 6 ] && git -C "$SQ" add -A || qc -am "q$i"; done
 check "BLOCK: a staged 6th and 7th change to files named with a space and a non-ASCII letter, naming each with its count" "2 1" "$(bg 'git commit -m q6' "$SQ") $(grep -c 'a file.py would get a 6th change, ár.py a 7th on this branch' "$T/err")"
@@ -5754,7 +5718,7 @@ check "BLOCK: after a 1-step, then a 3-step plan recorded on one head, a file ne
 # merges: a merge of the base, being made or in the history, is no change, and a finality record on a merge commit counts
 SM="$T/simpm"; git init -q -b main "$SM"; mc() { if [ "$1" = commit ]; then shift; git -C "$SM" -c user.name=t -c user.email=t@t commit --trailer "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" "$@"; else git -C "$SM" -c user.name=t -c user.email=t@t "$@"; fi; }
 seq 1 10 > "$SM/a.py"; git -C "$SM" add -A; mc commit -q -m base
-git -C "$SM" update-ref refs/remotes/origin/main HEAD; git -C "$SM" checkout -q -b fix; (cd "$SM" && bash "$R/bin/pr-steps" preflight 'none, because no UI' >/dev/null && bash "$R/bin/pr-steps" approach "$T/approach.md" >/dev/null)
+git -C "$SM" update-ref refs/remotes/origin/main HEAD; git -C "$SM" checkout -q -b fix; (cd "$SM" && bash "$R/bin/pr-steps" preflight 'none, because no UI' >/dev/null && bash "$R/bin/pr-steps" approach "$(own_approach)" >/dev/null)
 (cd "$SM" && bash "$R/bin/pr-steps" reverify "$T/rv.md" >/dev/null)
 for i in 1 2 3 4 5; do echo "p$i" >> "$SM/a.py"; mc commit -qam "p$i"; done
 base_edit() { mc checkout -q main; sed -i "$1s/.*/main$1/" "$SM/a.py"; mc commit -qam "main$1"; git -C "$SM" update-ref refs/remotes/origin/main HEAD; mc checkout -q fix; mc merge -q --no-commit origin/main >/dev/null; }
@@ -5763,7 +5727,7 @@ check "committing a merge of the base is no change, though the branch changed it
 # so is one bringing in a base edit of a file changed 5 times since a review on the branch's own commit
 SM2="$T/simpm2"; git init -q -b main "$SM2"; seq 1 10 > "$SM2/a.py"; git -C "$SM2" add -A; git -C "$SM2" -c user.name=t -c user.email=t@t commit -q -m base
 git -C "$SM2" update-ref refs/remotes/origin/main HEAD; git -C "$SM2" checkout -q -b fix; echo r >> "$SM2/a.py"; git -C "$SM2" -c user.name=t -c user.email=t@t commit -qam reviewed
-(cd "$SM2" && bash "$R/bin/pr-steps" preflight 'none, because no UI' >/dev/null && bash "$R/bin/pr-steps" approach "$T/approach.md" >/dev/null && bash "$R/bin/pr-steps" reverify "$T/rv.md" >/dev/null)
+(cd "$SM2" && bash "$R/bin/pr-steps" preflight 'none, because no UI' >/dev/null && bash "$R/bin/pr-steps" approach "$(own_approach)" >/dev/null && bash "$R/bin/pr-steps" reverify "$T/rv.md" >/dev/null)
 for i in 1 2 3 4 5; do echo "m$i" >> "$SM2/a.py"; git -C "$SM2" -c user.name=t -c user.email=t@t commit -qam "m$i" --trailer "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"; done
 git -C "$SM2" checkout -q main; sed -i 1s/.*/main1/ "$SM2/a.py"; git -C "$SM2" -c user.name=t -c user.email=t@t commit -qam main1; git -C "$SM2" update-ref refs/remotes/origin/main HEAD
 git -C "$SM2" checkout -q fix; git -C "$SM2" -c user.name=t -c user.email=t@t merge -q --no-commit origin/main >/dev/null
@@ -5781,7 +5745,7 @@ check "the commits a merge of another branch brings in are not the branch's own:
 # a long branch: a commit 30 commits after the review starts as many git processes as one right after it (#204)
 SL="$T/simpl"; git init -q -b main "$SL"; lc() { git -C "$SL" -c user.name=t -c user.email=t@t commit -q --trailer 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>' "$@"; }
 echo 0 > "$SL/a.py"; git -C "$SL" add -A; lc -m base; git -C "$SL" update-ref refs/remotes/origin/main HEAD; git -C "$SL" checkout -q -b fix; echo 1 >> "$SL/a.py"; lc -am reviewed
-(cd "$SL" && bash "$R/bin/pr-steps" preflight 'none, because no UI' >/dev/null && bash "$R/bin/pr-steps" approach "$T/approach.md" >/dev/null && bash "$R/bin/pr-steps" reverify "$T/rv.md" >/dev/null)
+(cd "$SL" && bash "$R/bin/pr-steps" preflight 'none, because no UI' >/dev/null && bash "$R/bin/pr-steps" approach "$(own_approach)" >/dev/null && bash "$R/bin/pr-steps" reverify "$T/rv.md" >/dev/null)
 mkdir "$T/gitn"; printf '#!/bin/sh\necho >> "%s"\nexec "%s" "$@"\n' "$T/gitn/n" "$(command -v git)" > "$T/gitn/git"; chmod +x "$T/gitn/git"
 gitn() { : > "$T/gitn/n"; echo "$(PATH="$T/gitn:$PATH" bg 'git commit -m l' "$SL") $(wc -l < "$T/gitn/n")"; }  # the commit's exit code, the git processes the guard started
 echo 2 >> "$SL/a.py"; git -C "$SL" add a.py; n1=$(gitn); lc -m l
@@ -5792,7 +5756,7 @@ SH="$TASKW/suite"; mkdir -p "$SH/demo" "$SH/src"; git init -q -b main "$SH"; hc(
 echo 'export const testRun = () => {}' > "$SH/demo/testRun.ts"; echo "import { testRun } from './testRun'; testRun('pnpm run dev')" > "$SH/demo/test-dev.test.ts"; echo 'export const util = 0' > "$SH/src/util.ts"
 git -C "$SH" add -A; hc -m base; git -C "$SH" update-ref refs/remotes/origin/main HEAD; git -C "$SH" remote add origin git@gitlab.com:acme/app.git; git -C "$SH" checkout -q -b suite
 echo '[]' > "$FX/gl_projects_acme_2Fapp_merge_requests_state_opened_source_branch_suite"
-echo 0 >> "$SH/demo/test-dev.test.ts"; hc -am reviewed; (cd "$SH" && bash "$R/bin/pr-steps" preflight 'none, because no UI' >/dev/null && bash "$R/bin/pr-steps" approach "$T/approach.md" >/dev/null && bash "$R/bin/pr-steps" reverify "$T/rv.md" >/dev/null)
+echo 0 >> "$SH/demo/test-dev.test.ts"; hc -am reviewed; (cd "$SH" && bash "$R/bin/pr-steps" preflight 'none, because no UI' >/dev/null && bash "$R/bin/pr-steps" approach "$(own_approach)" >/dev/null && bash "$R/bin/pr-steps" reverify "$T/rv.md" >/dev/null)
 for i in 1 2 3 4 5 6; do echo "// $i" >> "$SH/demo/testRun.ts"; hc -am "suite $i"; done; quick "$SH"
 rs=$(MERGEWORTHY_WATCHER=off bg 'git push git@gitlab.com:acme/app.git HEAD:suite' "$SH")
 for i in 1 2 3 4 5 6; do echo "// $i" >> "$SH/src/util.ts"; hc -am "util $i"; done; quick "$SH"
@@ -5832,7 +5796,7 @@ check "a push of a clean branch with a tag of the drifting one passes; BLOCK: a 
 # a maintainer's commits (no agent trailer) aren't the agent's drift: blocked as a "17th change" with 14 of them brillout's
 SO="$T/simpo"; git init -q -b main "$SO"; oc() { git -C "$SO" -c user.name=t -c user.email=t@t commit -q "$@"; }; ac() { oc --trailer 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>' "$@"; }
 echo 0 > "$SO/a.py"; git -C "$SO" add -A; oc -m base; git -C "$SO" update-ref refs/remotes/origin/main HEAD; git -C "$SO" checkout -q -b fix; echo 1 >> "$SO/a.py"; ac -am reviewed
-(cd "$SO" && bash "$R/bin/pr-steps" preflight 'none, because no UI' >/dev/null && bash "$R/bin/pr-steps" approach "$T/approach.md" >/dev/null && bash "$R/bin/pr-steps" reverify "$T/rv.md" >/dev/null)
+(cd "$SO" && bash "$R/bin/pr-steps" preflight 'none, because no UI' >/dev/null && bash "$R/bin/pr-steps" approach "$(own_approach)" >/dev/null && bash "$R/bin/pr-steps" reverify "$T/rv.md" >/dev/null)
 for i in 1 2 3 4 5 6 7 8; do echo "m$i" >> "$SO/a.py"; oc -am "m$i"; done; echo a1 >> "$SO/a.py"; git -C "$SO" add a.py
 check "8 commits without the agent's trailer on a file count nothing: the agent's next change of it passes" 0 "$(bg 'git commit -m a1' "$SO")"
 for i in 1 2 3 4 5; do echo "a$i" >> "$SO/a.py"; ac -am "a$i"; done; echo a6 >> "$SO/a.py"; git -C "$SO" add a.py
@@ -5841,7 +5805,7 @@ check "BLOCK: the agent's own 6th change among them is still refused, counted as
 SD="$T/simpd"; git init -q -b main "$SD"; dc() { git -C "$SD" -c user.name=t -c user.email=t@t commit -q --trailer 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>' "$@"; }
 mkdir -p "$SD/swap/dist" "$SD/build" "$SD/gen"; echo 'gen/** linguist-generated' > "$SD/.gitattributes"; built() { for f in swap/dist/claude-swap.mjs gen/api.ts build/bundle.js src.ts; do echo "$1" >> "$SD/$f"; done; }
 built 0; git -C "$SD" add -A; dc -m base; git -C "$SD" update-ref refs/remotes/origin/main HEAD; git -C "$SD" checkout -q -b fix; built r; dc -am reviewed
-(cd "$SD" && bash "$R/bin/pr-steps" preflight 'none, because no UI' >/dev/null && bash "$R/bin/pr-steps" approach "$T/approach.md" >/dev/null && bash "$R/bin/pr-steps" reverify "$T/rv.md" >/dev/null)
+(cd "$SD" && bash "$R/bin/pr-steps" preflight 'none, because no UI' >/dev/null && bash "$R/bin/pr-steps" approach "$(own_approach)" >/dev/null && bash "$R/bin/pr-steps" reverify "$T/rv.md" >/dev/null)
 for i in 1 2 3 4 5; do built "b$i"; dc -am "b$i"; done; built b6; git -C "$SD" add swap gen
 check "a build bundle's 6th rebuild passes: swap/dist/ and a linguist-generated file are build output" 0 "$(bg 'git commit -m b6' "$SD")"
 git -C "$SD" add build
@@ -5854,7 +5818,7 @@ rc() { git -C "$1" -c user.name=t -c user.email=t@t commit -q --trailer 'Co-Auth
 # fx <dir>: a repo on main with a.py, origin/main at its base, on a new branch fix
 fx() { git init -q -b main "$1"; echo 0 > "$1/a.py"; git -C "$1" add -A; rc "$1" -m base; git -C "$1" update-ref refs/remotes/origin/main HEAD; git -C "$1" checkout -q -b fix; }
 # pre <dir> [<step> <out>]: its preflight and approach, then that step recorded on HEAD
-pre() { (cd "$1" && bash "$R/bin/pr-steps" preflight 'none, because no UI' >/dev/null && bash "$R/bin/pr-steps" approach "$T/approach.md" >/dev/null && { [ -z "${2:-}" ] || bash "$R/bin/pr-steps" "$2" "$3" >/dev/null; }); }
+pre() { (cd "$1" && bash "$R/bin/pr-steps" preflight 'none, because no UI' >/dev/null && bash "$R/bin/pr-steps" approach "$(own_approach)" >/dev/null && { [ -z "${2:-}" ] || bash "$R/bin/pr-steps" "$2" "$3" >/dev/null; }); }
 SR="$T/simpr"; fx "$SR"; echo 1 >> "$SR/a.py"; rc "$SR" -am reviewed
 git -C "$SR" config notes.rewriteRef refs/notes/commits; pre "$SR" reverify "$T/rv.md"
 for i in 1 2 3 4 5; do echo "r$i" >> "$SR/a.py"; rc "$SR" -am "r$i"; done
@@ -5902,7 +5866,7 @@ check "a squash of the reviewed branch by a reset and a commit counts nothing; B
 check "pr-steps adds refs/notes/drift to notes.rewriteRef beside the value it had" "refs/notes/commits refs/notes/drift" "$(git -C "$SR" config --get-all notes.rewriteRef | tr '\n' ' ' | sed 's/ $//')"
 # a recorder whose global config alone has the rewriteRef still adds it to the repo, so an amend from a home without it keeps the note
 SG="$T/simpg"; fx "$SG"; echo g >> "$SG/a.py"; rc "$SG" -am reviewed
-printf '[notes]\n\trewriteRef = refs/notes/drift\n' > "$T/gcfg"; (cd "$SG" && export GIT_CONFIG_GLOBAL="$T/gcfg" && bash "$R/bin/pr-steps" preflight 'none, because no UI' >/dev/null && bash "$R/bin/pr-steps" approach "$T/approach.md" >/dev/null && bash "$R/bin/pr-steps" reverify "$T/rv.md" >/dev/null)
+printf '[notes]\n\trewriteRef = refs/notes/drift\n' > "$T/gcfg"; (cd "$SG" && export GIT_CONFIG_GLOBAL="$T/gcfg" && bash "$R/bin/pr-steps" preflight 'none, because no UI' >/dev/null && bash "$R/bin/pr-steps" approach "$(own_approach)" >/dev/null && bash "$R/bin/pr-steps" reverify "$T/rv.md" >/dev/null)
 rc "$SG" --amend -m 'reviewed, subject edited'; for i in 1 2 3 4 5; do echo "g$i" >> "$SG/a.py"; rc "$SG" -am "g$i"; done; echo g6 >> "$SG/a.py"; git -C "$SG" add a.py
 check "a recorder with notes.rewriteRef in its global config alone adds it to the repo; BLOCK: the 6th change after an amend from another home" "refs/notes/drift 2" "$(git -C "$SG" config --local --get-all notes.rewriteRef) $(bg 'git commit -m g6' "$SG")"
 # a squash in a rebase joins the reviewed commit's note onto the squashed commit, by design: a fixup and an empty commit squashed into it keep its review
@@ -6800,7 +6764,7 @@ echo 'export const base = 1' > "$GSL/src/a.ts"
 printf '#!/bin/sh\necho "export const base = 1" > src/a.ts\n' > "$GSL/.git/hooks/post-checkout"
 chmod +x "$GSL/.git/hooks/post-checkout"
 mkdir -p "$HOME/.claude/pr-steps"
-printf 'approach ok\n' > "$HOME/.claude/pr-steps/$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import records; print(records.branch_record(sys.argv[2], "approach").split("/")[-1])' "$R/hooks" "$GSL")"
+(cd "$GSL" && bash "$R/bin/pr-steps" approach "$(own_approach)" >/dev/null)
 printf 'verify ok\nshape ok\nreverify ok\nfresh ok\ngates ok\n' > "$HOME/.claude/pr-steps/$SLH"
 prhead "$GSL" "$FX/pr_view_6" https://github.com/o/r/pull/6
 python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["baseRefName"]="stack-base"; json.dump(d,open(p,"w"))' "$FX/pr_view_6"
@@ -7031,7 +6995,7 @@ for d_ in "$EXT1" "$EXT2"; do
   git -C "$d_" init -q -b fix-ext
   printf 'x\n' > "$d_/a.rs"
   git -C "$d_" add a.rs && git -C "$d_" -c user.name=t -c user.email=t@t commit -qm init
-  (cd "$d_" && bash "$R/bin/pr-steps" preflight 'none, because cli' >/dev/null && bash "$R/bin/pr-steps" approach "$T/approach.md" >/dev/null)
+  (cd "$d_" && bash "$R/bin/pr-steps" preflight 'none, because cli' >/dev/null && bash "$R/bin/pr-steps" approach "$(own_approach)" >/dev/null)
 done
 dg_ext() { python3 -c 'import json,sys; print(json.dumps({"tool_name":"Edit","tool_input":{"file_path":sys.argv[1]+"/a.rs"},"cwd":sys.argv[1],"session_id":"sid-ext"}))' "$1" | python3 "$R/hooks/pre-design-gate.py" 2>"$T/dgext.err" >/dev/null; echo $?; }
 rc_dg1=$(dg_ext "$EXT1"); rc_dg1e=$(grep -c 'prior-art.md' "$T/dgext.err")

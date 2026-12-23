@@ -13,9 +13,8 @@ child wakes again when its background commands end."""
 import datetime, fcntl, functools, glob, hashlib, itertools, json, os, re, shlex, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import failclosed
-import agent_jobs, launch, memory_file, project_file, review_launch, t3_tasks, testpaths
+import agent_jobs, change, launch, memory_file, project_file, review_launch, t3_tasks, testpaths
 from post_words import fence_spans
-from records import branch_record, last_row
 from shellcmd import segments, prog, git_argv, rlines, Where
 from work_folder import decisions, git_top, task_of
 register = sys.argv[1:] == ['register']
@@ -57,32 +56,28 @@ def round_heads():
     """The checkouts a round's brief names and their heads that its pins equal."""
     tops = L.checkouts
     return tops, sorted({h for t in tops if (h := git(t, 'rev-parse', 'HEAD').stdout.strip()) and any(h.startswith(x) for x in shas)})
-# pull-request step 5 is the build's input: an implementer brief names `Approach: <path>`, the newest approach record of a checkout it names
-# (pr-steps approach). A later build of that record's PR names a newer record, or the same one marked `(unchanged: <why>)`.
+# pull-request step 5 is the build's input: an implementer brief names `Approach: <path>`, the newest approach of its change (pr-steps approach),
+# which the implementer joins by that path. A later build of the change names a newer one, or the same one marked `(unchanged: <why>)`.
 def brief_approach(strict=True):
-    """(record file, its newest line's time, the unchanged reason or '') of an implementer brief's Approach line; when it has none,
+    """(change id, its newest approach's time, the unchanged reason or '') of an implementer brief's Approach line; when it has none,
     None, refusing first when strict (the PRE call)."""
     m = L.approach
     if not m:
         if strict:
             sys.stderr.write("BLOCKED: an implementer brief names the approach it builds (mergeworthy:pull-request step 5, delegate/implementer.md): "
-                             "a line `Approach: <abs path of approach.md>`, recorded first by `pr-steps approach` in the PR branch's checkout the brief names\n")
+                             "a line `Approach: <abs path of approach.md>`, recorded first by `pr-steps approach` in the PR branch's checkout\n")
             refused()
         return None
     path = m[1] or m[2] or m[3] or m[4]
-    named, recs, newest = os.path.realpath(os.path.expanduser(path)), {}, []
-    for p in (p for p in paths if not p.startswith('//')):  # the //host/… of a URL, not a path
-        if (top := git_top(p)) and (r := branch_record(top, 'approach')) and os.path.isfile(r): recs[r] = top
-    for r, top in sorted(recs.items()):
-        row = last_row(r)
-        if row and os.path.realpath(row[1]) == named:
-            why = re.search(r'\(unchanged:\s*([^)]*\S)\s*\)', m[5])
-            return r, row[2], why[1] if why else ''
-        if row: newest.append(f"{top}: {row[1]}")
+    named = {top: c for top in L.checkouts if (c := change.bound_change(top))}
+    if id := change.change_of(path, named.values()):
+        why = re.search(r'\(unchanged:\s*([^)]*\S)\s*\)', m[5])
+        return id, change.newest(id, 'approach')[2], why[1] if why else ''
     if strict:
+        newest = [f'{top}: {row[1]}' for top, c in named.items() if (row := change.newest(c, 'approach'))]
         sys.stderr.write(f"BLOCKED: {path} is not the newest `pr-steps approach` record of a checkout this brief names "
                          + (f"(newest: {'; '.join(newest)})" if newest else "(no checkout this brief names has a record)")
-                         + ": name the newest one, or record this one in the PR branch's checkout (mergeworthy:pull-request step 5) and name that checkout in the brief\n")
+                         + ": name the newest one, or record this one in the PR branch's checkout (mergeworthy:pull-request step 5)\n")
         refused()
     return None
 def memory_launch(task):
@@ -157,8 +152,7 @@ def register_launch():
     if k.review and not k.post_review:
         agent_jobs.locked_update(agent_jobs.ROUNDS, lambda rounds: rounds.setdefault(k.round[0], []).append([k.round[1], rec['heads'] if 'heads' in rec else round_heads()[1]]))
     if k.builds and (approach := approach if key else brief_approach(strict=False)):
-        os.makedirs(agent_jobs.BUILT, exist_ok=True)
-        open(os.path.join(agent_jobs.BUILT, os.path.basename(approach[0])), 'w').write(approach[1])
+        change.built(*approach[:2])
     # an agent now runs memory-prep's brief: stop-lint's hourly repeat of the refresh order waits an hour (its folder may be gone by now)
     if ran_memory and os.path.basename(ran_memory).startswith('memory-brief-') and os.path.isdir(os.path.dirname(ran_memory)):
         open(os.path.join(os.path.dirname(ran_memory), '.memory-order-repeated'), 'w').close()
@@ -452,9 +446,12 @@ for pf in sorted({os.path.expanduser('~/.mergeworthy/projects/' + r + '.md') for
         sys.stderr.write(f"BLOCKED: {pf}'s `## Agents` says `Implementer: {imp[1]}`: launch this implementer on {targets(imp[1])} (delegate step 2).\n")
         refused()
 approach = brief_approach() if k.builds else None
+if approach and change.owed(approach[0]) and not change.newest(approach[0], 'preflight'):
+    sys.stderr.write("BLOCKED: the change this brief builds has no `pr-steps preflight` record (mergeworthy:pull-request step 2), so its implementer couldn't edit or commit: "
+                     f"in the PR branch's checkout, {change.HOW['preflight']}, then launch again\n")
+    refused()
 if approach and not approach[2]:
-    built = os.path.join(agent_jobs.BUILT, os.path.basename(approach[0]))
-    last = open(built).read().strip() if os.path.isfile(built) else ''
+    last = (change.newest(approach[0], 'built') or ('', ''))[1]
     # a sibling of that build: another implementer this session launched on the same record is still open
     batch = req.session and any(j.get('session') == req.session and j.get('approach') == approach[0] and not agent_jobs.finished(j) for _, j in agent_jobs.jobs())
     if last >= approach[1] and not batch:

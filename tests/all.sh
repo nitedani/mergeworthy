@@ -17,6 +17,7 @@ run() { # a suite; once it and every process it started have exited (tests/reap.
 SUITES=(
   'python3 docs/build-graphs.py --check'
   'bash tests/hooks.sh .'
+  'bash tests/change.sh .'
   'bash tests/word-budget .'
   'python3 tests/pointers.py .'
   'bash tests/watcher.sh .'

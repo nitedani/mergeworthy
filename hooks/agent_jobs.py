@@ -8,7 +8,7 @@ carries the job's whole task (or, for a job an older hook registered with only i
 It has finished when that transcript has been quiet for QUIET
 seconds with no tool call pending, for LONG seconds whatever it was doing (no foreground tool call runs ten minutes),
 Claude Code stopped it, or its launcher was told it ended (noticed), while T3 Code shows no active run or background command of its thread and no agent it launched is still at work.
-It also holds the stores pre-agent-dedupe's other checks keep: CIDS, ROUNDS and BUILT."""
+It also holds the stores pre-agent-dedupe's other checks keep: CIDS and ROUNDS."""
 import datetime, fcntl, glob, hashlib, itertools, json, os, re, sys, time
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import memory_file, steward, t3_tasks
@@ -20,7 +20,6 @@ LAUNCHED = os.path.expanduser('~/.claude/agent-jobs-launch')  # <job file>: pre-
 LAUNCH = re.compile(rb'"name": ?"(Agent|Task|mcp__[^"]*(delegate_task|t3_thread_launch))"')  # pre-agent-dedupe's matcher
 CIDS = os.path.expanduser('~/.claude/agent-client-request-ids.json')  # {clientRequestId, or one with its request's hash: when its launch registered}
 ROUNDS = os.path.expanduser('~/.claude/review-rounds.json')  # {loop: [[round, heads its brief pinned], ...]}
-BUILT = os.path.expanduser('~/.claude/approach-builds')  # per approach record: the time of the record the PR's last build was briefed on
 QUIET, LONG, OPEN = 180, 660, 24 * 3600  # OPEN: pre-agent-dedupe's window, after which a job no longer counts
 TASK_NOTICE = re.compile(r'<task-notification>\s*<task-id>(\w+)</task-id>')  # Claude Code's, for a background agent or command
 KILLED = re.compile(TASK_NOTICE.pattern + r'.*?<status>killed</status>', re.S)
