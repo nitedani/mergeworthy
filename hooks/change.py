@@ -1,18 +1,27 @@
 """A change: one would-be PR, under an id bin/pr-steps mints. Its proofs are the lines of ~/.claude/pr-steps/change.<id>: `preflight` and
 `approach` (pr-steps) and `bound`, one per branch or checkout that took it on, each with the HEAD it was made at, and `built` (pre-agent-dedupe). A branch
 names its change in the clone's git config (branch.<b>.mwchange), which git moves with a rename and deletes with the branch; a detached
-checkout names it in its own git directory. No branch name, upstream or commit says which change a checkout works on."""
+checkout names it in its own git directory, except in a rebase, which detaches HEAD but works on its branch. No branch name, upstream or
+commit says which change a checkout works on."""
 import fcntl, glob, hashlib, os, re, secrets, subprocess, sys, time
 from records import STORE, base_ref, clone_root, git, owes, rows, unknown_base
 from shellcmd import folder
 
 
 def place(d, branch=None):
-    """Where branch, by default the one checked out at d, names its change: (clone_root, branch), or (d's own git directory, None) when it
-    is detached; None outside git."""
+    """Where branch, by default the one checked out or being rebased at d, names its change: (clone_root, branch), or (d's own git
+    directory, None) when it is detached; None outside git."""
     if not (root := clone_root(d)): return None
-    name = branch if branch and branch != 'HEAD' else git(d, 'symbolic-ref', '--short', '-q', 'HEAD')
-    return (root, name) if name else (git(d, 'rev-parse', '--absolute-git-dir'), None)
+    own = git(d, 'rev-parse', '--absolute-git-dir')
+    name = branch if branch and branch != 'HEAD' else git(d, 'symbolic-ref', '--short', '-q', 'HEAD') or rebasing(own)
+    return (root, name) if name else (own, None)
+
+
+def rebasing(gitdir):
+    """The branch that the rebase stopped in the checkout with git directory gitdir works on, or ''."""
+    for file in (os.path.join(gitdir, backend, 'head-name') for backend in ('rebase-merge', 'rebase-apply')):
+        if os.path.exists(file) and (m := re.match('refs/heads/(.+)', open(file).read())): return m[1]
+    return ''
 
 
 def bound(at):
@@ -80,8 +89,9 @@ def is_open(id):
 
 
 def landed(d, id):
-    """Whether the work change id had at d is all in base_ref: HEAD is in it, and is no commit a proof was made at."""
-    head, base = git(d, 'rev-parse', 'HEAD'), base_ref(d)
+    """Whether the work change id had at d is all in base_ref: its branch's tip is in it, and is no commit a proof was made at."""
+    name, base = place(d)[1], base_ref(d)
+    head = git(d, 'rev-parse', f'refs/heads/{name}' if name else 'HEAD')
     return bool(base) and not any(head in r for r in proofs(id)) and \
         subprocess.run(['git', '-C', d, 'merge-base', '--is-ancestor', head, base], capture_output=True).returncode == 0
 
@@ -133,8 +143,8 @@ def join(d, approach):
 
 
 def title(d):
-    """The branch checked out at d, for a message."""
-    name = git(d, 'symbolic-ref', '--short', '-q', 'HEAD')
+    """The branch checked out or being rebased at d, for a message."""
+    name = place(d)[1]
     return f'branch {name}' if name else 'this detached checkout'
 
 

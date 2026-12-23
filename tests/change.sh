@@ -64,6 +64,15 @@ for i in 1 2 3 4; do git -C "$C" worktree add -q -b "impl/$i" "$T/j$i" main; don
 for i in 1 2 3 4; do steps "$T/j$i" join "$T/det.md" >/dev/null & done; wait
 check "four helpers joining at once all have the change's proofs" "0 0 0 0" "$(for i in 1 2 3 4; do edit "$T/j$i"; done | xargs)"
 
+# a rebase stopped on a conflict detaches HEAD: the branch it rebases names the change
+clone r; echo base > "$C/a.ts"; git -C "$C" add a.ts; git -C "$C" commit -q -m common
+for n in one two bare main; do git -C "$C" switch -q -C "$n" main; echo "$n" > "$C/a.ts"; git -C "$C" commit -q -a -m "$n"; done; git -C "$C" push -q origin main
+for n in one two; do git -C "$C" switch -q "$n"; pre "$C"; app "$C" "rb-$n"; done
+stopped() { git -C "$C" switch -q "$1"; git -C "$C" rebase -q "${@:2}" main >/dev/null 2>&1; edit "$C"; }  # <branch> [rebase options]: an edit at the conflict
+check "each branch keeps its own change at its rebase's conflict, with either backend, and a proof made there is the branch's" "0 0 0 1 0" \
+  "$({ stopped one; pre "$C"; git -C "$C" rebase --abort; edit "$C"; stopped two --apply; steps "$C" approach "$T/rb-two.md" | grep -c 'on branch two$'; git -C "$C" rebase --abort; edit "$C"; } | xargs)"
+check "BLOCK: a branch with no change, at its rebase's conflict, named in the refusal" "2 1" "$(stopped bare) $(grep -c 'the change of branch bare\.' "$T/err"; git -C "$C" rebase --abort)"
+
 # landed: a branch moved onto its base before its first commit keeps its proofs; a preflight on a branch whose work landed starts a new change
 clone e; git -C "$C" switch -q -c pr; pre "$C"; app "$C" ff
 git -C "$C" switch -q main; git -C "$C" commit -q --allow-empty -m next; git -C "$C" push -q origin main; git -C "$C" switch -q pr; git -C "$C" merge -q --ff-only main
