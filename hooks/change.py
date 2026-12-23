@@ -1,8 +1,8 @@
 """A change: one would-be PR, under an id bin/pr-steps mints. Its proofs are the lines of ~/.claude/pr-steps/change.<id>: `preflight` and
 `approach` (pr-steps) and `bound`, one per branch or checkout that took it on, each with the HEAD it was made at, and `built` (pre-agent-dedupe). A branch
-names its change in the clone's git config (branch.<b>.mwchange), which git moves with a rename and deletes with the branch; a detached
-checkout names it in its own git directory, except in a rebase, which detaches HEAD but works on its branch. No branch name, upstream or
-commit says which change a checkout works on."""
+names its change, and the HEAD it was bound at, in the clone's git config (branch.<b>.mwchange, branch.<b>.mwtip), which git moves with a
+rename and deletes with the branch; a detached checkout names them in its own git directory, except in a rebase, which detaches HEAD but
+works on its branch. No branch name, upstream or commit says which change a checkout works on."""
 import fcntl, glob, hashlib, os, re, secrets, subprocess, sys, time
 from records import STORE, base_ref, clone_root, git, owes, rows, unknown_base
 from shellcmd import folder
@@ -24,11 +24,11 @@ def rebasing(gitdir):
     return ''
 
 
-def bound(at):
-    """The id the place at names, or ''."""
+def bound(at, key='mwchange'):
+    """What the place at keeps under key, or '': mwchange, its change's id, or mwtip, the HEAD it was bound to that change at."""
     root, name = at
-    if name: return git(root, 'config', '--local', '--get', f'branch.{name}.mwchange')
-    file = os.path.join(root, 'mwchange')
+    if name: return git(root, 'config', '--local', '--get', f'branch.{name}.{key}')
+    file = os.path.join(root, key)
     return open(file).read() if os.path.exists(file) else ''
 
 
@@ -93,10 +93,11 @@ def is_open(id):
 
 
 def landed(d, id):
-    """Whether the work change id had at d is all in base_ref: its branch's tip is in it, and is no commit its preflight or approach was recorded at."""
-    name, base = place(d)[1], base_ref(d)
-    head = git(d, 'rev-parse', f'refs/heads/{name}' if name else 'HEAD')
-    return bool(base) and not any(head in r for r in proofs(id) if r[0] in ('preflight', 'approach')) and \
+    """Whether the work change id had at d is all in base_ref: its branch's tip is in it, and is neither the commit the branch was bound at nor
+    one the change's preflight or approach was recorded at."""
+    at, base = place(d), base_ref(d)
+    head = git(d, 'rev-parse', f'refs/heads/{at[1]}' if at[1] else 'HEAD')
+    return bool(base) and head != bound(at, 'mwtip') and not any(head in r for r in proofs(id) if r[0] in ('preflight', 'approach')) and \
         subprocess.run(['git', '-C', d, 'merge-base', '--is-ancestor', head, base], capture_output=True).returncode == 0
 
 
@@ -117,10 +118,12 @@ def now():
 def bind(d, id):
     """Makes the place at d name change id."""
     root, name = place(d)
-    if name: subprocess.run(['git', '-C', root, 'config', '--local', f'branch.{name}.mwchange', id], check=True)
-    else: open(os.path.join(root, 'mwchange'), 'w').write(id)
+    head = git(d, 'rev-parse', '-q', '--verify', 'HEAD') or '-'
+    for key, value in (('mwchange', id), ('mwtip', head)):
+        if name: subprocess.run(['git', '-C', root, 'config', '--local', f'branch.{name}.{key}', value], check=True)
+        else: open(os.path.join(root, key), 'w').write(value)
     with open(os.path.join(STORE, f'change.{id}'), 'a') as f:
-        f.write(f"bound {clone_root(d)} {now()} {git(d, 'rev-parse', '-q', '--verify', 'HEAD') or '-'}\n")
+        f.write(f"bound {clone_root(d)} {now()} {head}\n")
 
 
 def start(d, approach=None):
