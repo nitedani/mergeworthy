@@ -7059,5 +7059,65 @@ PY
 check "root-cause & rules gates: stop-lint symptom-patch & rules self-excuse, pre-design-gate session work-folder fallback, steward CORRECTION" "2 1 0 0 2 2 1 0 0 0 2 1 0 0 5 0" \
   "$rc_s1 $rc_s1e $rc_s2 $rc_s3 $rc_s4 $rc_r1 $rc_r1e $rc_r2 $rc_r3 $rc_r4 $rc_dg1 $rc_dg1e $rc_dg2 $rc_dg3 $rc_stw"
 check "a report quoting a symptom admission or a waved-off failure passes" "0 0" "$rc_q1 $rc_q2"
+# ---------- anti-protocol-bloat gates: protocol: fork reason, pr-steps approach protocol gate, 600-line minimality cap ----------
+ap_f1=$(wf $'GENUINE-FORK: protocol: A) keep minimal split (6 cold HTTP/1.1 streams serialize), or B) add Park-and-Claim; I recommend A; regression: A, forced by src/http.ts:42 (HTTP/1.1 6-connection cap)')
+ap_f2=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with its p50 regression, or B) require HTTP/2; I recommend A; regression: A, forced by src/http.ts:42 (HTTP/1.1 RTT)')
+WFAP="$HOME/.mergeworthy/work/ap-min"; APG="$WFAP/repo"; mkdir -p "$APG/src"
+printf 'Tier: S, because minimal split\n- [ ] make the pr minimal and bloat free\n' > "$WFAP/scope.md"
+git -C "$APG" init -q -b main
+printf 'export const a = 1\n' > "$APG/src/a.ts"
+git -C "$APG" add -A && git -C "$APG" -c user.name=t -c user.email=t@t commit -qm init
+git -C "$APG" update-ref refs/remotes/origin/main HEAD && git -C "$APG" checkout -q -b feat-ap
+cat > "$T/ap-bad.md" <<'EOF'
+Basis: request: "make the pr minimal and bloat free"
+Root cause: src/a.ts:1 loads eagerly
+| Candidate | Rating | Why |
+|---|---|---|
+| Park and claim | 8 | Server parks cold responses via ?_telefunc_missing= and a claim endpoint |
+| Not building it | 2 | Stays eager |
+Shared assumption: client coordinates sockets
+Probe: rg a -> 1 hit
+Chosen: Park and claim
+EOF
+cat > "$T/ap-rej.md" <<'EOF'
+Basis: request: "make the pr minimal and bloat free"
+Root cause: src/a.ts:1 loads eagerly
+| Candidate | Rating | Why |
+|---|---|---|
+| Minimal split | 9 | Plain dynamic import with zero new server state |
+| Park and claim | 2 | Rejected: adds ?_telefunc_missing= and claim endpoint bloat |
+Shared assumption: client coordinates sockets
+Probe: rg a -> 1 hit
+Chosen: Minimal split
+EOF
+ap_a1=$(cd "$APG" && bash "$R/bin/pr-steps" approach "$T/ap-bad.md" 2>"$T/ap1.err" >/dev/null; echo $?)
+ap_a1e=$(grep -c 'GENUINE-FORK: protocol:' "$T/ap1.err")
+ap_a2=$(cd "$APG" && bash "$R/bin/pr-steps" approach "$T/ap-rej.md" >/dev/null 2>&1; echo $?)
+printf 'Protocol approved: user asked for park-and-claim\n' >> "$WFAP/scope.md"
+ap_a3=$(cd "$APG" && bash "$R/bin/pr-steps" approach "$T/ap-bad.md" >/dev/null 2>&1; echo $?)
+python3 -c 'import sys; open(sys.argv[1], "w").write("\n".join(f"export const v{i} = {i};" for i in range(650)) + "\n")' "$APG/src/big.ts"
+git -C "$APG" add src/big.ts && git -C "$APG" -c user.name=t -c user.email=t@t commit -qm big
+ap_sz1=$(python3 -c 'import importlib.machinery, importlib.util, io, sys, subprocess
+p = sys.argv[1] + "/pre-bash-guard.py"; d = sys.argv[2]
+head = subprocess.run(["git", "-C", d, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+sys.path.insert(0, sys.argv[1])
+orig_stdin = sys.stdin; sys.stdin = io.StringIO("{}")
+loader = importlib.machinery.SourceFileLoader("pbg_sz", p)
+spec = importlib.util.spec_from_loader("pbg_sz", loader); m = importlib.util.module_from_spec(spec)
+try: loader.exec_module(m)
+except SystemExit: pass
+sys.stdin = orig_stdin
+def run_sz():
+    try: m.check_pr_size(d, head, "main"); return 0
+    except SystemExit as e: return e.code
+r1 = run_sz()
+open(sys.argv[3], "a").write("Size waiver: user approved 650 lines\n")
+r2 = run_sz()
+open(sys.argv[3], "w").write("Tier: S, because normal feature\n")
+r3 = run_sz()
+print(r1, r2, r3)' "$R/hooks" "$APG" "$WFAP/scope.md" 2>/dev/null)
+rm -rf "$WFAP"
+check "anti-protocol-bloat: protocol: fork allows simpler pick while unranked: still blocks; pr-steps approach blocks unasked protocol (not rejected rows) unless Protocol approved; 600-line minimality cap" "0 2r 1 1 0 0 2 0 0" \
+  "$ap_f1 $ap_f2 $ap_a1 $ap_a1e $ap_a2 $ap_a3 $ap_sz1"
 rm -rf "$T"
 echo "failures: $fails"; [ "$fails" = 0 ]
