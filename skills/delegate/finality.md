@@ -12,33 +12,19 @@ The prompt below, filled by role (`finality` step 2 sends PHASE A to mappers; st
 ```
 Run a FINALITY PASS on <FEATURE / PATHS>.
 
-The feature evolved through many design changes — added-to, patched, revised — which is exactly
-how code reaches the state where the next person wants to rewrite it from scratch. I want the
-opposite outcome: converge it NOW to the final state that will need no rewrite. That cannot be
-done by lazily shuffling code around. Do it in three phases:
+This feature drifted through many patches and risks needing a rewrite. Converge it NOW to the final state that needs no rewrite, in three phases:
 
 PHASE A — MAP.
-Build a knowledge graph of the ENTIRE feature, line by line. It is tedious work; do it anyway.
-Map the subsystems using one shared node schema; the orchestrator assigns mapper agents.
+Build a line-by-line knowledge graph of the ENTIRE feature across subsystems using one shared node schema; the orchestrator assigns mapper agents.
 Subsystem: <name and paths>
-- For EVERY file: its role and why it is a separate file.
-- For EVERY function/class/constant (internal ones too):
+- For EVERY file: its role and why it is separate.
+- For EVERY function/class/constant (internals too):
   - purpose (what it decides, not its name paraphrased);
-  - inputs/outputs;
-  - state it reads/writes;
-  - invariants it relies on and maintains;
-  - call/data edges by module path (cross-subsystem edges especially);
-  - failure behavior;
-  - cognitive-complexity flags (deep nesting, mode flags, implicit protocols, state machines
-    spread across functions);
-  - and ACCRETION SCARS with line refs — vestigial parameters, generality nothing uses, shapes
-    visibly patched across design revisions, concepts duplicated across files, names that no
-    longer match behavior, comments contradicting code, seams that exist only for history.
-- Each mapper ends with:
-  - the subsystem's true concept list (the few ideas everything else elaborates),
-  - hidden couplings,
-  - its heaviest cognitive-load points ranked,
-  - and rewrite-from-scratch observations.
+  - inputs/outputs, state read/written, invariants relied on and maintained;
+  - call/data edges by module path (cross-subsystem edges especially), failure behavior;
+  - cognitive-complexity flags (deep nesting, mode flags, implicit protocols, distributed state machines);
+  - ACCRETION SCARS with line refs (vestigial params, unused generality, patched shapes, duplicated concepts, mismatched names, contradicting comments, historical seams).
+- Each mapper ends with: the core concepts (the few ideas that explain the rest of the subsystem), hidden couplings, heaviest cognitive-load points ranked, and rewrite-from-scratch notes.
 Mappers are read-only; graphs are artifacts.
 
 PHASE B — IMAGINE.
@@ -101,26 +87,13 @@ discard any falsified candidate, and decide among remaining eligible candidates 
 if none survives, report the blocking constraints and stop (or bring an unresolvable product fork to the
 maintainer/user).
 Design pressures:
-(1) every module must be able to STATE the reason for its complexity ("essential because
-    <specific reality>") or be collapsed — complexity that cannot name its reason is accidental;
-(2) terminology is part of the design — one small documented vocabulary, functions readable by a
-    maintainer who has not built this domain;
-(3) separate the STABLE CORE from the BRITTLE EDGES — quarantine anything depending on
-    third-party internals or version pins behind a small named interface so the core survives
-    churn (build only the seam needed to quarantine that present dependency, not a hypothetical
-    consumer);
-(4) no speculative fixes, and specifically NO PHANTOM HOLES FROM PARTIAL READS — a hole claim is only valid
-    AGAINST THE WHOLE GRAPH (or, when Phase B runs alone, every actual entry point and layer in the traced
-    code):
-    - the finder must name the layer that SHOULD own the behavior,
-    - look up in the full map or trace whether any layer DOES own it,
-    - and only an empty search is a hole.
-    A hole that survives must also have a plausible trigger; otherwise it is a documented
-    accepted contract;
+(1) every module must state why its complexity is essential ("essential because <specific reality>") or be collapsed;
+(2) one small documented vocabulary, readable by a maintainer new to this domain;
+(3) quarantine brittle third-party/version edges behind a small seam (only for present dependencies, never hypothetical ones);
+(4) NO PHANTOM HOLES FROM PARTIAL READS — name the layer that should handle the behavior, check the full map (or trace every entry point across layers when Phase A was skipped), drop the finding if any layer handles it, else provide a plausible trigger or document it as accepted;
 (5) keep cognitive complexity low;
-(6) every corrective mechanism in the graph or trace passes the PROMISE test — name the promise it
-    enforces and whether anyone deliberately chose it (for a fresh design, the invariant that justifies it);
-    mechanisms whose promise lives only in themselves and their tests are accretion candidates for the plan.
+(6) every corrective mechanism passes the PROMISE test — name the promise and who chose it (for fresh designs, the justifying invariant); flag mechanisms for removal when only their own code and tests imply the promise;
+(7) NO UNASKED PROTOCOL/STATE ESCALATION — never invent a new wire protocol, query param, HTTP endpoint/header, server-side parking/state machine, or cross-tab lock to avoid an edge-case difference vs `main` without explicit user approval (`GENUINE-FORK: protocol:`).
 Output (written to each converger's assigned report path): the rated candidates table (including required
 baselines), `SIMPLER:` lines, the pinnacle architecture (or blocking limits), and a numbered plan (behavior-
 preserving refactors for an existing feature; implementation and verification steps for a fresh design).
