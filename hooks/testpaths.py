@@ -5,7 +5,7 @@ pytest's conftest.py, and *_test.* (Go, pytest). A POSIX ERE that Python's re re
 has no \\w."""
 TESTS = r'(^|/)(tests?|__tests__|e2e|specs?|[A-Za-z0-9_.-]*_tests?)/|\.(test|spec)\.|(^|/)\.test[A-Za-z-]*\.|(^|/)test[A-Z_-][^/]*$|(^|/)conftest\.py$|_test\.[A-Za-z]+$'
 # The test files named as a spec, which `Unit specs: restricted` counts: a test directory also holds helpers, apps and configs
-SPECS = r'\.(test|spec)\.[^/]*$|(^|/)test_[^/]*\.py$|_(test|spec)\.[A-Za-z]+$|(^|/)__tests__/'
+SPECS = r'\.(test|spec)\.[cm]?[jt]sx?$|(^|/)test_[^/]*\.py$|_(test|spec)\.[A-Za-z]+$|(^|/)__tests__/'
 # What is no code, for the finality counter and pr-steps small's line count: tests, docs, lockfiles and changesets
 NOT_CODE = TESTS + r'|(^|/)docs?/|\.mdx?$|lock\.(json|yaml)$|\.lock$|(^|/)\.changeset/'
 # Build output: a dist/ path segment (a committed build bundle), plus what generated() finds marked in .gitattributes

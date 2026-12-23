@@ -6731,7 +6731,7 @@ r_spec_mod_ok=$(bg 'git add src/extra.spec.ts && git commit -m "expand spec" -m 
 r_spec_shrink=$(bg 'git add src/extra.spec.ts && git commit -m "trim spec"' "$GQ")
 git -C "$GQ" reset -q
 mkdir -p "$GQ/test/live-oracle" "$GQ/test/app" "$GQ/test/live-bench" "$GQ/tests" "$GQ/spec" "$GQ/src/__tests__"
-for f in test/live-oracle/oracle.ts test/app/package.json test/app/vite.config.ts test/app/.gitignore test/live-bench/latency.ts test/test-utils.ts src/a.test.ts tests/test_x.py spec/foo_spec.rb src/__tests__/b.ts; do echo x > "$GQ/$f"; done
+for f in test/live-oracle/oracle.ts test/app/package.json test/app/vite.config.ts test/app/.gitignore test/live-bench/latency.ts test/test-utils.ts test/tsconfig.spec.json src/a.test.ts tests/test_x.py spec/foo_spec.rb src/__tests__/b.ts; do echo x > "$GQ/$f"; done
 r_nonspec=$(bg 'git add test && git commit -m "add e2e app and bench"' "$GQ")
 git -C "$GQ" reset -q
 r_named=$(bg 'git add src/a.test.ts tests/test_x.py spec/foo_spec.rb src/__tests__/b.ts && git commit -m "add specs"' "$GQ"); c_named=$(grep -c 'unit spec(s) spec/foo_spec.rb, src/__tests__/b.ts, src/a.test.ts, tests/test_x.py:' "$T/err")
