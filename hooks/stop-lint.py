@@ -526,7 +526,7 @@ if not child and last:
                   "never 'not a regression'. Fix/track it in scope.md or name the PR/issue, or state explicitly that it is outside this goal.", file=sys.stderr)
             sys.exit(2)
     # A self-admitted symptom patch or deferred root fix isn't a stopping point (code §Root cause, rules step 1)
-    plain_prose = re.sub(r'`[^`\n]*`', '', plain_last)
+    own_words = report.authored(plain_last)
     SYMPTOM_ADMIT = re.compile(
         r"\b(?:(?:I|we)\s+(?:did(?:n't| not)\s+fix(?:\s+\w+){0,3}\s+at\s+the\s+root|"
         r"(?:still\s+)?(?:patched|fixed)\s+the\s+symptom|"
@@ -536,7 +536,7 @@ if not child and last:
         re.I,
     )
     FIX_CITED = re.compile(r"\b(?:fixed|reverted|replaced|removed|landed)\s+in\s+[0-9a-f]{7,40}\b", re.I)
-    if (m := SYMPTOM_ADMIT.search(plain_prose)) and not FIX_CITED.search(plain_last):
+    if (m := SYMPTOM_ADMIT.search(own_words)) and not FIX_CITED.search(plain_last):
         print(f"Your reply admits leaving a symptom patch or unfixed root cause ({m.group(0)!r}) without citing a fixing commit: "
               "fix the producer at the root now (code §Root cause) and cancel stale runs on the broken head instead of deferring (mergeworthy:rules step 1).", file=sys.stderr)
         sys.exit(2)
@@ -551,7 +551,7 @@ if not child and last:
         re.search(r"nitedani/mergeworthy#\d+|github\.com/nitedani/mergeworthy/issues/\d+", plain_last, re.I)
         or any(re.search(r'(?:^|/)(?:AGENTS\.md|CLAUDE\.md|always-on\.md|skills/|hooks/)', p) for p in facts.edited)
     )
-    if facts.opened_rules and not steward.is_steward(d.get('session_id'), cwd_d) and (m := SELF_EXCUSE.search(plain_prose)) and not RULE_ACTION:
+    if facts.opened_rules and not steward.is_steward(d.get('session_id'), cwd_d) and (m := SELF_EXCUSE.search(own_words)) and not RULE_ACTION:
         print(f"Your reply waves off a failure after opening mergeworthy:rules ({m.group(0)!r}) without filing an issue on nitedani/mergeworthy or fixing a rule file: "
               "trace why no gate caught it and open an issue on nitedani/mergeworthy for the steward (mergeworthy:rules step 2).", file=sys.stderr)
         sys.exit(2)

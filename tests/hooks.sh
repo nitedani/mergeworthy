@@ -7018,6 +7018,8 @@ rc_s1e=$(grep -c 'code §Root cause' "$T/slrc.err")
 rc_s2=$(sl_rc "I patched the symptom in 401de3c9, fixed in 9a8b7c6d.")
 rc_s3=$(sl_rc $'> I patched the symptom\n\nslopzero v7 patched the symptom in 401de3c9.')
 rc_s4=$(sl_rc $'> I patched the symptom\n\nYes, I patched the symptom.')
+rc_q1=$(sl_rc '   - `stop-lint` now blocks ending a turn on a first-person admission of leaving a symptom patch / unfixed root cause (e.g., *"I didn'"'"'t fix it at the root"*, *"I patched the symptom"*) unless a fixing commit SHA is cited.')
+rc_q2=$(sl_rc '   - Tracks `opened_rules` and blocks non-steward sessions from waving off a failure as *"my own shortcut, not a broken plugin / missing rule"* without linking a `nitedani/mergeworthy` issue or editing a rule file.' 1)
 rc_r1=$(sl_rc "That was my own shortcut, not a broken plugin or missing rule." 1)
 rc_r1e=$(grep -c 'mergeworthy:rules step 2' "$T/slrc.err")
 rc_r2=$(sl_rc "That was my own shortcut, not a missing rule. Filed nitedani/mergeworthy#401." 1)
@@ -7050,5 +7052,6 @@ PY
 )
 check "root-cause & rules gates: stop-lint symptom-patch & rules self-excuse, pre-design-gate session work-folder fallback, steward CORRECTION" "2 1 0 0 2 2 1 0 0 0 2 1 0 0 5 0" \
   "$rc_s1 $rc_s1e $rc_s2 $rc_s3 $rc_s4 $rc_r1 $rc_r1e $rc_r2 $rc_r3 $rc_r4 $rc_dg1 $rc_dg1e $rc_dg2 $rc_dg3 $rc_stw"
+check "a report quoting a symptom admission or a waved-off failure passes" "0 0" "$rc_q1 $rc_q2"
 rm -rf "$T"
 echo "failures: $fails"; [ "$fails" = 0 ]
