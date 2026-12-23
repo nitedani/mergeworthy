@@ -111,14 +111,14 @@ def bind(d, id):
 
 def start(d, approach=None):
     """The id a proof pr-steps records at d goes under, bound there: its change's, or a new one's, as for a preflight (no approach) once that
-    change landed: only then, as a gate asking it would refuse a branch moved onto its base before its first commit. Exits when approach is
-    the newest of another open change."""
-    id = bound_change(d)
+    change landed: only then, as a gate asking it would refuse a branch moved onto its base before its first commit; old records (old_id) hold no
+    HEAD to tell that by, so their first proof stays with them. Exits when approach is the newest of another open change."""
+    id, own = bound_change(d), bound(place(d))
     if approach and (other := change_of(approach)) not in ('', id) and is_open(other):
         sys.exit(f"{approach} is the approach of change {other}, which is still open: to work on that change, `pr-steps join {approach}` on a branch of its own; "
                  "a change of its own names an approach file of its own")
-    if not id or not approach and landed(d, id): id = secrets.token_hex(8)
-    if bound(place(d)) != id: bind(d, id)
+    if not id or own and not approach and landed(d, id): id = secrets.token_hex(8)
+    if own != id: bind(d, id)
     return id
 
 
