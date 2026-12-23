@@ -257,9 +257,9 @@ told = re.sub(r'`[^`\n]*`', '', own_brief)  # a form the brief quotes in backtic
 HTML = set('a b base body br code div em footer form h1 h2 h3 head header html i img input li link main meta nav ol p path pre script section span strong style svg table td template title tr ul'.split())
 unfilled = {}
 for t in sorted(glob.glob(os.path.join(tdir, '*.md'))):
-    for line in '\n'.join(inner for _, _, inner in fence_spans(open(t).read())).splitlines():
-        code = [m.span() for m in re.finditer(r'`[^`]*`', line)]
-        for m in re.finditer(r'<([^<>\n]+)>', line):
+    for para in re.split(r'\n\s*\n', '\n\n'.join(inner for _, _, inner in fence_spans(open(t).read()))):  # a backticked form may wrap onto the next line
+        code = [m.span() for m in re.finditer(r'`[^`]*`', para)]
+        for m in re.finditer(r'<([^<>\n]+)>', para):
             if m[1] not in HTML and m[0] in told and not any(a <= m.start() and m.end() <= b for a, b in code):
                 unfilled.setdefault(m[0], []).append(os.path.basename(t))
 if unfilled:

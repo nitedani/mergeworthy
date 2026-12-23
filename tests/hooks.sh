@@ -263,6 +263,9 @@ check "BLOCK: a recommendation to ship what prevents a named regression passes; 
 w21=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or B) require HTTP/2; I recommend C; '"$CITE")
 w22=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or B) require HTTP/2; I recommend A; regression: C, forced by src/transport.ts:42 (HTTP/1.1 requires one RTT)')
 w23=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or B) require HTTP/2; I recommend B, or A if HTTP/2 is unavailable; '"$CITE")
+qf1=$(wf $'GENUINE-FORK: unranked: A) keep the log text "slower than main", or B) reword it; I recommend B; regression: none')
+qf2=$(wf $'GENUINE-FORK: unranked: A) keep the slower log text, or B) reword it; I recommend B; regression: none')
+check "BLOCK: a cost word in a fork line that declares no regression; one in quotes there passes" "0 2c" "$qf1 $qf2"
 check "BLOCK: a pick or a declared label that names no listed option, and a pick that is no bare label (falls back to the declared one)" "2n 2l 2n" "$w21 $w22 $w23"
 w37=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or B) switch to HTTP/2; I recommend B; if HTTP/2 is unavailable I recommend A; '"$CITE")
 w37b=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or B) switch to HTTP/2; I recommend B; '"$CITE")
@@ -2494,6 +2497,9 @@ check "a design, review or research launch that reads the thread record passes w
 check "BLOCK: a brief with a template's placeholder unfilled, naming it and its template" "2 1" "$(ag "$T" $'Verify the slice.\n- try the edges: <the slice\'s risky edges>, each Recurring misses line' review) $(grep -c "<the slice's risky edges> (delegate/verifier.md)" "$T/err")"
 check "BLOCK: a slot of a template's code block indented in a list item (delegate/SKILL.md's reviewer launch)" "2 1" "$(ag "$T" $'Review the diff.\n{"target": {"options": {"<its effort option>": "high"}}}' review) $(grep -c '<its effort option> (delegate/SKILL.md)' "$T/err")"
 check "a filled brief passes with the paste-in rules (their <work folder>), an output form in backticks and a quoted HTML tag" 0 "$(ag "$T" "$(printf 'Verify the slice: try the edges: the abort path.\nFinal message: the gates as `<command> -> exit <code>`; check the <head> tags.\n'; cat "$R/skills/delegate/agent.md")" review)"
+FC=$(sed -n '/^CONVERGE: only now/,/^preserving refactors/p' "$R/skills/delegate/finality.md")
+check "a converger brief pasting finality.md's CONVERGE text verbatim passes, its wrapped output forms included; BLOCK: the same brief with a slot of its own left" "0 2 1" \
+  "$(ag "$T" "You are a converger."$'\n'"$FC" research) $(ag "$T" $'Run a FINALITY PASS on <FEATURE / PATHS>.\n'"$FC" research) $(grep -c '^<' "$T/err")"
 check "a brief quoting a line format in backticks that holds a template's slot passes (a format, not a slot)" 0 "$(ag "$T" 'Check each `PROMISED <thread>: <what> (<draft>)` line in proposals-open.md.' review)"
 mkdir -p "$T/mem"; printf 'Next: the brief may say (git diff <base>...<head SHA>) in a quoted ruling.\n' > "$T/mem/memory.md"; printf 'Summarize %s into the digest.\n' "$T/mem/memory.md" > "$T/mem/memory-brief-1.md"
 check "an input file the brief names (memory.md quoting <head SHA>) is not scanned for slots; the brief file still is" "0 2" "$(ag "$T" "Follow $T/mem/memory-brief-1.md" research) $(printf 'Sort it (git diff <base>...<head SHA>).\n' > "$T/mem/sort-brief.md"; ag "$T" "Follow $T/mem/sort-brief.md" review)"
@@ -7024,7 +7030,10 @@ print(json.dumps({"type":"assistant","message":{"content":[{"type":"text","text"
 rc_s1=$(sl_rc "No, honestly I didn't fix it at the root yet because I patched the symptom.")
 rc_s1e=$(grep -c 'code §Root cause' "$T/slrc.err")
 rc_s2=$(sl_rc "I patched the symptom in 401de3c9, fixed in 9a8b7c6d.")
-rc_s3=$(sl_rc "> I patched the symptom\n\nslopzero v7 patched the symptom in 401de3c9.")
+rc_s3=$(sl_rc $'> I patched the symptom\n\nslopzero v7 patched the symptom in 401de3c9.')
+rc_s4=$(sl_rc $'> I patched the symptom\n\nYes, I patched the symptom.')
+rc_q1=$(sl_rc '   - `stop-lint` now blocks ending a turn on a first-person admission of leaving a symptom patch / unfixed root cause (e.g., *"I didn'"'"'t fix it at the root"*, *"I patched the symptom"*) unless a fixing commit SHA is cited.')
+rc_q2=$(sl_rc '   - Tracks `opened_rules` and blocks non-steward sessions from waving off a failure as *"my own shortcut, not a broken plugin / missing rule"* without linking a `nitedani/mergeworthy` issue or editing a rule file.' 1)
 rc_r1=$(sl_rc "That was my own shortcut, not a broken plugin or missing rule." 1)
 rc_r1e=$(grep -c 'mergeworthy:rules step 2' "$T/slrc.err")
 rc_r2=$(sl_rc "That was my own shortcut, not a missing rule. Filed nitedani/mergeworthy#401." 1)
@@ -7055,8 +7064,9 @@ m = importlib.util.module_from_spec(spec); loader.exec_module(m)
 print(sum(bool(m.CORRECTION.search(s)) for s in ("really?", "again?", "you patched the symptom", "fix it at the root", "is the plugin setup broken?")), int(bool(m.CORRECTION.search("looks good"))))
 PY
 )
-check "root-cause & rules gates: stop-lint symptom-patch & rules self-excuse, pre-design-gate session work-folder fallback, steward CORRECTION" "2 1 0 0 2 1 0 0 0 2 1 0 0 5 0" \
-  "$rc_s1 $rc_s1e $rc_s2 $rc_s3 $rc_r1 $rc_r1e $rc_r2 $rc_r3 $rc_r4 $rc_dg1 $rc_dg1e $rc_dg2 $rc_dg3 $rc_stw"
+check "root-cause & rules gates: stop-lint symptom-patch & rules self-excuse, pre-design-gate session work-folder fallback, steward CORRECTION" "2 1 0 0 2 2 1 0 0 0 2 1 0 0 5 0" \
+  "$rc_s1 $rc_s1e $rc_s2 $rc_s3 $rc_s4 $rc_r1 $rc_r1e $rc_r2 $rc_r3 $rc_r4 $rc_dg1 $rc_dg1e $rc_dg2 $rc_dg3 $rc_stw"
+check "a report quoting a symptom admission or a waved-off failure passes" "0 0" "$rc_q1 $rc_q2"
 # ---------- anti-protocol-bloat gates: protocol: fork reason, pr-steps approach protocol gate, 600-line minimality cap ----------
 ap_f1=$(wf $'GENUINE-FORK: protocol: A) keep minimal split (6 cold HTTP/1.1 streams serialize), or B) add Park-and-Claim; I recommend A; regression: A, forced by src/http.ts:42 (HTTP/1.1 6-connection cap)')
 ap_f2=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with its p50 regression, or B) require HTTP/2; I recommend A; regression: A, forced by src/http.ts:42 (HTTP/1.1 RTT)')

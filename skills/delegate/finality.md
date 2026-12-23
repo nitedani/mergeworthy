@@ -87,7 +87,7 @@ discard any falsified candidate, and decide among remaining eligible candidates 
 if none survives, report the blocking constraints and stop (or bring an unresolvable product fork to the
 maintainer/user).
 Design pressures:
-(1) every module must state why its complexity is essential ("essential because <specific reality>") or be collapsed;
+(1) every module must state why its complexity is essential (`essential because <specific reality>`) or be collapsed;
 (2) one small documented vocabulary, readable by a maintainer new to this domain;
 (3) quarantine brittle third-party/version edges behind a small seam (only for present dependencies, never hypothetical ones);
 (4) NO PHANTOM HOLES FROM PARTIAL READS — name the layer that should handle the behavior, check the full map (or trace every entry point across layers when Phase A was skipped), drop the finding if any layer handles it, else provide a plausible trigger or document it as accepted;

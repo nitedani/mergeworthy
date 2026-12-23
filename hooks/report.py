@@ -5,10 +5,13 @@ import re
 from post_words import uncoded
 
 
+QUOTED = r'"[^"\n]*"|[“„][^”\n]*”'
+
+
 def authored(message):
     """The message without code, quotes and quoted lines: the agent's own words."""
     # quoted words are someone else's (a user's "should I ...?", a banned phrase being discussed): not an offer
-    return re.sub(r'`[^`\n]*`|"[^"\n]*"|[“„][^”\n]*”|^>[^\n]*$', ' ', uncoded(message, lambda block: ' '), flags=re.M)
+    return re.sub(rf'`[^`\n]*`|{QUOTED}|^>[^\n]*$', ' ', uncoded(message, lambda block: ' '), flags=re.M)
 
 
 # An offer, or a hand-back of work the agent can do or wait for itself ("tell me when to re-check CI", "nothing will notify me", "waiting on your OK before pushing")
@@ -40,18 +43,16 @@ def unchecked(message):
 
 
 def offer(message): return re.search(OFFER, re.sub(r'[*_]+', '', authored(message)), re.I | re.M)  # **OK** is still OK
-def forks(text): return {re.sub(r'\W+', ' ', f).strip().lower() for f in re.findall(r'^GENUINE-FORK:(.*)$', text, re.M)}
+FORK_LINE = re.compile(r'^GENUINE-FORK:(.*)$', re.M)
+def forks(text): return {re.sub(r'\W+', ' ', f).strip().lower() for f in FORK_LINE.findall(text)}
 # The reasons a fork is the user's to decide (always-on: Do, don't offer); each GENUINE-FORK line opens with one and a colon
 FORK_REASONS = ('irreversible', 'money', 'credentials', 'global setting', 'maintainer', 'unranked', 'protocol')
-def fork_lines(text): return re.findall(r'^GENUINE-FORK:(.*)$', uncoded(text, lambda block: ' '), re.M)  # a quoted one in code asks nothing
+def fork_lines(text): return FORK_LINE.findall(uncoded(text, lambda block: ' '))  # a quoted one in code asks nothing
 def unreasoned_forks(text): return [f.strip() for f in fork_lines(text) if not re.match(rf"\s*(?:{'|'.join(FORK_REASONS)}):", f, re.I)]
 _DASHES = str.maketrans({'\u2010': '-', '\u2011': '-', '\u2012': '-', '\u2013': '-', '\u2014': '-', '\u2015': '-', '\u2212': '-'})
 def _norm(text):
     text = text.translate(_DASHES)
     return re.sub(r'[*_`]+', '', text)
-
-def _unquote(text):
-    return re.sub(r'"[^"\n]*"|[“„][^”\n]*”', ' ', text)
 
 _WITHIN_SPREAD = re.compile(r"\bwithin\s+(?:run-to-run\s+)?(?:spread|noise)\b", re.I)
 _NON_SRC_EXT = {'md', 'markdown', 'txt', 'log', 'json', 'yaml', 'yml', 'toml', 'csv', 'svg', 'png', 'jpg', 'jpeg', 'webp',
@@ -116,7 +117,7 @@ def fork_regression(fork):
     'missing_evidence' (forced by no source path:line), 'unlisted' (a declared label no option has), 'unresolved' (no bare
     `I recommend <label>;` naming a listed option), 'recommends_regression' (it picks the declared label) or 'stray_cost' (a cost
     word outside the declared option; a `none` line declares none)."""
-    f = _unquote(_norm(fork))
+    f = re.sub(QUOTED, ' ', _norm(fork))
     field = _FIELD.search(f)
     if not field: return 'undeclared', None
     rest = f[:field.start()]
@@ -143,7 +144,7 @@ def regression_prose(text):
     each quoted with the sentence that states it first."""
     if not _COST.search(text): return []
     bad, before = [], ''
-    prose = re.sub(r'^GENUINE-FORK:.*$', ' ', text, flags=re.M)
+    prose = FORK_LINE.sub(' ', text)
     prose = re.sub(r'`((?:origin/)?(?:main|base|upstream))`', r'\1', prose)  # a backticked place is still a place
     for sentence in filter(str.strip, re.split(SENTENCE, _norm(authored(prose)))):
         stance = _STANCE.search(sentence)
