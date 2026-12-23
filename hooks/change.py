@@ -1,6 +1,6 @@
 """A change: one would-be PR, under an id bin/pr-steps mints. Its proofs are the lines of ~/.claude/pr-steps/change.<id>: `preflight` and
-`approach` (pr-steps) and `bound`, one per branch or checkout that took it on, each with the HEAD it was made at, and `built` (pre-agent-dedupe). A branch
-names its change, and the HEAD it was bound at, in the clone's git config (branch.<b>.mwchange, branch.<b>.mwtip), which git moves with a
+`approach` (pr-steps) and `bound`, one per join and per proof, each with the HEAD it was made at, and `built` (pre-agent-dedupe). A branch
+names its change, and the HEAD of its last join or proof, in the clone's git config (branch.<b>.mwchange, branch.<b>.mwtip), which git moves with a
 rename and deletes with the branch; a detached checkout names them in its own git directory, except in a rebase, which detaches HEAD but
 works on its branch. No branch name, upstream or commit says which change a checkout works on."""
 import fcntl, glob, hashlib, os, re, secrets, subprocess, sys, time
@@ -25,7 +25,7 @@ def rebasing(gitdir):
 
 
 def bound(at, key='mwchange'):
-    """What the place at keeps under key, or '': mwchange, its change's id, or mwtip, the HEAD it was bound to that change at."""
+    """What the place at keeps under key, or '': mwchange, its change's id, or mwtip, the HEAD of its last join or proof."""
     root, name = at
     if name: return git(root, 'config', '--local', '--get', f'branch.{name}.{key}')
     file = os.path.join(root, key)
@@ -92,12 +92,11 @@ def is_open(id):
     return False
 
 
-def landed(d, id):
-    """Whether the work change id had at d is all in base_ref: its branch's tip is in it, and is neither the commit the branch was bound at nor
-    one the change's preflight or approach was recorded at."""
+def landed(d):
+    """Whether the work at d is all in base_ref: its branch's tip is in it, and is not the commit of the branch's last join or proof."""
     at, base = place(d), base_ref(d)
     head = git(d, 'rev-parse', f'refs/heads/{at[1]}' if at[1] else 'HEAD')
-    return bool(base) and head != bound(at, 'mwtip') and not any(head in r for r in proofs(id) if r[0] in ('preflight', 'approach')) and \
+    return bool(base) and head != bound(at, 'mwtip') and \
         subprocess.run(['git', '-C', d, 'merge-base', '--is-ancestor', head, base], capture_output=True).returncode == 0
 
 
@@ -116,7 +115,7 @@ def now():
 
 
 def bind(d, id):
-    """Makes the place at d name change id."""
+    """Makes the place at d name change id, at its HEAD."""
     root, name = place(d)
     head = git(d, 'rev-parse', '-q', '--verify', 'HEAD') or '-'
     for key, value in (('mwchange', id), ('mwtip', head)):
@@ -134,8 +133,8 @@ def start(d, approach=None):
     if approach and (other := change_of(approach)) not in ('', id) and is_open(other):
         sys.exit(f"{approach} is the approach of change {other}, which is still open: to work on that change, `pr-steps join {approach}` on a branch of its own; "
                  "a change of its own names an approach file of its own")
-    if not id or own and not approach and landed(d, id): id = secrets.token_hex(8)
-    if own != id: bind(d, id)
+    if not id or own and not approach and landed(d): id = secrets.token_hex(8)
+    bind(d, id)
     return id
 
 
@@ -145,7 +144,7 @@ def join(d, approach):
         sys.exit(f"no change's newest approach is {approach}: `pr-steps approach {approach}` in the change's own checkout records it")
     if (own := bound(place(d))) not in ('', id):
         sys.exit(f"{title(d)} already works on change {own}: join {id} from a new branch (`git switch -c <name>`)")
-    if own != id: bind(d, id)
+    bind(d, id)
     return id
 
 

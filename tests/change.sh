@@ -83,18 +83,22 @@ check "main keeps its change's proofs across a push; its next preflight starts a
 check "a preflight again before any commit, or on unlanded work, stays on the change" "0 0" \
   "$(app "$C" m2; pre "$C"; edit "$C") $(git -C "$C" commit -q --allow-empty -m more; pre "$C"; edit "$C")"
 for helper in kept removed; do
-  app "$C" "$helper"; git -C "$C" commit -q --allow-empty -m "$helper"; git -C "$C" worktree add -q -b "impl/$helper" "$T/$helper" main; steps "$T/$helper" join "$T/$helper.md" >/dev/null; git -C "$C" push -q origin main
+  app "$C" "$helper"; git -C "$C" commit -q --allow-empty -m "$helper"; git -C "$C" worktree add -q -b "impl/$helper" "$T/$helper" main; steps "$T/$helper" join "$T/$helper.md" >/dev/null; pre "$T/$helper"; git -C "$C" push -q origin main
   [ $helper = kept ] || { git -C "$C" worktree remove "$T/$helper"; git -C "$C" branch -q -D "impl/$helper"; }
   was=$(git -C "$C" config branch.main.mwchange)
-  check "BLOCK: a preflight on landed work starts a new change though a helper, its worktree $helper, joined the old one at its last commit" "2 2 1" \
+  check "BLOCK: a preflight on landed work starts a new change though a helper, its worktree $helper, joined the old one and ran its preflight at its last commit" "2 2 1" \
     "$(pre "$C"; edit "$C") $(commit "$C") $([ "$was" = "$(git -C "$C" config branch.main.mwchange)" ]; echo $?)"
 done
+git -C "$C" commit -q --allow-empty -m early; git -C "$C" push -q origin main; app "$C" early; pre "$C"
+check "an approach recorded on landed work before its preflight stays with it" "0 0" "$(edit "$C") $(commit "$C")"
 clone s; git -C "$C" switch -q -c pr; pre "$C"; app "$C" newer; id=$(git -C "$C" config branch.pr.mwchange)
 git -C "$C" switch -q main; git -C "$C" commit -q --allow-empty -m next; git -C "$C" push -q origin main
 git -C "$C" worktree add -q -b impl/s "$T/s1" origin/main; git -C "$C" worktree add -q --detach "$T/s2" origin/main
 for h in s1 s2; do steps "$T/$h" join "$T/newer.md" >/dev/null; done; git -C "$C" branch -q -m impl/s impl/renamed
 check "a helper that joined on a newer base, its branch renamed or none, stays on the change at its own preflight" "0 0 1 0 0 1" \
   "$(for h in s1 s2; do steps "$T/$h" preflight 'none, because CLI' > "$T/pre"; edit "$T/$h"; commit "$T/$h"; grep -c "for change $id" "$T/pre"; done | xargs)"
+git -C "$T/s1" commit -q --allow-empty -m half; git -C "$T/s1" push -q origin HEAD:main; steps "$T/s1" join "$T/newer.md" >/dev/null; pre "$T/s1"
+check "a helper that joins its change again once its work landed stays on it at its next preflight" "0 0" "$(edit "$T/s1") $(commit "$T/s1")"
 
 # records from before changes had ids: a branch's own name still finds them, its upstream's never
 clone f; old() { python3 -c 'import hashlib,os,sys; print(os.path.expanduser("~/.claude/pr-steps/")+sys.argv[2]+"."+hashlib.sha256((os.path.realpath(sys.argv[1]+"/.git")+"\n"+sys.argv[3]).encode()).hexdigest()[:40])' "$C" "$1" "$2"; }
