@@ -8,8 +8,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import failclosed, gh_common
 import shellcmd
 from shellcmd import parse, segments, prog, script, opt, api_call, field_name, TEXT_FREE, discussion_post, discussion_thread_of, names_discussion_mutation, env_of, origin, plain_create, PLAIN, new_post_drafts, lint_kind, no_instructions_read, by_agent, written_files, ssh_remote, git_argv, git_globals, operands, unquoted, GUARDED, _nested, Unseen, Where
-from records import branch_record, clone_root, commit_file, missing, no_approach, no_preflight, rows, STORE
-import drift, own_actions, review_launch, steward, post_words, testpaths, threads_file, transcript_facts, work_folder
+from records import clone_root, commit_file, rows, STORE
+import change, drift, own_actions, review_launch, steward, post_words, testpaths, threads_file, transcript_facts, work_folder
 from owner_ask import ASKED_FOR, asks, reply
 from t3_tasks import under_t3, typed
 def missing_steps(d, head=None):
@@ -27,9 +27,7 @@ def missing_steps(d, head=None):
     kinds = {r[0] for r in rows(rec)}
     kinds |= {'fresh'} if 'review' in kinds else set()  # records made before the six steps
     kinds |= {'shape'} if {'loopb', 'refactor'} <= kinds else set()  # records made before the shape pass
-    # the approach is chosen once per PR: recorded per repo and branch
-    approach = missing(d, ['approach']) if head else []
-    return head, approach + [k for k in ('verify', 'shape', 'reverify', 'fresh', 'gates') if k not in kinds]
+    return head, [k for k in ('verify', 'shape', 'reverify', 'fresh', 'gates') if k not in kinds]
 
 def check_union(d, repo, num, base=None, branch=None, head=None):
     """Two ready PRs (MRs) of ours that change one file can each pass alone and break their base merged (#188): each other open, non-draft
@@ -1173,9 +1171,9 @@ def need_approach(d, what, branch=None):
     or updates an open one; branch defaults to the checked-out one."""
     if not clone_root(d):
         block(f"{what} runs from the branch's checkout, so its approach record can be checked")
-    if missing(d, ['approach'], branch):
+    if change.missing(d, ['approach'], branch):
         block(f"{branch or 'this branch'} has no approach record: rate the approaches before building it and opening its PR or MR (mergeworthy:pull-request step 5), "
-              f"then `pr-steps approach <work folder>/approach.md`, before {what}")
+              f"then `pr-steps approach <work folder>/approach.md` (`pr-steps join <its approach.md>` for work on a change that has one), before {what}")
 
 def opened_branch(a, options=(), fields=()):
     """The branch a PR or MR create with arguments a opens from, as it names it (the last of options, or a head= or source_branch= field
@@ -1282,10 +1280,10 @@ def mr_target(a, run_dir):
 
 NEED_DRAFT ="post from a draft file (--body-file /abs/drafts/<name>.md, -F body=@/abs/drafts/<name>.md or --input) that passed the gate"
 
-def recorded(step, after, repo):
-    """Whether a `pr-steps <step> ...` this command ran and && proved passed (Seg.after) wrote that record of repo's branch."""
-    rec = branch_record(repo, step)
-    return any(records.get(id(a)) == rec for a in after)
+def recorded(step, stmts, repo):
+    """Whether one of stmts, the ids of statements this command runs, is a `pr-steps` that proves step for the branch checked out at repo."""
+    at = change.place(repo)
+    return any(step in kinds and where == at for kinds, where in (records[s] for s in stmts if s in records))
 
 def ps_by_pid(a):
     """Whether ps arguments a select only by PID or parent PID (-p, -q, --pid, --ppid, --quick-pid, p, q, a bare PID list). ps(1) adds the processes of
@@ -1439,10 +1437,10 @@ def check(t, has_cd):
         if sub in ('commit', 'push') and repo:
             check_steward(repo)
         if sub == 'commit' and repo is not None and os.path.isdir(repo):  # in a folder this hook can't resolve (`cd "$(mktemp -d)"`), a commit stays local
-            for step, missing in (('preflight', no_preflight), ('approach', no_approach)):
-                if not recorded(step, after, repo) and (why := missing(repo, shellcmd.transcript(d))):
+            for step in ('preflight', 'approach'):
+                if not recorded(step, map(id, after), repo) and (why := change.waits(repo, [step])):
                     block(why + (f" This check runs before the line does, so the line's own `pr-steps {step}` counts only when the commit needs it to pass: "
-                                 "join them with `&&`, with no `;`, `||` or pipe on the record" if branch_record(repo, step) in records.values() else ''))
+                                 "join them with `&&`, with no `;`, `||` or pipe on the record" if recorded(step, records, repo) else ''))
             check_commit_identity(overrides, repo)
             check_commit_trailer(repo, rest)
             idx_env = {**os.environ, 'GIT_INDEX_FILE': index_copy(repo)}
@@ -1518,7 +1516,7 @@ def check(t, has_cd):
                     if pr['isDraft'] or push_before_gates(pr['url']): continue
                     sha = pr['sha'] or block(f"this push's commit for {pr['url']} can't be told, so its records can't be checked: push a branch or a sha written out")
                     if (missing := missing_steps(repo, sha)[1]):
-                        block(f"{pr['url']} is out of draft and its pushed commit {sha[:10]} has no pr-steps {', '.join(missing)} record (approach: pull-request step 5, once per branch): run converge's pipeline on it first (each step ends with its `pr-steps <step> <output>`), or `gh pr ready --undo` while it converges")
+                        block(f"{pr['url']} is out of draft and its pushed commit {sha[:10]} has no pr-steps {', '.join(missing)} record: run converge's pipeline on it first (each step ends with its `pr-steps <step> <output>`), or `gh pr ready --undo` while it converges")
                     if m := re.match(r'https://(?:github\.com/(.+)/pull|([^/]+/.+?)/-/merge_requests)/(\d+)$', pr['url'] or ''):
                         check_union(repo, m[1] or m[2], m[3], head=sha)
             own['PUSHED_HEADS'] += [sha for sha, _, _ in heads if sha]
@@ -1582,7 +1580,7 @@ def check(t, has_cd):
         check_pr_size(known(run_dir), rhead, eff_base, eff_repo)
         check_ui_shots(p, eff_repo, pr_num, known(run_dir), rhead, eff_base)
         head, missing = missing_steps(known(run_dir), rhead)
-        if missing:
+        if missing := change.missing(known(run_dir), ['approach']) + missing:
             block(f"HEAD {head[:10]} has no pr-steps {', '.join(missing)} record: run those steps of mergeworthy:converge's pipeline on the final HEAD, each ending with `pr-steps <step> <its output>` (again after a base merge)")
         check_sloplint(known(run_dir), eff_repo, head, eff_base)
         if ready[0]:  # no GitLab project: nothing to list
@@ -1746,11 +1744,15 @@ if any(prog(x)[:1] and os.path.basename(prog(x)[0]) == 'gate-pass' for x in segs
 clones = {}  # folder: the repo it was cloned from, for a `git clone` in this command
 worktrees = set()  # the folders a `git worktree add` in this command makes
 launches = []  # the review outputs of the reviewers this command starts (check)
-records = {}  # each `pr-steps approach|preflight ...` walked so far, by its statement (Seg.stmt): the record it writes
+records = {}  # each `pr-steps preflight|approach|join ...` walked so far, by its statement's id (Seg.stmt): the kinds it proves, and for which branch (change.place)
 for s in where.walk(segs):
     run_dir, has_cd = where.dir or None, where.moved
-    if run_dir is not None and (a := script(prog(s)))[:1] and os.path.basename(a[0]) == 'pr-steps' and a[1:2] in (['approach'], ['preflight']) and a[2:]:
-        records[id(s.stmt)] = branch_record(run_dir, a[1])
+    if run_dir is not None and (a := script(prog(s)))[:1] and os.path.basename(a[0]) == 'pr-steps' and a[1:2] in (['approach'], ['preflight'], ['join']) and a[2:]:
+        kinds = {a[1]}
+        if a[1] == 'join':
+            approach = os.path.join(run_dir, os.path.expanduser(where.expand(a[2])))
+            kinds = change.proof_kinds(change.change_of(approach))
+        records[id(s.stmt)] = kinds, change.place(run_dir)
     for kind, f, base, src in shellcmd.makes(prog(s), where):
         if kind == 'clone' and not repo_of(clones.get(f, '')): clones[f] = src if repo_of(src) else os.path.join(base, src)  # local only when every source is
         if kind == 'worktree': worktrees.add(f)
