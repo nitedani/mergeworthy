@@ -92,6 +92,8 @@ git -C "$C" switch -q open; pre "$C"; git -C "$C" branch -q -m moved
 check "the branch's next record binds it, so they follow a rename" 0 "$(edit "$C")"
 for b in nopre local; do echo "approach $(plan "old-$b") 2026-12-01T00:00:00Z contract: 2" > "$(old approach $b)"; done
 git -C "$C" switch -q -c nopre main; check "BLOCK: an implementer launched on an old approach with no preflight" 2 "$(launch "$C" "$T/old-nopre.md")"
+echo "approach $(plan old-here) 2026-12-01T00:00:00Z contract: 2" > "$(old approach here)"; git -C "$C" switch -q -c here main
+check "BLOCK: the same when the brief says \"this checkout\" and the launcher works in it" 2 "$(python3 -c 'import json,sys; print(json.dumps({"tool_name":"Agent","cwd":sys.argv[1],"tool_input":{"prompt":"You implement the fix in this checkout.\nApproach: "+sys.argv[2],"description":"impl here"}}))' "$C" "$T/old-here.md" | python3 "$R/hooks/pre-agent-dedupe.py" 2>"$T/err" >/dev/null; echo $?)"
 git -C "$C" switch -q -c local main; git -C "$C" remote remove origin; check "in a clone with no remote it launches without one" 0 "$(launch "$C" "$T/old-local.md")"
 clone g; echo "approach $(plan old-first) 2026-12-01T00:00:00Z contract: 2" > "$(old approach first)"; git -C "$C" switch -q -c first
 check "a first preflight at the base keeps the old approach, and the change can be joined by it" "0 1" "$(pre "$C"; edit "$C") $(steps "$C" join "$T/old-first.md" | grep -c 'joined change')"

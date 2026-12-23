@@ -448,7 +448,7 @@ for pf in sorted({os.path.expanduser('~/.mergeworthy/projects/' + r + '.md') for
         sys.stderr.write(f"BLOCKED: {pf}'s `## Agents` says `Implementer: {imp[1]}`: launch this implementer on {targets(imp[1])} (delegate step 2).\n")
         refused()
 approach = brief_approach() if k.builds else None
-if approach and change.owed(approach[0], L.checkouts) and not change.newest(approach[0], 'preflight'):
+if approach and change.owed(approach[0], L.checkouts or [req.cwd]) and not change.newest(approach[0], 'preflight'):  # no checkout named: the launcher's own
     sys.stderr.write("BLOCKED: the change this brief builds has no `pr-steps preflight` record (mergeworthy:pull-request step 2), so its implementer couldn't edit or commit: "
                      f"in the PR branch's checkout, {change.HOW['preflight']}, then launch again\n")
     refused()
