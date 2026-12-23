@@ -439,7 +439,7 @@ def pr_merge_base(d, head, base_ref, repo):
     return base
 
 def check_pr_size(d, head, base_ref=None, repo=None):
-    """Block taking a PR out of draft past 100 changed non-generated files or 2500 changed (added + deleted) non-test, non-docs lines unless this checkout's scope.md carries a `Size waiver:` citing the user's words."""
+    """Block taking a PR out of draft past 100 changed non-generated files or 2500 changed (added + deleted) non-test, non-docs lines (600 when scope.md records a user minimality ask) unless this checkout's scope.md carries a `Size waiver:` citing the user's words."""
     if not (base := pr_merge_base(d, head, base_ref, repo)): return
     ns = subprocess.run(['git', '-C', d, '-c', 'core.quotePath=false', 'diff', '--numstat', base, head], capture_output=True, text=True).stdout.splitlines()
     paths = [l.split('\t', 2)[2] for l in ns if l.count('\t') >= 2]
@@ -447,12 +447,15 @@ def check_pr_size(d, head, base_ref=None, repo=None):
     not_code = re.compile(testpaths.NOT_CODE)
     files = [p for p in paths if p not in gen]
     prod = sum(int(parts[0]) + int(parts[1]) for l in ns if len(parts := l.split('\t', 2)) >= 3 and parts[0] != '-' and parts[2] not in gen and not not_code.search(parts[2]))
-    if len(files) <= 100 and prod <= 2500: return
     wf = work_folder.task_of(d)
-    if wf and os.path.isfile(sf := os.path.join(wf, 'scope.md')) and re.search(r'^\s*[-*]?\s*Size waiver:\s*\S', open(sf, errors='replace').read(), re.M | re.I):
+    scope = open(sf, errors='replace').read() if wf and os.path.isfile(sf := os.path.join(wf, 'scope.md')) else ''
+    limit = 600 if re.search(r'\b(?:minimal|bloat[- ]?free|no bloat|keep (?:it|the pr) (?:small|minimal|lean))\b', scope, re.I) else 2500
+    if len(files) <= 100 and prod <= limit: return
+    if scope and re.search(r'^\s*[-*]?\s*Size waiver:\s*\S', scope, re.M | re.I):
         return
-    block(f"this PR changes {len(files)} files and {prod} changed (added + deleted) non-test, non-docs lines (limits: 100 files, 2500 lines; CodeRabbit skips >150 files): "
-          "split it into reviewable PRs, or record the user's approval as `Size waiver: <user's words>` in this checkout's scope.md (code §Shape that gets merged)")
+    why = " (scope.md records a user minimality ask)" if limit == 600 else ""
+    block(f"this PR changes {len(files)} files and {prod} changed (added + deleted) non-test, non-docs lines (limits: 100 files, {limit} lines{why}; CodeRabbit skips >150 files): "
+          "split or strip unasked machinery, or record the user's approval as `Size waiver: <user's words>` in this checkout's scope.md (code §Shape that gets merged)")
 
 RENDERING = re.compile(r'\.(?:tsx|jsx|vue|svelte|astro|html|css|scss|sass|less)$', re.I)
 def check_ui_shots(p, repo, num, d, head, base_ref):

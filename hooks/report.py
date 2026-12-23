@@ -42,7 +42,7 @@ def unchecked(message):
 def offer(message): return re.search(OFFER, re.sub(r'[*_]+', '', authored(message)), re.I | re.M)  # **OK** is still OK
 def forks(text): return {re.sub(r'\W+', ' ', f).strip().lower() for f in re.findall(r'^GENUINE-FORK:(.*)$', text, re.M)}
 # The reasons a fork is the user's to decide (always-on: Do, don't offer); each GENUINE-FORK line opens with one and a colon
-FORK_REASONS = ('irreversible', 'money', 'credentials', 'global setting', 'maintainer', 'unranked')
+FORK_REASONS = ('irreversible', 'money', 'credentials', 'global setting', 'maintainer', 'unranked', 'protocol')
 def fork_lines(text): return re.findall(r'^GENUINE-FORK:(.*)$', uncoded(text, lambda block: ' '), re.M)  # a quoted one in code asks nothing
 def unreasoned_forks(text): return [f.strip() for f in fork_lines(text) if not re.match(rf"\s*(?:{'|'.join(FORK_REASONS)}):", f, re.I)]
 _DASHES = str.maketrans({'\u2010': '-', '\u2011': '-', '\u2012': '-', '\u2013': '-', '\u2014': '-', '\u2015': '-', '\u2212': '-'})
@@ -128,7 +128,7 @@ def fork_regression(fork):
     if not declared: return 'unlisted', None
     pick = _PICK.fullmatch(clause)
     if not pick or pick[1].lower() not in {option[1].lower() for option in options}: return 'unresolved', None
-    if pick[1].lower() == field[2].lower(): return 'recommends_regression', None
+    if pick[1].lower() == field[2].lower() and not re.match(r'\s*protocol:', listed, re.I): return 'recommends_regression', None
     end = min([option.start() for option in options if option.start() > declared.start()] + [len(listed)])
     if word := _COST.search(listed[:declared.start()] + ' ' + listed[end:]): return 'stray_cost', word[0]
 def regression_forks(text): return [(f.strip(), *bad) for f in fork_lines(text) if (bad := fork_regression(f))]

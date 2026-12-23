@@ -22,7 +22,7 @@ Read with git at the pinned SHAs; run specs only in your own worktree under <wor
 Step 1, cut what shouldn't exist. Check every line of code §Checklist. Each finding: path:line, the checklist line, its disposition, its price in lines, and the exact change for behavior-preserving ones.
 - Code and docs that disagree: code §Docs are a claim.
 - Docs, a README or JSDoc in the diff: docs steps 2–3 (the right page, the minimum, the siblings' shape and length).
-- Each finding must earn its diff (code §Earn every line). Each project-file line the diff breaks is a finding that quotes it.
+- Each finding must earn its diff (code §Earn every line). Each project-file line the diff breaks is a finding that quotes it. Flag any unasked wire protocol, query param, HTTP endpoint/header, server state or cross-tab lock (even if `approach.md` picked it) as `DELETE-NOW` or `OWNER-DECISION`.
 - When the change follows a reference (a design, a mockup, another project): compare every screen and interaction the reference shows with the head.
 - When the change is to a methodology (skills, prompts, hooks): check that every named mechanism survived, and fail any compressed into generic prose.
 - A closure claim without a tree, lane or capture you observed yourself stays open.
