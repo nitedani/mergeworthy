@@ -65,14 +65,14 @@ def change_of(approach, among=None):
     return max(found)[1] if found else ''
 
 
-def roots(id):
-    """The git directories of the clones change id was bound in."""
-    return {' '.join(r[1:-2]) for r in proofs(id) if r[0] == 'bound'}
+def bindings(id):
+    """(git directory of the clone, HEAD) of each place change id was bound at."""
+    return {(' '.join(r[1:-2]), r[-1]) for r in proofs(id) if r[0] == 'bound'}
 
 
 def is_open(id):
     """Whether a branch or a detached checkout still names change id."""
-    for root in roots(id):
+    for root in {root for root, _ in bindings(id)}:
         names = git(root, 'config', '--local', '--get-regexp', r'^branch\..*\.mwchange$').split()
         slots = glob.glob(glob.escape(root) + '/mwchange') + glob.glob(glob.escape(root) + '/worktrees/*/mwchange')
         if id in names or any(open(s).read() == id for s in slots): return True
@@ -86,9 +86,9 @@ def landed(d, id):
         subprocess.run(['git', '-C', d, 'merge-base', '--is-ancestor', head, base], capture_output=True).returncode == 0
 
 
-def owed(id):
-    """Whether change id can become a PR (records.owes) from a clone it was bound in."""
-    return any(owes(root) for root in roots(id))
+def owed(id, checkouts):
+    """Whether change id can become a PR (records.owes) from where it was bound; for old records (old_id), bound nowhere, from one of checkouts."""
+    return any(owes(d, head) for d, head in bindings(id) or [(d, 'HEAD') for d in checkouts])
 
 
 def built(id, approach_time):

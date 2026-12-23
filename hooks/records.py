@@ -46,15 +46,15 @@ def base_ref(d):
                  if subprocess.run(['git', '-C', d, 'rev-parse', '-q', '--verify', r + '^{commit}'], capture_output=True).returncode == 0), None)
 
 
-def owes(d):
-    """Whether work in the checkout at d can become a PR, and so owes its preflight and approach: not with no remote or only
-    gist.github.com ones, nor on a branch sharing no history with base_ref, such as one holding a PR's screenshots. With a
+def owes(d, head='HEAD'):
+    """Whether work on commit head of the checkout at d can become a PR, and so owes its preflight and approach: not with no remote or only
+    gist.github.com ones, nor on one sharing no history with base_ref, such as one holding a PR's screenshots. With a
     remote whose base_ref is unknown, it owes."""
     urls = subprocess.run(['git', '-C', d, 'remote', '-v'], capture_output=True, text=True).stdout.split()[1::3]
     if all(GIST.search(u) for u in urls):
         return False
     base = base_ref(d)
-    return not base or subprocess.run(['git', '-C', d, 'merge-base', 'HEAD', base], capture_output=True).returncode != 1
+    return not base or subprocess.run(['git', '-C', d, 'merge-base', head, base], capture_output=True).returncode != 1
 
 
 def unknown_base(path):

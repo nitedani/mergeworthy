@@ -46,6 +46,8 @@ check "BLOCK: an implementer launched on a change with no preflight, naming what
 git -C "$C" worktree add -q -b impl/half "$T/half" main; steps "$T/half" join "$T/half.md" >/dev/null
 check "BLOCK: its helper waits for the preflight alone" "2 1 0" "$(edit "$T/half") $(grep -c 'no `pr-steps preflight` record' "$T/err") $(grep -c 'pr-steps join' "$T/err")"
 pre "$C"; check "the parent's preflight reaches the helper, and the launch passes" "0 0" "$(edit "$T/half") $(launch "$C" "$T/half.md")"
+git -C "$C" worktree add -q -b topic "$T/topic" main; app "$T/topic" topic; git -C "$C" switch -q --orphan shots; git -C "$C" commit -q --allow-empty -m pics
+check "BLOCK: the same for a linked worktree's change, while the main worktree is on a branch that shares no history" 2 "$(launch "$T/topic" "$T/topic.md")"
 
 # the branch's name is no identity
 clone c; git -C "$C" switch -q -c feat; pre "$C"; app "$C" feat; git -C "$C" commit -q --allow-empty -m f; git -C "$C" push -q origin feat
@@ -79,5 +81,8 @@ git -C "$C" switch -q -c tracking origin/main; check "BLOCK: a branch tracking m
 steps "$C" join "$T/old-open.md" >/dev/null; check "a helper joins them" 0 "$(edit "$C")"
 git -C "$C" switch -q open; pre "$C"; git -C "$C" branch -q -m moved
 check "the branch's next record binds it, so they follow a rename" 0 "$(edit "$C")"
+for b in nopre local; do echo "approach $(plan "old-$b") 2026-12-01T00:00:00Z contract: 2" > "$(old approach $b)"; done
+git -C "$C" switch -q -c nopre main; check "BLOCK: an implementer launched on an old approach with no preflight" 2 "$(launch "$C" "$T/old-nopre.md")"
+git -C "$C" switch -q -c local main; git -C "$C" remote remove origin; check "in a clone with no remote it launches without one" 0 "$(launch "$C" "$T/old-local.md")"
 
 echo "failures: $fails"; [ "$fails" = 0 ]
