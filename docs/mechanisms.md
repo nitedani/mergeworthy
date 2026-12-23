@@ -187,7 +187,7 @@ It parses the whole command with mvdan/sh, the parser of `shfmt` (`hooks/shellcm
 - `kill` of a running agent's process: stop an agent through its task, after reading its status;
 - a foreground wait loop (`until`/`while` with `sleep`) by the main session: a subagent waits for its own run, which its result reports;
 - a bare `git stash`;
-- in a repo whose project file has `Unit specs: restricted` under `## Tests`, a non-merge `git commit` adding or net-expanding (`added > deleted` staged lines) a non-e2e unit spec (a file named `*.test.*`, `*.spec.*`, `test_*`/`test-*` code or `*_test.*`; other files in a test directory don't count) unless the commit message or this checkout's `scope.md` holds `Unit-spec: <path> — <why>` (requiring a non-empty reason after `—`, `–`, `--`, `-` or `:`);
+- in a repo whose project file has `Unit specs: restricted` under `## Tests`, a non-merge `git commit` adding or net-expanding (`added > deleted` staged lines) a non-e2e unit spec (a file named `*.test.*`, `*.spec.*`, `test_*.py`, `*_test.*` or `*_spec.*`, or any file under `__tests__/`; other files in a test directory don't count) unless the commit message or this checkout's `scope.md` holds `Unit-spec: <path> — <why>` (requiring a non-empty reason after `—`, `–`, `--`, `-` or `:`);
 - `git bisect run` in a linked worktree unless its command unsets `GIT_DIR` (`env -u GIT_DIR -u GIT_WORK_TREE` or `unset GIT_DIR`, #153);
 - launching a test suite (`cargo test`, `vitest`, `jest`, `pytest`, `playwright`, `test-e2e`, `pnpm test`) when `/proc/meminfo` shows `MemAvailable` below `MERGEWORTHY_MIN_FREE_MEM_PCT` (default `10`, #284);
 - a force-push without a pinned lease;

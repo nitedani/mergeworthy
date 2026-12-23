@@ -6730,11 +6730,11 @@ r_spec_mod_ok=$(bg 'git add src/extra.spec.ts && git commit -m "expand spec" -m 
 : > "$GQ/src/extra.spec.ts"
 r_spec_shrink=$(bg 'git add src/extra.spec.ts && git commit -m "trim spec"' "$GQ")
 git -C "$GQ" reset -q
-mkdir -p "$GQ/test/live-oracle" "$GQ/test/app" "$GQ/test/live-bench" "$GQ/tests"
-for f in test/live-oracle/oracle.ts test/app/package.json test/app/vite.config.ts test/app/.gitignore test/live-bench/latency.ts src/a.test.ts tests/test_x.py; do echo x > "$GQ/$f"; done
+mkdir -p "$GQ/test/live-oracle" "$GQ/test/app" "$GQ/test/live-bench" "$GQ/tests" "$GQ/spec" "$GQ/src/__tests__"
+for f in test/live-oracle/oracle.ts test/app/package.json test/app/vite.config.ts test/app/.gitignore test/live-bench/latency.ts test/test-utils.ts src/a.test.ts tests/test_x.py spec/foo_spec.rb src/__tests__/b.ts; do echo x > "$GQ/$f"; done
 r_nonspec=$(bg 'git add test && git commit -m "add e2e app and bench"' "$GQ")
 git -C "$GQ" reset -q
-r_named=$(bg 'git add src/a.test.ts tests/test_x.py && git commit -m "add specs"' "$GQ"); c_named=$(grep -c 'unit spec(s) src/a.test.ts, tests/test_x.py:' "$T/err")
+r_named=$(bg 'git add src/a.test.ts tests/test_x.py spec/foo_spec.rb src/__tests__/b.ts && git commit -m "add specs"' "$GQ"); c_named=$(grep -c 'unit spec(s) spec/foo_spec.rb, src/__tests__/b.ts, src/a.test.ts, tests/test_x.py:' "$T/err")
 git -C "$GQ" reset -q
 check "pre-bash-guard: Unit specs: restricted counts files named as specs, not every file in a test directory" "0 2 1" "$r_nonspec $r_named $c_named"
 rm -rf "$WFQ"
