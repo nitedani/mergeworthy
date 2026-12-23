@@ -101,8 +101,8 @@ discard any falsified candidate, and decide among remaining eligible candidates 
 if none survives, report the blocking constraints and stop (or bring an unresolvable product fork to the
 maintainer/user).
 Design pressures:
-(1) every module must be able to STATE the reason for its complexity ("essential because
-    <specific reality>") or be collapsed — complexity that cannot name its reason is accidental;
+(1) every module must be able to STATE the reason for its complexity (`essential because
+    <specific reality>`) or be collapsed — complexity that cannot name its reason is accidental;
 (2) terminology is part of the design — one small documented vocabulary, functions readable by a
     maintainer who has not built this domain;
 (3) separate the STABLE CORE from the BRITTLE EDGES — quarantine anything depending on
