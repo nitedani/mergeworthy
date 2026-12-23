@@ -573,7 +573,7 @@ def checkin_due():
     open(f, 'w').write(str(time.time()))
     return True
 if (os.environ.get('MERGEWORTHY_STOP_CHECKIN', 'on') != 'off' and may_wait and not child and not active
-        and not re.search(r'^GENUINE-FORK:.*\Z', last.rstrip(), re.M) and not (facts.fork_waits.keys() & sent() if t3_tasks.under_t3() else facts.fork_waits) and not steward.pending(d.get('session_id')) and checkin_due()):
+        and not report.FORK_LINE.match(last.rstrip().rpartition('\n')[2]) and not (facts.fork_waits.keys() & sent() if t3_tasks.under_t3() else facts.fork_waits) and not steward.pending(d.get('session_id')) and checkin_due()):
     print("Before you stop, check once: is there work the user asked for, or that the "
           "critical path needs, that you could start now? Is anything waiting on you (a reply owed, red CI, a finished agent's result "
           "to read, a dependency that landed)? If so, do it now, or brief a subagent for it. Otherwise reply with one short line "

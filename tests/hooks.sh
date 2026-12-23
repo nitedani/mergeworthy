@@ -263,6 +263,9 @@ check "BLOCK: a recommendation to ship what prevents a named regression passes; 
 w21=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or B) require HTTP/2; I recommend C; '"$CITE")
 w22=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or B) require HTTP/2; I recommend A; regression: C, forced by src/transport.ts:42 (HTTP/1.1 requires one RTT)')
 w23=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or B) require HTTP/2; I recommend B, or A if HTTP/2 is unavailable; '"$CITE")
+qf1=$(wf $'GENUINE-FORK: unranked: A) keep the log text "slower than main", or B) reword it; I recommend B; regression: none')
+qf2=$(wf $'GENUINE-FORK: unranked: A) keep the slower log text, or B) reword it; I recommend B; regression: none')
+check "BLOCK: a cost word in a fork line that declares no regression; one in quotes there passes" "0 2c" "$qf1 $qf2"
 check "BLOCK: a pick or a declared label that names no listed option, and a pick that is no bare label (falls back to the declared one)" "2n 2l 2n" "$w21 $w22 $w23"
 w37=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or B) switch to HTTP/2; I recommend B; if HTTP/2 is unavailable I recommend A; '"$CITE")
 w37b=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with the p50 regression, or B) switch to HTTP/2; I recommend B; '"$CITE")
