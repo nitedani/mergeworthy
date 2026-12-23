@@ -49,10 +49,14 @@ def proofs(id):
     return [r for kind in ('preflight', 'approach', 'change') for r in rows(os.path.join(STORE, f'{kind}.{id}'))]
 
 
+def proof_kinds(id):
+    """The kinds of the lines of change id; none for ''."""
+    return {r[0] for r in proofs(id)} if id else set()
+
+
 def missing(d, kinds, branch=None):
     """Those of kinds (preflight, approach) that the change of branch, by default the one checked out at d, has no proof of; all of them with no change."""
-    id = bound_change(d, branch)
-    have = {r[0] for r in proofs(id)} if id else ()
+    have = proof_kinds(bound_change(d, branch))
     return [k for k in kinds if k not in have]
 
 

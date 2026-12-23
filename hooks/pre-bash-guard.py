@@ -1748,7 +1748,10 @@ records = {}  # each `pr-steps preflight|approach|join ...` walked so far, by it
 for s in where.walk(segs):
     run_dir, has_cd = where.dir or None, where.moved
     if run_dir is not None and (a := script(prog(s)))[:1] and os.path.basename(a[0]) == 'pr-steps' and a[1:2] in (['approach'], ['preflight'], ['join']) and a[2:]:
-        kinds = {r[0] for r in change.proofs(change.change_of(os.path.join(run_dir, os.path.expanduser(where.expand(a[2])))))} if a[1] == 'join' else {a[1]}
+        kinds = {a[1]}
+        if a[1] == 'join':
+            approach = os.path.join(run_dir, os.path.expanduser(where.expand(a[2])))
+            kinds = change.proof_kinds(change.change_of(approach))
         records[id(s.stmt)] = kinds, change.place(run_dir)
     for kind, f, base, src in shellcmd.makes(prog(s), where):
         if kind == 'clone' and not repo_of(clones.get(f, '')): clones[f] = src if repo_of(src) else os.path.join(base, src)  # local only when every source is
