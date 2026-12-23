@@ -86,5 +86,16 @@ git -C "$C" switch -q -c nopre main; check "BLOCK: an implementer launched on an
 git -C "$C" switch -q -c local main; git -C "$C" remote remove origin; check "in a clone with no remote it launches without one" 0 "$(launch "$C" "$T/old-local.md")"
 clone g; echo "approach $(plan old-first) 2026-12-01T00:00:00Z contract: 2" > "$(old approach first)"; git -C "$C" switch -q -c first
 check "a first preflight at the base keeps the old approach, and the change can be joined by it" "0 1" "$(pre "$C"; edit "$C") $(steps "$C" join "$T/old-first.md" | grep -c 'joined change')"
+# a launch admitted by the hook of before then, whose pending record names the approach's record file, registers after the update
+clone h; echo "approach $(plan old-pending) 2026-12-01T00:00:00Z contract: 2" > "$(old approach main)"; pre "$C"
+j=$(python3 -c 'import json,sys; print(json.dumps({"tool_name":"Agent","cwd":sys.argv[1],"tool_input":{"prompt":f"You implement the fix in {sys.argv[1]}.\nApproach: {sys.argv[2]}","description":"impl pending"}}))' "$C" "$T/old-pending.md")
+python3 "$R/hooks/pre-agent-dedupe.py" <<<"$j" 2>/dev/null
+python3 - "$(old approach main)" "$HOME"/.claude/agent-jobs-launch/* <<'EOP'
+import json, sys
+for f in sys.argv[2:]:
+    r = json.load(open(f))
+    if 'impl pending' in r['key']: r['approach'][0] = sys.argv[1]; json.dump(r, open(f, 'w'))
+EOP
+check "its build counts against the change" "0 1" "$(python3 "$R/hooks/pre-agent-dedupe.py" register <<<"$j" 2>/dev/null; echo $?) $(grep -c '^built 2026-12-01T00:00:00Z ' "$(old change main)")"
 
 echo "failures: $fails"; [ "$fails" = 0 ]

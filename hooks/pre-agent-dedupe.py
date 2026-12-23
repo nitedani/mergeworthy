@@ -145,6 +145,8 @@ def register_launch():
             try: rec = json.load(open(pre)); launched = rec['launched']; ran_memory = rec.get('memory', k.refresh); os.remove(pre)
             except (OSError, ValueError, KeyError, TypeError): rec, launched = {}, time.time()
             approach = (rec['approach'] if 'approach' in rec else brief_approach(strict=False)) if k.builds else None
+            # TODO: remove on 2027-01-22: a launch admitted before changes had ids holds the path of its record, approach.<old_id>
+            if approach: approach = [os.path.basename(approach[0]).removeprefix('approach.'), approach[1]]
             json.dump({'key': key, 'started': time.time(), 'launched': launched, 'brief': req.task, 'role': req.role, 'worktrees': L.worktrees, 'refresh': bool(ran_memory),
                        'driver': cur_drv, 'session': req.session, 'transcript': req.transcript, 'handle': agent_jobs.handle(req.response),
                        'approach': approach and approach[0]}, open(job_file, 'w'))
