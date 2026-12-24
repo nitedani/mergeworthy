@@ -123,39 +123,18 @@ if [ "$step" = approach ]; then
   [ "$rating" -ge 7 ] || { echo "the chosen approach is rated $rating: 6 or below is not ready to build (pull-request step 5); find a better candidate or stop" >&2; exit 1; }
   grep -Eq '^[[:space:]*>-]*Shared assumption:[*]*[[:space:]]+[^[:space:]]+[[:space:]]+[^[:space:]]+' "$out" || { echo "$out has no line 'Shared assumption: <what every other candidate takes for granted>', which one candidate drops (pull-request §Rating)" >&2; exit 1; }
   grep -Eq '^[[:space:]*>-]*Probe:[*]*[[:space:]]+[^[:space:]].*[[:space:]]->[[:space:]]*[^[:space:]]' "$out" || { echo "$out has no line 'Probe: <the run that tried to break the shared assumption> -> <its result>': run one before Chosen (pull-request step 5)" >&2; exit 1; }
-  # Block unasked wire-protocol / server-state / cross-tab coordination machinery in Chosen unless Basis or scope.md explicitly approves it
-  python3 - "$out" "$chosen" "$basis" "$(dirname "$(realpath "$0")")/../hooks" <<'EOF' || exit 1
-import os, re, sys
-out, chosen, basis, hooks = sys.argv[1:5]
-if not basis.startswith('request:'): sys.exit(0)
-text = open(out, errors='replace').read()
-if re.search(r'^\s*[-*]?\s*Protocol approved:\s*\S', text, re.M | re.I): sys.exit(0)
-sys.path.insert(0, hooks)
-import work_folder
-wf = work_folder.task_of('.')
-if wf and os.path.isfile(sf := os.path.join(wf, 'scope.md')) and re.search(r'^\s*[-*]?\s*Protocol approved:\s*\S', open(sf, errors='replace').read(), re.M | re.I):
-    sys.exit(0)
-chosen_l = chosen.lower()
-kept = []
-for l in text.splitlines():
-    if l.lstrip().startswith('|'):
-        cells = [c.strip() for c in l.strip().strip('|').split('|')]
-        if len(cells) >= 3 and re.fullmatch(r'([0-9]|10)(/10)?', cells[1]):
-            if cells[0].lower() == chosen_l: kept.append(l)
-            continue
-    kept.append(l)
-PROTO = re.compile(
-    r"(?:\?_[a-z]\w*=|\b(?:park[- ]and[- ]claim|claim\s+(?:endpoint|POST|request|route)|"
-    r"server-side\s+(?:park\w*|staging|session\s+state)|"
-    r"new\s+(?:wire|network)\s+protocol|new\s+(?:HTTP\s+)?(?:endpoint|header|query\s+param(?:eter)?|route)|"
-    r"navigator\.locks|BroadcastChannel|cross-tab\s+(?:lock|coord\w*)|"
-    r"client-side\s+(?:slot|lock)\s+coord\w*)\b)",
-    re.I,
-)
-m = PROTO.search('\n'.join(kept))
-if m and not PROTO.search(basis):
-    sys.exit(f"{out}: chosen approach introduces unasked wire/protocol/coordination machinery ({m.group(0)!r}) not named in Basis: or approved in scope.md ('Protocol approved: <user's words>'). Ask the user first via GENUINE-FORK: protocol: before adding unasked protocol, server state, or coordination layers (code §Shape that gets merged, always-on: Do, don't offer).")
-EOF
+  # every surface the change adds is declared with the user's ask for it; one with no ask waits for an approval naming it in the work folder's scope.md
+  surface=$(sed -En 's/^[[:space:]*>-]*New surface:[*]*[[:space:]]+([^[:space:]](.*[^[:space:]])?)[[:space:]]*$/\1/p' "$out")
+  [ -n "$surface" ] || { echo "$out has no line 'New surface: none', or 'New surface: <each surface the change adds that users or other code see>, asked: \"<the user's words>\"' (code §Shape that gets merged)" >&2; exit 1; }
+  unasked=$(printf '%s\n' "$surface" | grep -Eiv '^none([^[:alnum:]_-].*)?$|[^[:alnum:]_-]asked:[[:space:]]*"[[:space:]]*[^"[:space:]].*"$' || true)
+  if [ -n "$unasked" ]; then
+    wf=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import work_folder; print(work_folder.task_of(".") or "")' "$(dirname "$(realpath "$0")")/../hooks")
+    # the surface each approval names: its field before the user's quoted words
+    approved=$([ -z "$wf" ] || sed -En 's/^[[:space:]]*([-*][[:space:]]*(\[[ xX]\][[:space:]]*)?)?Protocol approved:[[:space:]]*([^"]*[^[:space:],"])[[:space:]]*,[[:space:]]*".*$/\3/Ip' "$wf/scope.md" 2>/dev/null || true)
+    while IFS= read -r it; do
+      grep -Fixq -- "$it" <<< "$approved" || { echo "$out: 'New surface: $it' has no ask: drop it, end the line with ', asked: \"<the user's words>\"', or ask the user (GENUINE-FORK: protocol:) and record their yes as 'Protocol approved: $it, \"<user's words>\"' in the work folder's scope.md (code §Shape that gets merged)" >&2; exit 1; }
+    done <<< "$unasked"
+  fi
   # the contract is the one this session's loaded skills follow (session-start's record): a session on v1's catalog, or one
   # with no record, still records loopb and refactor, so its branch gets no `contract: 2`
   catalog=$(cut -d' ' -f2 ~/.mergeworthy/sessions/"$(basename "${CLAUDE_CODE_SESSION_ID:-${ANTIGRAVITY_CONVERSATION_ID:-none}}")" 2>/dev/null || true)
@@ -408,8 +387,7 @@ for l in ns:
         else: ua += a; ud += d; un += (1 if f in added else 0)
     elif not not_code_re.search(f):
         pa += a; pd += d
-warn = " [WARNING: >600 prod lines — verify no unasked protocol/state bloat]" if (pa + pd) > 600 else ""
-print(f"diff budget: prod +{pa}/-{pd}, unit-specs +{ua}/-{ud} ({un} new), e2e +{ea}/-{ed}{warn}")
+print(f"diff budget: prod +{pa}/-{pd}, unit-specs +{ua}/-{ud} ({un} new), e2e +{ea}/-{ed}")
 EOF
 }
 # The lines between two trees, a binary, mode or empty file counting one
