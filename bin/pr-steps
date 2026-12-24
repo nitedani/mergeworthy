@@ -170,7 +170,12 @@ sha=$(git rev-parse HEAD)
 # the PR's own base, its parent branch when it is stacked: what the branch changes is measured from it
 pbase() {
   local pb; pb=$(gh pr view --json baseRefName -q .baseRefName 2>/dev/null || true)
-  git merge-base HEAD "${pb:+origin/$pb}" 2>/dev/null || git merge-base HEAD "$(git symbolic-ref -q --short refs/remotes/origin/HEAD || echo origin/main)" 2>/dev/null || true
+  if [ -n "$pb" ]; then
+    git merge-base HEAD "origin/$pb" 2>/dev/null && return 0
+    git merge-base HEAD "upstream/$pb" 2>/dev/null && return 0
+    git merge-base HEAD "$pb" 2>/dev/null && return 0
+  fi
+  git merge-base HEAD "$(git symbolic-ref -q --short refs/remotes/origin/HEAD || echo origin/main)" 2>/dev/null || true
 }
 # drift_note <step>: the step's note on $sha, its kind once and a finality's plan line; the repo's notes.rewriteRef gets the drift ref beside
 # any value it has, which is what makes an amend or a rebase copy the note. A note it can't write exits, recording nothing
@@ -596,9 +601,10 @@ EOF
     bad=$( { printf '%s\n' "$gl" | grep -Ei '(^|[ /:])(test|tests|e2e|vitest|jest|playwright|mocha|pytest|bun test)([ :/-]|$)' | grep -Ev '\(([1-9][0-9]*) (tests?|projects?|files?|words)\)$'
              printf '%s\n' "$gl" | grep -E '\(0+ (tests?|projects?|files?|words)\)$'; } | head -n3 || true)
     [ -z "$bad" ] || { echo "a test gate in $out has no '(N tests)' with N > 0, so it may have run nothing (code §Gates); a type check ends with '(N projects)', a lint or format check with '(N files)', a gate that counts words with '(N words)'; the wanted line: '<command> -> exit 0 (<N> tests)': $bad" >&2; exit 1; }
-    # project-file Hot paths: need the base-vs-head benchmark in gates.log (#322); project-file Runtimes: need parity
-    if [ "$step" = gates ] && [ -n "$base" ]; then
-      python3 - "$out" "$base" "$(dirname "$(realpath "$0")")/../hooks" <<'EOF' || exit 1
+    # project-file Hot paths: need the base-vs-head benchmark in gates.log (#322); diff against stacked PR base (#404)
+    if [ "$step" = gates ]; then
+      gbase=$(pbase); gbase=${gbase:-$base}
+      [ -z "$gbase" ] || python3 - "$out" "$gbase" "$(dirname "$(realpath "$0")")/../hooks" <<'EOF' || exit 1
 import fnmatch, os, pathlib, re, subprocess, sys
 out, base, hooks = sys.argv[1], sys.argv[2], sys.argv[3]
 sys.path.insert(0, hooks)

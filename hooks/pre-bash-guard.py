@@ -3,7 +3,7 @@
 Checks each simple command separately (shellcmd.parse: chains, substitutions, `bash -c`; heredoc bodies and quoted text are data).
 It fails closed: a command it can't parse, a record it can't find or a state gh can't read blocks what it guards.
 MERGEWORTHY_MERGE=reviewer blocks every `gh pr merge`."""
-import glob, itertools, json, re, sys, os, hashlib, shlex, shutil, subprocess, urllib.parse
+import fnmatch, glob, itertools, json, re, sys, os, hashlib, shlex, shutil, subprocess, urllib.parse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import failclosed, gh_common
 import shellcmd
@@ -157,6 +157,41 @@ def push_before_gates(url):
     f = os.path.expanduser(f'~/.mergeworthy/projects/{m[1] or m[2]}.md') if m else ''
     sec = re.search(r'^## Gates\b[^\n]*\n(.*?)(?=^## |\Z)', open(f, errors='replace').read(), re.M | re.S) if os.path.isfile(f) else None
     return bool(sec and re.search(r'^(?:[-*] +)?Push: *before gates *$', sec[1], re.M))
+
+def ci_only_matchers(url):
+    """CI-only job matchers from the PR's project file (#403): `CI-only: <a, b>` under ## Gates, plus bullets in ## Gates or
+    ## Running the app saying `leave to CI` / `CI-only` whose subject tokens (e.g. `.test-docker.*` -> `docker`) identify the job."""
+    m = re.match(r'https://(?:github\.com/(.+)/pull|gitlab\.com/(.+)/-/merge_requests)/\d+$', url or '')
+    f = os.path.expanduser(f'~/.mergeworthy/projects/{m[1] or m[2]}.md') if m else ''
+    if not os.path.isfile(f): return []
+    txt = open(f, errors='replace').read()
+    out = []
+    gm = re.search(r'^## Gates\b[^\n]*\n(.*?)(?=^## |\Z)', txt, re.M | re.S)
+    if gm:
+        for cm in re.finditer(r'^(?:[-*] +)?CI-only:\s*(.+)$', gm[1], re.M | re.I):
+            for part in cm[1].split(','):
+                if p := part.strip().lower():
+                    out.append(('sub', p))
+    generic = {'test', 'tests', 'spec', 'specs', 'e2e', 'ci', 'job', 'jobs', 'lane', 'lanes', 'file', 'files'}
+    for sec_name in ('Gates', 'Running the app'):
+        sm = re.search(rf'^## {sec_name}\b[^\n]*\n(.*?)(?=^## |\Z)', txt, re.M | re.S)
+        if not sm: continue
+        for line in sm[1].splitlines():
+            if not re.search(r'\bleave(?: it)? to CI\b|\bCI-only\b', line, re.I): continue
+            if re.match(r'^\s*(?:[-*] +)?CI-only:', line, re.I): continue
+            head = line.split(':', 1)[0]
+            subj = (re.findall(r'`([^`]+)`', head) or [head])[0]
+            toks = [t for t in re.findall(r'[a-z0-9]{3,}', subj.lower()) if t not in generic]
+            if toks:
+                out.append(('toks', toks))
+    return out
+
+def is_ci_only(job, url):
+    jl = job.lower()
+    for kind, val in ci_only_matchers(url):
+        if kind == 'sub' and (val in jl or fnmatch.fnmatch(jl, val)): return True
+        if kind == 'toks' and all(re.search(rf'\b{re.escape(t)}\b', jl) for t in val): return True
+    return False
 
 try: ASK_FIRST = [l.strip() for l in open(os.path.expanduser('~/.mergeworthy/ask-first')) if l.strip() and not l.startswith('#')]
 except OSError: ASK_FIRST = []  # the machine's commands that restart what others use, one pattern a line
@@ -1146,7 +1181,7 @@ def check_workflow(what, d, commits, updates=()):
             block(f"{sha[:10]} has no passing gate record: run the quick gates on it (format, type-check, units, and each failing CI job's command: "
                   f"code §Gates), installing whatever they need, then `pr-steps quick <log>`, before {what}. CI is not where a change is first checked")
         ran = '\n'.join(open(l, errors='replace').read() for l in logs if os.path.isfile(l)).lower()
-        missed = [j for j in jobs if not re.search(re.escape(j.lower()) + r'.* -> exit 0\b', ran)]
+        missed = [j for j in jobs if not is_ci_only(j, jobs[j]) and not re.search(re.escape(j.lower()) + r'.* -> exit 0\b', ran)]
         if missed:
             block(f"these CI jobs fail ({', '.join(sorted(set(jobs[j] for j in missed)))}) and {sha[:10]}'s gate log has no passing line naming them: "
                   + '; '.join(f'"{j}"' for j in missed) + ". Run each job's command here on this head (its workflow file names it; install what it needs), "

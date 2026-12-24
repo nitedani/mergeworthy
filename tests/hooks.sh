@@ -26,12 +26,15 @@ cat > "$T/bin/gh" <<'EOF'
 [ "$1 $2" = "pr view" ] && [ -n "${GH_STUB_403:-}" ] && { echo 'gh: API rate limit exceeded for user ID 1. (HTTP 403)' >&2; exit 1; }
 if [ "$1 $2" = "pr view" ]; then r=$3; case "$r" in -*|'') r=current;; esac; f="$FX/pr_view_$(printf '%s' "$r" | tr '/:' '__')"
   [ -f "$f" ] || { echo 'no pull requests found for branch "x"' >&2; exit 1; }
-  q=; p=; for a in "$@"; do [ "$p" = --jq ] && q=$a; p=$a; done  # --jq .a on a JSON object answers that field
+  q=; p=; for a in "$@"; do case "$p" in --jq|-q) q=$a;; esac; p=$a; done  # --jq/-q .a[.b] on a JSON object answers that field
   python3 -c 'import json, sys
 raw = open(sys.argv[1]).read()
 try: v = json.loads(raw)
 except ValueError: v = None
-print(v.get(sys.argv[2][1:], "") if sys.argv[2] and isinstance(v, dict) else raw, end="" if not (sys.argv[2] and isinstance(v, dict)) else "\n")' "$f" "$q"; exit 0; fi
+if sys.argv[2] and isinstance(v, dict):
+    for k in sys.argv[2].lstrip(".").split("."): v = v.get(k) if isinstance(v, dict) else None
+    print("" if v is None else v if isinstance(v, str) else json.dumps(v))
+else: print(raw, end="")' "$f" "$q"; exit 0; fi
 if [ "$1 $2" = "pr list" ]; then  # from $FX/pr_list_<the -R repo with / replaced by _>; none: no PRs ([], or nothing with -q)
   [ -n "$GH_STUB_403" ] && { echo 'gh: API rate limit exceeded for user ID 1. (HTTP 403)' >&2; exit 1; }
   s=; q=; p=; for a in "$@"; do [ "$p" = -R ] && s=$a; case "$a" in -q|--jq) q=1;; esac; p=$a; done
@@ -7091,5 +7094,48 @@ print(r1, r2, r3)' "$R/hooks" "$APG" "$WFAP/scope.md" 2>/dev/null)
 rm -rf "$WFAP"
 check "anti-protocol-bloat: protocol: fork allows simpler pick while unranked: still blocks; pr-steps approach blocks unasked protocol (not rejected rows) unless Protocol approved; 600-line minimality cap" "0 2r 1 1 0 0 2 0 0" \
   "$ap_f1 $ap_f2 $ap_a1 $ap_a1e $ap_a2 $ap_a3 $ap_sz1"
+# ---------- #403 (CI-only jobs in project file) & #404 (pr-steps gates Hot paths against stacked PR base) ----------
+mkdir -p "$HOME/.mergeworthy/projects/o403"
+cat > "$HOME/.mergeworthy/projects/o403/r403.md" <<'EOF'
+## Gates
+- Hot paths: src/hot/**
+- Runtimes: node
+- CI-only: macOS
+
+## Running the app
+- `.test-docker.*` binds `8443:443` (`netns-run` doesn't isolate it): leave to CI.
+EOF
+r403=$(python3 -c 'import importlib.machinery, importlib.util, io, sys
+p = sys.argv[1] + "/pre-bash-guard.py"; sys.path.insert(0, sys.argv[1])
+orig_stdin = sys.stdin; sys.stdin = io.StringIO("{}")
+loader = importlib.machinery.SourceFileLoader("pbg_403", p)
+spec = importlib.util.spec_from_loader("pbg_403", loader); m = importlib.util.module_from_spec(spec)
+try: loader.exec_module(m)
+except SystemExit: pass
+sys.stdin = orig_stdin
+u = "https://github.com/o403/r403/pull/564"
+print(int(m.is_ci_only("Playground Stream (Docker) - Ubuntu - Node.js 26", u)), int(m.is_ci_only("Build (macOS)", u)), int(m.is_ci_only("Playground Stream (sse-inline, SSE) - Ubuntu - Node.js 26", u)))' "$R/hooks" 2>/dev/null)
+G404="$HOME/.mergeworthy/work/t404/repo"; mkdir -p "$G404/src/hot"
+git -C "$G404" init -q -b main; git -C "$G404" remote add origin https://github.com/o403/r403.git
+printf 'export const a = 1\n' > "$G404/src/hot/a.ts"
+git -C "$G404" add -A && git -C "$G404" -c user.name=t -c user.email=t@t commit -qm main-init
+git -C "$G404" update-ref refs/remotes/origin/main HEAD
+git -C "$G404" checkout -q -b base-pr
+printf 'export const a = 2\n' > "$G404/src/hot/a.ts"
+git -C "$G404" -c user.name=t -c user.email=t@t commit -qam 'base edits hot path'
+git -C "$G404" update-ref refs/remotes/origin/base-pr HEAD
+git -C "$G404" checkout -q -b stacked-pr
+printf 'export const b = 1\n' > "$G404/src/other.ts"
+git -C "$G404" add src/other.ts && git -C "$G404" -c user.name=t -c user.email=t@t commit -qm 'stacked touches non-hot'
+printf '{"baseRefName":"base-pr","baseRepository":{"nameWithOwner":"o403/r403"}}\n' > "$FX/pr_view_current"
+printf 'node: pnpm test -> exit 0 (3 tests)\n' > "$T/g404.log"
+r404_ok=$(cd "$G404" && bash "$R/bin/pr-steps" gates "$T/g404.log" >/dev/null 2>&1; echo $?)
+printf 'export const a = 3\n' > "$G404/src/hot/a.ts"
+git -C "$G404" -c user.name=t -c user.email=t@t commit -qam 'stacked edits hot path'
+r404_blk=$(cd "$G404" && bash "$R/bin/pr-steps" gates "$T/g404.log" 2>"$T/g404.err" >/dev/null; echo $?)
+r404_msg=$(grep -c 'against base-pr' "$T/g404.err")
+rm -rf "$HOME/.mergeworthy/work/t404" "$HOME/.mergeworthy/projects/o403" "$FX/pr_view_current"
+check "#403 CI-only jobs (leave to CI + CI-only:) skipped while normal jobs stay gated; #404 pr-steps gates checks Hot paths against stacked PR base" "1 1 0 0 1 1" \
+  "$r403 $r404_ok $r404_blk $r404_msg"
 rm -rf "$T"
 echo "failures: $fails"; [ "$fails" = 0 ]
