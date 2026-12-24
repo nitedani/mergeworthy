@@ -6728,7 +6728,7 @@ git -C "$GSZ" add -A; git -C "$GSZ" -c user.name=t -c user.email=t@t commit -qm 
 prhead "$GSZ" "$FX/pr_view_5" https://github.com/o/r/pull/5
 r_sz_blk=$(python3 -c 'import json,sys; print(json.dumps({"tool_input":{"command":"gh pr ready 5 -R o/r"},"cwd":sys.argv[1]}))' "$GSZ" | python3 "$R/hooks/pre-bash-guard.py" 2>"$T/sz.err" >/dev/null; echo $?)
 c_sz_blk=$(grep -c 'limits: 100 files, 2500 lines' "$T/sz.err")
-printf 'Tier: M, because big\nSize waiver: user asked for one PR\n' > "$WFSZ/scope.md"
+printf 'Tier: M, because big\nSize waiver: #5 user asked for one PR\n' > "$WFSZ/scope.md"
 r_sz_waive=$(python3 -c 'import json,sys; print(json.dumps({"tool_input":{"command":"gh pr ready 5 -R o/r"},"cwd":sys.argv[1]}))' "$GSZ" | python3 "$R/hooks/pre-bash-guard.py" 2>"$T/sz2.err" >/dev/null; echo $?)
 c_sz_waive=$(grep -c 'limits: 100 files' "$T/sz2.err")
 rm -f "$WFSZ/scope.md"
@@ -7062,29 +7062,18 @@ check "BLOCK: pr-steps approach with no New surface: line, a surface with no quo
   "$(aps ns-missing '') $(aps ns-unasked "$UNASKED") $(aps ns-empty $'New surface: a claim endpoint, asked: ""\n') $(aps ns-second $'New surface: a header, asked: "add the header"\n'"$UNASKED") $(aps ns-self "$UNASKED"$'Protocol approved: I think it is fine\n') $(grep -c "'New surface: none'" "$T/ns-missing.err") $(grep -c "a server session table.*asked: \"<the user's words>\".*Protocol approved: <user's words>" "$T/ns-unasked.err")"
 printf 'Protocol approved: yes, add the session table\n' >> "$WFAP/scope.md"
 check "pr-steps approach: the surface with no quoted ask records once the work folder's scope.md holds Protocol approved:" 0 "$(aps ns-approved "$UNASKED")"
-python3 -c 'import sys; open(sys.argv[1], "w").write("\n".join(f"export const v{i} = {i};" for i in range(650)) + "\n")' "$APG/src/big.ts"
-git -C "$APG" add src/big.ts && git -C "$APG" -c user.name=t -c user.email=t@t commit -qm big
-ap_sz1=$(python3 -c 'import importlib.machinery, importlib.util, io, sys, subprocess
-p = sys.argv[1] + "/pre-bash-guard.py"; d = sys.argv[2]
-head = subprocess.run(["git", "-C", d, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
-sys.path.insert(0, sys.argv[1])
-orig_stdin = sys.stdin; sys.stdin = io.StringIO("{}")
-loader = importlib.machinery.SourceFileLoader("pbg_sz", p)
-spec = importlib.util.spec_from_loader("pbg_sz", loader); m = importlib.util.module_from_spec(spec)
-try: loader.exec_module(m)
-except SystemExit: pass
-sys.stdin = orig_stdin
-def run_sz():
-    try: m.check_pr_size(d, head, "main"); return 0
-    except SystemExit as e: return e.code
-r1 = run_sz()
-open(sys.argv[3], "a").write("Size waiver: user approved 650 lines\n")
-r2 = run_sz()
-open(sys.argv[3], "w").write("Tier: S, because normal feature\n")
-r3 = run_sz()
-print(r1, r2, r3)' "$R/hooks" "$APG" "$WFAP/scope.md" 2>/dev/null)
 rm -rf "$WFAP"
-check "600-line minimality cap" "2 0 0" "$ap_sz1"
+# ---------- the 600-line cap of scope.md's Minimal: line, and a Size waiver: naming its PR ----------
+WFMI="$HOME/.mergeworthy/work/mi-test"; GMI="$WFMI/repo"; mkdir -p "$GMI/src"; git -C "$GMI" init -q -b main; git -C "$GMI" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a
+git -C "$GMI" update-ref refs/remotes/origin/main HEAD; git -C "$GMI" checkout -q -b mid; seq -f 'export const v%g = 1' 650 > "$GMI/src/mid.ts"; git -C "$GMI" add -A; git -C "$GMI" -c user.name=t -c user.email=t@t commit -qm mid
+prhead "$GMI" "$FX/pr_view_530" https://github.com/o/r/pull/530
+mir() { # <scope.md lines>: whether gh pr ready 530 stops at the 600-line cap, and whether it goes on to the records check
+  printf 'Tier: S, because the minimal split\n- [ ] make the pr minimal and bloat free\n%s' "$1" > "$WFMI/scope.md"
+  python3 -c 'import json,sys; print(json.dumps({"tool_input":{"command":"gh pr ready 530 -R o/r"},"cwd":sys.argv[1]}))' "$GMI" | python3 "$R/hooks/pre-bash-guard.py" 2>"$T/mi.err" >/dev/null; echo "$(grep -c 'limits: 100 files, 600 lines' "$T/mi.err") $(grep -c 'no pr-steps' "$T/mi.err")"; }
+MIN=$'Minimal: make the pr minimal and bloat free\n'
+check "pre-bash-guard: BLOCK gh pr ready past 600 lines with a Minimal: line in scope.md, also with a Size waiver: naming no PR or another one; the word minimal in its prose lowers no cap, and a waiver naming this PR lifts it" "0 1 1 0 1 0 1 0 0 1" \
+  "$(mir '') $(mir "$MIN") $(mir "$MIN"$'Size waiver: one PR is fine\n') $(mir "$MIN"$'Size waiver: #53 and #5301 are fine\n') $(mir "$MIN"$'- Size waiver: #531 and #530, 650 lines are fine\n')"
+rm -rf "$WFMI" "$FX/pr_view_530"
 # ---------- #403 (CI-only jobs in project file) & #404 (pr-steps gates Hot paths against stacked PR base) ----------
 mkdir -p "$HOME/.mergeworthy/projects/o403"
 cat > "$HOME/.mergeworthy/projects/o403/r403.md" <<'EOF'
