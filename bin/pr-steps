@@ -129,9 +129,10 @@ if [ "$step" = approach ]; then
   unasked=$(printf '%s\n' "$surface" | grep -Eiv '^none\.?$|[^[:alnum:]_-]asked:[[:space:]]*"[[:space:]]*[^"[:space:]].*"$' || true)
   if [ -n "$unasked" ]; then
     wf=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import work_folder; print(work_folder.task_of(".") or "")' "$(dirname "$(realpath "$0")")/../hooks")
-    approved=$([ -z "$wf" ] || grep -Eis '^[[:space:]]*[-*]?[[:space:]]*Protocol approved:' "$wf/scope.md" || true)
+    # the surface each approval names: its field before the user's quoted words
+    approved=$([ -z "$wf" ] || sed -En 's/^[[:space:]]*[-*]?[[:space:]]*Protocol approved:[[:space:]]*([^"]*[^[:space:],"])[[:space:]]*,[[:space:]]*".*$/\1/Ip' "$wf/scope.md" 2>/dev/null || true)
     while IFS= read -r it; do
-      grep -Fiq -- "$it" <<< "$approved" || { echo "$out: 'New surface: $it' has no ask: drop it, end the line with ', asked: \"<the user's words>\"', or ask the user (GENUINE-FORK: protocol:) and record their yes as 'Protocol approved: $it, \"<user's words>\"' in the work folder's scope.md (code §Shape that gets merged)" >&2; exit 1; }
+      grep -Fixq -- "$it" <<< "$approved" || { echo "$out: 'New surface: $it' has no ask: drop it, end the line with ', asked: \"<the user's words>\"', or ask the user (GENUINE-FORK: protocol:) and record their yes as 'Protocol approved: $it, \"<user's words>\"' in the work folder's scope.md (code §Shape that gets merged)" >&2; exit 1; }
     done <<< "$unasked"
   fi
   # the contract is the one this session's loaded skills follow (session-start's record): a session on v1's catalog, or one

@@ -7064,6 +7064,9 @@ printf 'Protocol approved: the export endpoint, "yes, add it"\n' >> "$WFAP/scope
 EXPORT=$'New surface: the export endpoint\n'
 check "pr-steps approach: a surface with no quoted ask records once a Protocol approved: line in the work folder's scope.md names it; BLOCK another one, alone or beside it, until a line names that too" "0 1 1 0" \
   "$(aps ns-approved "$EXPORT") $(aps ns-other "$UNASKED") $(aps ns-beside "$EXPORT$UNASKED") $(printf -- '- Protocol approved: A server session table polled over a websocket, "yes"\n' >> "$WFAP/scope.md"; aps ns-both "$EXPORT$UNASKED")"
+printf 'Protocol approved: GET /exports, "yes to GET /exports, do not add POST /export"\n' >> "$WFAP/scope.md"
+check "BLOCK: pr-steps approach on a surface an approval names only in its quoted words, or a name one letter off the approved one" "1 1" \
+  "$(aps ns-quoted $'New surface: POST /export\n') $(aps ns-near $'New surface: GET /export\n')"
 rm -rf "$WFAP"
 # ---------- the 600-line cap of scope.md's Minimal: line, and a Size waiver: naming its PR ----------
 WFMI="$HOME/.mergeworthy/work/mi-test"; GMI="$WFMI/repo"; mkdir -p "$GMI/src"; git -C "$GMI" init -q -b main; git -C "$GMI" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a
