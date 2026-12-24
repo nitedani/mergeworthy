@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """The steward, declared in ~/.mergeworthy/steward as `<watch dir> <T3 thread id>`: the session that sorts follow-ups and owns
-the mergeworthy repo. Without the file there is none, and each main session keeps both."""
+the mergeworthy repo. Without the file each main session sorts its own follow-ups, and the mergeworthy repo stays the
+steward's, found by its folder, ~/.mergeworthy/work/steward."""
 import contextlib, datetime, os, re, shutil, sqlite3, time
 from t3_tasks import _db
 
@@ -236,11 +237,11 @@ def first(path):
     except (OSError, IndexError): return ''
 
 def is_steward(session_id, cwd):
-    """True for the steward's session and the agents it delegated: by its T3 thread, a cwd in its watch dir, or, without
-    T3's database, the session gh-watch-start recorded in its watch dir."""
+    """True for the steward's session and the agents it delegated: a cwd in its folder, the session gh-watch-start recorded
+    there, or, with a declared steward, its T3 thread."""
     s = read()
-    return bool(s) and (((cwd or '').rstrip('/') + '/').startswith(s[0] + '/') or bool(session_id) and
-                        (first(os.path.join(s[0], 'session')) == session_id or s[1] in threads(session_id)))
+    return bool(cwd) and in_folder(cwd) or bool(session_id) and (
+        first(os.path.join(folder(), 'session')) == session_id or bool(s) and s[1] in threads(session_id))
 
 def recipient(dirs):
     """Where a follow-up goes: the steward's watch dir while its watcher runs (someone reads it), else dirs."""

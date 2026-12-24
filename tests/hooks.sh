@@ -4714,7 +4714,15 @@ EOF2
 sg() { # command session cwd
   python3 -c 'import json,sys; print(json.dumps({"tool_input":{"command":sys.argv[1]},"session_id":sys.argv[2],"cwd":sys.argv[3]}))' "$@" \
     | python3 "$R/hooks/pre-bash-guard.py" 2>"$T/err"; echo $?; }
-check "no steward declared: a push in a mergeworthy checkout passes" 0 "$(sg "git -C $T/mwc push $T/elsewhere.git HEAD:main" other-session "$T")"
+SF="$HOME/.mergeworthy/work/steward"; mkdir -p "$SF"; git init -q "$SF/mwc"; git -C "$SF/mwc" remote add origin https://github.com/nitedani/mergeworthy.git
+git init -q "$T/mwfork"; git -C "$T/mwfork" remote add origin https://github.com/nitedani-agent/mergeworthy.git; git -C "$T/mwfork" commit -q --allow-empty -m x
+git init -q "$T/mwslash"; git -C "$T/mwslash" remote add origin https://github.com/nitedani/mergeworthy/
+check "no steward declared: another session's push from a mergeworthy checkout outside ~/.mergeworthy/work/steward blocks" 2 "$(sg "git -C $T/mwc push $T/elsewhere.git HEAD:main" other-session "$T")"
+check "no steward declared: a push from a checkout in ~/.mergeworthy/work/steward passes" 0 "$(sg "git -C $SF/mwc push $T/elsewhere.git HEAD:main" other-session "$T")"
+check "no steward declared: a session working in ~/.mergeworthy/work/steward pushes" 0 "$(sg "git -C $T/mwc push $T/elsewhere.git HEAD:main" other-session "$SF")"
+check "BLOCK: a push to nitedani/mergeworthy from a fork's checkout, as the steward's" "2 1" "$(sg "git -C $T/mwfork push https://github.com/nitedani/mergeworthy.git HEAD:main" other-session "$T") $(grep -c 'only the steward' "$T/err")"
+check "BLOCK: a mergeworthy checkout whose origin ends in a slash, as the steward's" "2 1" "$(sg "git -C $T/mwslash push $T/elsewhere.git HEAD:main" other-session "$T") $(grep -c 'only the steward' "$T/err")"
+rm -rf "$SF/mwc"
 echo "$SW steward-thread" > "$HOME/.mergeworthy/steward"
 check "BLOCK: another session's commit or push in a mergeworthy checkout, saying to open an issue there" "2 1 2" "$(sg "git -C $T/mwc push $T/elsewhere.git HEAD:main" other-session "$T") $(grep -c "open an issue on nitedani/mergeworthy" "$T/err") $(sg "git commit -m x" other-session "$T/mwc")"
 check "the steward's delegated agent (its T3 parent thread) and a session in its watch dir push; another repo passes" "0 0 0" "$(sg "git -C $T/mwc push $T/elsewhere.git HEAD:main" child-session "$T") $(sg "git -C $T/mwc push $T/elsewhere.git HEAD:main" x "$SW") $(sg "git -C $T/gr push $T/elsewhere.git HEAD:main" other-session "$T")"
