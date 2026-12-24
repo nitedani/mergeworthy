@@ -67,7 +67,7 @@ of one design are decoration.
 (The frames and this phase's method are adapted from github.com/UditAkhourii/adhd, Copyright (c) 2026 ADHD contributors, under the MIT license in `delegate/adhd-LICENSE.txt`.)
 CONVERGE: only now does reality come in: the orchestrator gives the clean problem, the real context (Phase A's
 graph when mapped, plus as applicable: traced code, root cause or goal, prior art, invariants, extension-point
-prototype and maintainer suggestion) AND every branch’s frame-labeled lists to up to TWO parallel convergers
+prototype, maintainer suggestion, and the user's asks and approvals from scope.md) AND every branch’s frame-labeled lists to up to TWO parallel convergers
 from different providers (`delegate §Model class`, blind to each other). Each clusters designs by angle
 ("remove the server", "cache-shaped", "batch window") against baselines: obvious designs, "not building it",
 any extension-point prototype and the simplest distinct alternative. Any design breaking an invariant or the
@@ -93,7 +93,7 @@ Design pressures:
 (4) NO PHANTOM HOLES FROM PARTIAL READS — name the layer that should handle the behavior, check the full map (or trace every entry point across layers when Phase A was skipped), drop the finding if any layer handles it, else provide a plausible trigger or document it as accepted;
 (5) keep cognitive complexity low;
 (6) every corrective mechanism passes the PROMISE test — name the promise and who chose it (for fresh designs, the justifying invariant); flag mechanisms for removal when only their own code and tests imply the promise;
-(7) NO UNASKED SURFACE, not even to avoid an edge-case difference vs `main` (code §Shape that gets merged).
+(7) NO UNASKED SURFACE, not even to avoid an edge-case difference vs `main`: flag an addition those asks and approvals don't cover instead of choosing it (code §Shape that gets merged).
 Output (written to each converger's assigned report path): the rated candidates table (including required
 baselines), `SIMPLER:` lines, the pinnacle architecture (or blocking limits), and a numbered plan (behavior-
 preserving refactors for an existing feature; implementation and verification steps for a fresh design).
