@@ -474,7 +474,7 @@ def pr_merge_base(d, head, base_ref, repo):
     return base
 
 def check_pr_size(d, head, base_ref, repo, num):
-    """Block taking a PR out of draft past 100 changed non-generated files or 2500 changed (added + deleted) non-test, non-docs lines (600 when this checkout's scope.md has a `Minimal:` line) unless a `Size waiver:` line there names the PR as `#<num>`."""
+    """Block taking a PR out of draft past 100 changed non-generated files or 2500 changed (added + deleted) non-test, non-docs lines (600 when this checkout's scope.md has a `Minimal:` line) unless a `Size waiver:` line there opens with its `#<num>`, alone or among others, before the user's words."""
     if not (base := pr_merge_base(d, head, base_ref, repo)): return
     ns = subprocess.run(['git', '-C', d, '-c', 'core.quotePath=false', 'diff', '--numstat', base, head], capture_output=True, text=True).stdout.splitlines()
     paths = [l.split('\t', 2)[2] for l in ns if l.count('\t') >= 2]
@@ -487,7 +487,7 @@ def check_pr_size(d, head, base_ref, repo, num):
     line = lambda rest: re.search(r'^[ \t]*[-*]?[ \t]*' + rest, scope, re.M | re.I)
     limit = 600 if line(r'Minimal:[ \t]*\S') else 2500
     if len(files) <= 100 and prod <= limit: return
-    if line(rf'Size waiver:.*#{num}\b'): return
+    if line(rf'Size waiver:(?:[ \t]*#\d+)*?[ \t]*#{num}(?:[ \t]+#\d+)*[ \t]+[^\s#]'): return
     why = " by scope.md's `Minimal:`" if limit == 600 else ""
     block(f"this PR changes {len(files)} files and {prod} changed (added + deleted) non-test, non-docs lines (limits: 100 files, {limit} lines{why}; CodeRabbit skips >150 files): "
           f"split or strip unasked machinery, or record the user's approval as `Size waiver: #{num} <user's words>` in this checkout's scope.md (code §Shape that gets merged)")

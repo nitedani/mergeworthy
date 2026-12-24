@@ -7073,8 +7073,8 @@ mir() { # <scope.md lines>: whether gh pr ready 530 stops at the 600-line cap, a
   printf 'Tier: S, because the minimal split\n- [ ] make the pr minimal and bloat free\n%s' "$1" > "$WFMI/scope.md"
   python3 -c 'import json,sys; print(json.dumps({"tool_input":{"command":"gh pr ready 530 -R o/r"},"cwd":sys.argv[1]}))' "$GMI" | python3 "$R/hooks/pre-bash-guard.py" 2>"$T/mi.err" >/dev/null; echo "$(grep -c 'limits: 100 files, 600 lines' "$T/mi.err") $(grep -c 'no pr-steps' "$T/mi.err")"; }
 MIN=$'Minimal: make the pr minimal and bloat free\n'
-check "pre-bash-guard: BLOCK gh pr ready past 600 lines with a Minimal: line in scope.md, also with a Size waiver: naming no PR or another one; the word minimal in its prose lowers no cap, and a waiver naming this PR lifts it" "0 1 1 0 1 0 1 0 0 1" \
-  "$(mir '') $(mir "$MIN") $(mir "$MIN"$'Size waiver: one PR is fine\n') $(mir "$MIN"$'Size waiver: #53 and #5301 are fine\n') $(mir "$MIN"$'- Size waiver: #531 and #530, 650 lines are fine\n')"
+check "pre-bash-guard: BLOCK gh pr ready past 600 lines with a Minimal: line in scope.md, also with a Size waiver: naming no PR, another one (this one only in the user's words), or this one with no words; the word minimal in its prose lowers no cap, and a waiver naming this PR lifts it" "0 1 1 0 1 0 1 0 1 0 1 0 1 0 0 1 0 1" \
+  "$(mir '') $(mir "$MIN") $(mir "$MIN"$'Size waiver: one PR is fine\n') $(mir "$MIN"$'Size waiver: #53 #5301 are fine\n') $(mir "$MIN"$'Size waiver: #531 "yes for this one, keep #530 small"\n') $(mir "$MIN"$'Size waiver: #530\n') $(mir "$MIN"$'Size waiver: #530 #531\n') $(mir "$MIN"$'Size waiver: #530 "650 lines are fine"\n') $(mir "$MIN"$'- Size waiver: #531 #530 #532 650 lines are fine\n')"
 rm -rf "$WFMI" "$FX/pr_view_530"
 # ---------- #403 (CI-only jobs in project file) & #404 (pr-steps gates Hot paths against stacked PR base) ----------
 mkdir -p "$HOME/.mergeworthy/projects/o403"
