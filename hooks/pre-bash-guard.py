@@ -1190,10 +1190,12 @@ def check_workflow(what, d, commits, updates=()):
 
 def squash_body_fault(body, commits):
     """What keeps the squash body from being the Co-authored-by lines the PR's commits carry (gh lists a commit's author, then its
-    co-authors, as its authors): a line naming none of them, an agent's line it leaves out, or no line though a commit carries one; else None."""
+    co-authors, as its authors), after any leading BREAKING CHANGE lines: a line naming none of them, an agent's line it leaves out,
+    or no line though a commit carries one; else None."""
     lines = body.split('\n')
     while lines and not lines[-1].strip(' \t'): lines.pop()
-    while lines and not lines[0].strip(' \t'): lines.pop(0)  # blank edge lines go (git's blank: spaces and tabs), an indented one stays
+    while lines and (not lines[0].strip(' \t') or re.match(r'BREAKING[ -]CHANGE: \S', lines[0])):
+        lines.pop(0)  # blank edge lines go (git's blank: spaces and tabs), an indented one stays
     named = [m[1].lower() if (m := re.fullmatch(r'Co-authored-by: (.+ <[^<>]+>)', l.rstrip(), re.I)) else None for l in lines]  # git reads an indented line as no trailer
     authors = {f"{a['name']} <{a['email']}>".lower() for c in commits for a in c['authors']}
     if bad := [l for l, n in zip(lines, named) if n not in authors]:
@@ -1633,6 +1635,9 @@ def check(t, has_cd):
             block('never merge: the reviewer merges this repo\'s PRs (MERGEWORTHY_MERGE=reviewer)')
         rest = a[2:]
         subj, body = opt(rest, ['--subject', '-t']), opt(rest, ['--body', '-b'])
+        for f in opt(rest, ['--body-file', '-F']):  # read as gh reads it, from the dir the merge runs in
+            try: body.append(open(os.path.join(known(run_dir), f), errors='replace').read())
+            except OSError as e: block(f"the squash body file {f} can't be read ({e.strerror}), so its lines can't be checked: write it, then merge")
         # the PR the merge names (a number, a URL or a branch), else the current branch's
         sel = next((x for i, x in enumerate(rest) if not x.startswith('-') and (i == 0 or rest[i - 1] not in ('-t', '--subject', '-b', '--body', '-F', '--body-file', '-A', '--author-email', '--match-head-commit', '-R', '--repo'))), '')
         num = m.group(1) if (m := re.fullmatch(r'(?:\S*/pull/)?(\d+)(?:/\S*)?', sel)) else ''
@@ -1683,8 +1688,8 @@ def check(t, has_cd):
         if '--help' in rest or '-h' in rest:
             return  # reading gh's help posts nothing
         files = opt(rest, ['--body-file', '-F'])
-        texts = [] if sub == 'merge' else [v for v in opt(rest, ['--body', '-b']) + (opt(rest, ['--comment', '-c']) if sub == 'close' else []) if v.strip()]
-        if sub in ('comment', 'create', 'review') or (sub in ('edit', 'close', 'merge') and (files or texts)):
+        texts = [v for v in opt(rest, ['--body', '-b']) + (opt(rest, ['--comment', '-c']) if sub == 'close' else []) if v.strip()]
+        if sub in ('comment', 'create', 'review') or (sub in ('edit', 'close') and (files or texts)):
             if texts or not files:
                 if sub == 'review' and not texts and not files and '--approve' in rest:
                     return  # an approval without a body posts no text

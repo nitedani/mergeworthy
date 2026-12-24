@@ -3885,6 +3885,12 @@ check "a squash body of the co-author lines the PR's commits carry, the agent's 
 check "BLOCK: a squash body whose edge line holds a no-break space, which git counts as text, so it reads no trailer" 2 "$(guard "$MB \"$HL"$'\n'"$AL"$'\n\u00a0'"\"")"
 check "BLOCK: a squash body dropping the agent's line a commit carries, naming it; an empty one though a commit carries co-author lines" "2 1 2 1" \
   "$(guard "$MB \"$HL\"") $(grep -c "copied from \`gh pr view <N> --json commits\` (mergeworthy:merging step 4); it leaves out 'Claude Opus 5.5 <noreply@anthropic.com>'" "$T/err") $(guard "$MB ''") $(grep -c "it leaves out 'Ann <ann@example.invalid>'" "$T/err")"
+check "a squash body opening with BREAKING CHANGE or BREAKING-CHANGE lines before the co-author lines passes; one after them blocks" "0 0 2" \
+  "$(guard "$MB \"BREAKING CHANGE: Removed the old option."$'\n\n'"$HL"$'\n'"$AL\"") $(guard "$MB \"BREAKING-CHANGE: Renamed it."$'\n'"$HL"$'\n'"$AL\"") $(guard "$MB \"$HL"$'\n'"$AL"$'\n'"BREAKING CHANGE: late\"")"
+MF='gh pr merge 41 -R o/r --squash --delete-branch --subject "Fix it (#41)" --body-file'
+printf '%s\n%s\n' "$HL" "$AL" > "$T/sq-ok.md"; printf '%s\nFixes the thing.\n' "$AL" > "$T/sq-prose.md"
+check "a squash body from --body-file is read and checked like --body; an unreadable one blocks, naming it" "0 2 1 2 1" \
+  "$(guard "$MF $T/sq-ok.md") $(guard "$MF $T/sq-prose.md") $(grep -c "not one: 'Fixes the thing.'" "$T/err") $(guard "$MF $T/sq-none.md") $(grep -c "sq-none.md can't be read" "$T/err")"
 CX='{"name":"Codex","email":"codex@openai.com"}'; mpr CLEAN 2026-10-28T13:00:00Z "$RT,$CX"
 check "BLOCK: a squash body dropping a Codex co-author line a commit carries, naming it, or indenting it, first or after another line (git reads it as no trailer)" "2 1 2 2" \
   "$(guard "$MB \"$RL\"") $(grep -c "it leaves out 'Codex <codex@openai.com>'" "$T/err") $(guard "$MB \"$RL"$'\n'" Co-authored-by: Codex <codex@openai.com>\"") $(guard "$MB \" Co-authored-by: Codex <codex@openai.com>"$'\n'"$RL\"")"
