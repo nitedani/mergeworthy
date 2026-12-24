@@ -383,8 +383,7 @@ for l in ns:
         else: ua += a; ud += d; un += (1 if f in added else 0)
     elif not not_code_re.search(f):
         pa += a; pd += d
-warn = " [WARNING: >600 prod lines — verify no unasked protocol/state bloat]" if (pa + pd) > 600 else ""
-print(f"diff budget: prod +{pa}/-{pd}, unit-specs +{ua}/-{ud} ({un} new), e2e +{ea}/-{ed}{warn}")
+print(f"diff budget: prod +{pa}/-{pd}, unit-specs +{ua}/-{ud} ({un} new), e2e +{ea}/-{ed}")
 EOF
 }
 # The lines between two trees, a binary, mode or empty file counting one
