@@ -15,7 +15,7 @@ clone() { # <name>: $T/<name>, a clone of a hosted repo on main, its origin a ba
 steps() { local d=$1; shift; (cd "$d" && bash "$R/bin/pr-steps" "$@" 2>&1); }  # <dir> <pr-steps arguments>
 pre() { steps "$1" preflight 'none, because no UI' >/dev/null; }
 plan() { # <name>: an approach.md of its own
-  printf 'Root cause: src/a.ts:3 does it\nBasis: request: "fix it"\n| Candidate | Rating | Why |\n|---|---|---|\n| Not building it | 3 | the bug stays |\n| Fix it | 8 | one place |\nShared assumption: the bug is in this repo\nProbe: rg -l a.ts -> only src/a.ts\n\nChosen: Fix it\n' > "$T/$1.md"; echo "$T/$1.md"; }
+  printf 'Root cause: src/a.ts:3 does it\nBasis: request: "fix it"\n| Candidate | Rating | Why |\n|---|---|---|\n| Not building it | 3 | the bug stays |\n| Fix it | 8 | one place |\nNew surface: none\nShared assumption: the bug is in this repo\nProbe: rg -l a.ts -> only src/a.ts\n\nChosen: Fix it\n' > "$T/$1.md"; echo "$T/$1.md"; }
 app() { steps "$1" approach "$(plan "$2")" >/dev/null; }
 edit() { python3 -c 'import json,sys; print(json.dumps({"tool_name":"Edit","tool_input":{"file_path":sys.argv[1]+"/a.ts"},"cwd":sys.argv[1]}))' "$1" | python3 "$R/hooks/pre-design-gate.py" 2>"$T/err"; echo $?; }
 commit() { # <dir> [the line before it]: the commit check; its identity is computed, so the identity check passes it

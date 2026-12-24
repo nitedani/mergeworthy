@@ -93,7 +93,7 @@ Design pressures:
 (4) NO PHANTOM HOLES FROM PARTIAL READS — name the layer that should handle the behavior, check the full map (or trace every entry point across layers when Phase A was skipped), drop the finding if any layer handles it, else provide a plausible trigger or document it as accepted;
 (5) keep cognitive complexity low;
 (6) every corrective mechanism passes the PROMISE test — name the promise and who chose it (for fresh designs, the justifying invariant); flag mechanisms for removal when only their own code and tests imply the promise;
-(7) NO UNASKED PROTOCOL/STATE ESCALATION — never invent a new wire protocol, query param, HTTP endpoint/header, server-side parking/state machine, or cross-tab lock to avoid an edge-case difference vs `main` without explicit user approval (`GENUINE-FORK: protocol:`).
+(7) NO UNASKED SURFACE, not even to avoid an edge-case difference vs `main` (code §Shape that gets merged).
 Output (written to each converger's assigned report path): the rated candidates table (including required
 baselines), `SIMPLER:` lines, the pinnacle architecture (or blocking limits), and a numbered plan (behavior-
 preserving refactors for an existing feature; implementation and verification steps for a fresh design).

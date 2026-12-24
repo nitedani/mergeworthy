@@ -82,7 +82,7 @@ git init -q -b fix "$TCO"; git -C "$TCO" -c user.name=t -c user.email=t@t commit
 quick() { # <checkout> [extra log lines]: records its HEAD's quick gates
   local f; f=$(mktemp "$T/quick.XXXXXX"); printf 'pnpm test -> exit 0 (3 tests)\n%s' "${2:-}" > "$f"; (cd "$1" && bash "$R/bin/pr-steps" quick "$f" >/dev/null); }
 quick "$TCO"
-printf 'Root cause: src/a.ts:3 does it\nBasis: request: "fix it"\n| Candidate | Rating | Why |\n|---|---|---|\n| Not building it | 3 | the bug stays |\n| Fix it | 8 | one place |\nShared assumption: the bug is in this repo\nProbe: rg -l a.ts -> only src/a.ts\n\nChosen: Fix it\n' > "$T/approach.md"
+printf 'Root cause: src/a.ts:3 does it\nBasis: request: "fix it"\n| Candidate | Rating | Why |\n|---|---|---|\n| Not building it | 3 | the bug stays |\n| Fix it | 8 | one place |\nNew surface: none\nShared assumption: the bug is in this repo\nProbe: rg -l a.ts -> only src/a.ts\n\nChosen: Fix it\n' > "$T/approach.md"
 own_approach() { local f; f=$(mktemp "$T/approach.XXXXXX.md"); cp "$T/approach.md" "$f"; echo "$f"; }  # a copy for one change: two never share an approach file
 (cd "$TCO" && bash "$R/bin/pr-steps" approach "$(own_approach)" >/dev/null)
 # an implementer brief names its recorded approach (pre-agent-dedupe): the briefs below that test other checks carry this one
@@ -3428,7 +3428,7 @@ printf 'carries the pass of %s: merged main\n' "$XA" > "$T/xk.md"
 check "a merge of main into a head with two merge bases carries, the replay leaving git both bases (no --merge-base)" "0 0" "$( (cd "$XG" && PATH="$T/shim:$PATH" bash "$R/bin/pr-steps" verify "$T/xk.md" >/dev/null 2>&1; echo $?) ) $(grep -c -e --merge-base "$T/merge-tree.log")"
 # a branch whose latest approach record has no `contract: 2` was started by a session on v1's skills: it finishes under the old records
 mkdir -p "$HOME/.mergeworthy/sessions"; echo "/p graph startup 0" > "$HOME/.mergeworthy/sessions/s-graph"; echo "/p v1 startup 0" > "$HOME/.mergeworthy/sessions/s-v1"
-printf 'Root cause: src/a.ts:3 does it\nBasis: request: "fix it"\n| Candidate | Rating | Why |\n|---|---|---|\n| Not building it | 3 | stays |\n| Fix it | 8 | ok |\nShared assumption: the bug is in this repo\nProbe: rg -l a.ts -> only src/a.ts\n\nChosen: Fix it\n' > "$T/apo.md"; CLAUDE_CODE_SESSION_ID=s-graph prs approach "$T/apo.md" >/dev/null
+printf 'Root cause: src/a.ts:3 does it\nBasis: request: "fix it"\n| Candidate | Rating | Why |\n|---|---|---|\n| Not building it | 3 | stays |\n| Fix it | 8 | ok |\nNew surface: none\nShared assumption: the bug is in this repo\nProbe: rg -l a.ts -> only src/a.ts\n\nChosen: Fix it\n' > "$T/apo.md"; CLAUDE_CODE_SESSION_ID=s-graph prs approach "$T/apo.md" >/dev/null
 APF="$HOME/.claude/pr-steps/change.$(git -C "$G" config "branch.$(git -C "$G" symbolic-ref --short HEAD).mwchange")"
 check "an approach recorded by a session on the graph catalog carries contract: 2" 1 "$(tail -n1 "$APF" | grep -c ' contract: 2$')"
 printf 'nothing worth changing\nCLEAN\n' > "$T/olb.md"
@@ -3666,12 +3666,12 @@ printf 'pnpm test -> exit 0\npnpm lint -> exit 0\n' > "$T/g0.md"; printf 'pnpm t
 check "BLOCK: a test gate without its count, or with 0 tests" "1 1" "$(prs2 gates "$T/g0.md") $(prs2 gates "$T/g00.md")"
 printf 'pnpm test -> exit 0 (134 tests)\npnpm lint -> exit 0\n' > "$T/g2.md"; check "a green gates log records" 0 "$(prs2 gates "$T/g2.md")"
 check "BLOCK: gh pr ready with the five steps but no approach record" 2 "$(ready)"
-printf 'Root cause: src/a.ts:3 does it\nBasis: request: "fix it"\n| Candidate | Rating | Why |\n|---|---|---|\n| Not building it | 3 | the bug stays |\n| Fix in place | 5 | misses siblings |\n| Fix the shared helper | 8 | one place for all |\nShared assumption: the bug is in this repo\nProbe: rg -l a.ts -> only src/a.ts\n\nChosen: Fix the shared helper\n' > "$T/ap.md"
-printf 'Root cause: src/a.ts:3 does it\nBasis: request: "fix it"\n| Candidate | Rating | Why |\n|---|---|---|\n| Fix the shared helper | 8 | only one |\nShared assumption: the bug is in this repo\nProbe: rg -l a.ts -> only src/a.ts\n\nChosen: Fix the shared helper\n' > "$T/ap1.md"
-printf 'Basis: request: "fix it"\n| Candidate | Rating | Why |\n|---|---|---|\n| Not building it | 3 | the bug stays |\n| Fix in place | 8 | ok |\nShared assumption: the bug is in this repo\nProbe: rg -l a.ts -> only src/a.ts\n\nChosen: Fix in place\n' > "$T/apnr.md"
-printf 'Root cause: src/a.ts:3 does it\nBasis: request: "fix it"\n| Candidate | Rating | Why |\n|---|---|---|\n| Not building it | 3 | the bug stays |\n| Fix in place | 6 | misses siblings |\nShared assumption: the bug is in this repo\nProbe: rg -l a.ts -> only src/a.ts\n\nChosen: Fix in place\n' > "$T/ap6.md"
-printf 'Root cause: src/a.ts:3 does it\nBasis: request: "fix it"\n| Candidate | Rating | Why |\n|---|---|---|\n| Not building it | 3 | the bug stays |\n| Fix in place | 8 | ok |\nShared assumption: the bug is in this repo\nProbe: rg -l a.ts -> only src/a.ts\n\nChosen: Rewrite\n' > "$T/apx.md"
-rc=; for c in 'Root cause: unknown yet, logged at 12:30' '- **Root cause:** src/a.ts:3 does it' 'Root cause: none, a feature'; do GR="$T/aprc-$((n=${n:-0}+1))"; printf '%s\nBasis: request: "fix it"\n| Candidate | Rating | Why |\n|---|---|---|\n| Not building it | 3 | the bug stays |\n| Fix in place | 8 | ok |\nShared assumption: the bug is in this repo\nProbe: rg -l a.ts -> only src/a.ts\n\nChosen: Fix in place\n' "$c" > "$GR.md"; git init -q "$GR"; git -C "$GR" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a; rc="$rc $(cd "$GR" && bash "$R/bin/pr-steps" approach "$GR.md" >/dev/null 2>&1; echo $?)"; done
+printf 'Root cause: src/a.ts:3 does it\nBasis: request: "fix it"\n| Candidate | Rating | Why |\n|---|---|---|\n| Not building it | 3 | the bug stays |\n| Fix in place | 5 | misses siblings |\n| Fix the shared helper | 8 | one place for all |\nNew surface: none\nShared assumption: the bug is in this repo\nProbe: rg -l a.ts -> only src/a.ts\n\nChosen: Fix the shared helper\n' > "$T/ap.md"
+printf 'Root cause: src/a.ts:3 does it\nBasis: request: "fix it"\n| Candidate | Rating | Why |\n|---|---|---|\n| Fix the shared helper | 8 | only one |\nNew surface: none\nShared assumption: the bug is in this repo\nProbe: rg -l a.ts -> only src/a.ts\n\nChosen: Fix the shared helper\n' > "$T/ap1.md"
+printf 'Basis: request: "fix it"\n| Candidate | Rating | Why |\n|---|---|---|\n| Not building it | 3 | the bug stays |\n| Fix in place | 8 | ok |\nNew surface: none\nShared assumption: the bug is in this repo\nProbe: rg -l a.ts -> only src/a.ts\n\nChosen: Fix in place\n' > "$T/apnr.md"
+printf 'Root cause: src/a.ts:3 does it\nBasis: request: "fix it"\n| Candidate | Rating | Why |\n|---|---|---|\n| Not building it | 3 | the bug stays |\n| Fix in place | 6 | misses siblings |\nNew surface: none\nShared assumption: the bug is in this repo\nProbe: rg -l a.ts -> only src/a.ts\n\nChosen: Fix in place\n' > "$T/ap6.md"
+printf 'Root cause: src/a.ts:3 does it\nBasis: request: "fix it"\n| Candidate | Rating | Why |\n|---|---|---|\n| Not building it | 3 | the bug stays |\n| Fix in place | 8 | ok |\nNew surface: none\nShared assumption: the bug is in this repo\nProbe: rg -l a.ts -> only src/a.ts\n\nChosen: Rewrite\n' > "$T/apx.md"
+rc=; for c in 'Root cause: unknown yet, logged at 12:30' '- **Root cause:** src/a.ts:3 does it' 'Root cause: none, a feature'; do GR="$T/aprc-$((n=${n:-0}+1))"; printf '%s\nBasis: request: "fix it"\n| Candidate | Rating | Why |\n|---|---|---|\n| Not building it | 3 | the bug stays |\n| Fix in place | 8 | ok |\nNew surface: none\nShared assumption: the bug is in this repo\nProbe: rg -l a.ts -> only src/a.ts\n\nChosen: Fix in place\n' "$c" > "$GR.md"; git init -q "$GR"; git -C "$GR" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a; rc="$rc $(cd "$GR" && bash "$R/bin/pr-steps" approach "$GR.md" >/dev/null 2>&1; echo $?)"; done
 check "BLOCK: an approach with no Root cause line citing a path:line, or one citing a time; a bold list item or a feature records" "1 1 0 0" "$(prs2 approach "$T/apnr.md")$rc"
 check "BLOCK: an approach with one candidate" 1 "$(prs2 approach "$T/ap1.md")"
 check "BLOCK: a chosen approach rated 6" 1 "$(prs2 approach "$T/ap6.md")"
@@ -3679,7 +3679,7 @@ check "BLOCK: a chosen approach that is no candidate" 1 "$(prs2 approach "$T/apx
 grep -v '^Probe:' "$T/ap.md" > "$T/apnp.md"; sed 's/^Probe:.*/Probe:   -> nothing/' "$T/ap.md" > "$T/apne.md"
 check "BLOCK: an approach with no Probe line, naming pull-request step 5, or with no run before its ->" "1 1 1" "$(prs2 approach "$T/apnp.md") $(cd "$G2" && bash "$R/bin/pr-steps" approach "$T/apnp.md" 2>&1 | grep -c "Probe: <the run.*pull-request step 5") $(prs2 approach "$T/apne.md")"
 # the Basis line: the user's words, the goal's own failing run, a clean-cut error, or a report someone else wrote; never our own
-apb() { printf 'Root cause: %s\n%s| Candidate | Rating | Why |\n|---|---|---|\n| Not building it | 3 | stays |\n| Fix it | 8 | ok |\nShared assumption: the bug is in this repo\nProbe: rg -l a.ts -> only src/a.ts\n\nChosen: Fix it\n' "$1" "$2" > "$T/apb.md"; (cd "$T/apbr" && bash "$R/bin/pr-steps" approach "$T/apb.md" >/dev/null 2>&1; echo $?); }
+apb() { printf 'Root cause: %s\n%s| Candidate | Rating | Why |\n|---|---|---|\n| Not building it | 3 | stays |\n| Fix it | 8 | ok |\nNew surface: none\nShared assumption: the bug is in this repo\nProbe: rg -l a.ts -> only src/a.ts\n\nChosen: Fix it\n' "$1" "$2" > "$T/apb.md"; (cd "$T/apbr" && bash "$R/bin/pr-steps" approach "$T/apb.md" >/dev/null 2>&1; echo $?); }
 git init -q "$T/apbr"; git -C "$T/apbr" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a  # its own repo: a recorded approach here reaches no other check
 echo '{"user":{"login":"nitedani","type":"User"},"body":"The login page fails."}' > "$FX/repos_o_r_issues_5"; echo '{"user":{"login":"nitedani","type":"User"},"body":"<img src=\"https://github.com/claude.png\" width=\"20\" height=\"20\" alt=\"Claude\"> *Claude wrote this.*\n\nA finding."}' > "$FX/repos_o_r_issues_6"; echo '{"user":{"login":"nitedani-agent","type":"User"},"body":"<img src=\"https://github.com/claude.png\" width=\"20\" height=\"20\" alt=\"Claude\"> *Claude wrote this.*\n\nA finding."}' > "$FX/repos_o_r_issues_comments_77"; echo '{"user":{"login":"nitedani-agent","type":"User"},"body":"<img src=\"https://github.com/google-antigravity.png\" width=\"20\" height=\"20\" alt=\"Antigravity\"> *Gemini 4 Neon (Antigravity, high effort) wrote this.*\n\nA finding."}' > "$FX/repos_o_r_issues_comments_79"; echo '{"user":{"login":"renovate[bot]","type":"Bot"},"body":"Update x"}' > "$FX/repos_o_r_pulls_comments_78"
 python3 -c 'import json,sys; json.dump({"user":{"login":"nitedani","type":"User"},"body":"\u6f22" * 44000}, open(sys.argv[1], "w"))' "$FX/repos_o_r_issues_7"
@@ -6696,7 +6696,7 @@ printf 'pnpm run test:node -> exit 0 (12 tests)\npnpm run test:cloudflare -> exi
 check "pr-steps gates: BLOCK hot-path edit without base bench (#322), BLOCK missing runtime (cloudflare), BLOCK transport bench without request/message count (#272); pass with all" "1 1 1 1 1 1 0" \
   "$(prsq gates "$T/qg0.log") $(grep -c 'base-vs-head benchmark' "$T/prsq.err") $(prsq gates "$T/qg1.log") $(grep -c 'cloudflare' "$T/prsq.err") $(prsq gates "$T/qg2.log") $(grep -c 'request/message count' "$T/prsq.err") $(prsq gates "$T/qg3.log")"
 # #326: pre-bash-guard blocks adding new unit spec when ## Tests has Unit specs: restricted, allows e2e (examples/.test.ts) and Unit-spec: trailer with full path
-(cd "$GQ" && bash "$R/bin/pr-steps" preflight 'none, because test' >/dev/null && printf 'Basis: request: "x"\nRoot cause: none, x\nShared assumption: x y\nProbe: x -> y\n| Candidate | Rating | Why |\n|---|---|---|\n| a | 8 | ok |\n| b | 2 | no |\nChosen: a\n' > "$T/qa.md" && bash "$R/bin/pr-steps" approach "$T/qa.md" >/dev/null)
+(cd "$GQ" && bash "$R/bin/pr-steps" preflight 'none, because test' >/dev/null && printf 'Basis: request: "x"\nRoot cause: none, x\nNew surface: none\nShared assumption: x y\nProbe: x -> y\n| Candidate | Rating | Why |\n|---|---|---|\n| a | 8 | ok |\n| b | 2 | no |\nChosen: a\n' > "$T/qa.md" && bash "$R/bin/pr-steps" approach "$T/qa.md" >/dev/null)
 mkdir -p "$GQ/examples/demo"
 echo 'test(1)' > "$GQ/src/extra.spec.ts"
 echo 'test(2)' > "$GQ/examples/demo/.test.ts"
@@ -7042,42 +7042,26 @@ PY
 check "root-cause & rules gates: stop-lint symptom-patch & rules self-excuse, pre-design-gate session work-folder fallback, steward CORRECTION" "2 1 0 0 2 2 1 0 0 0 2 1 0 0 5 0" \
   "$rc_s1 $rc_s1e $rc_s2 $rc_s3 $rc_s4 $rc_r1 $rc_r1e $rc_r2 $rc_r3 $rc_r4 $rc_dg1 $rc_dg1e $rc_dg2 $rc_dg3 $rc_stw"
 check "a report quoting a symptom admission or a waved-off failure passes" "0 0" "$rc_q1 $rc_q2"
-# ---------- anti-protocol-bloat gates: protocol: fork reason, pr-steps approach protocol gate, 600-line minimality cap ----------
+# ---------- a fork over an unasked surface, and the approach's New surface: line ----------
 ap_f1=$(wf $'GENUINE-FORK: protocol: A) keep minimal split (6 cold HTTP/1.1 streams serialize), or B) add Park-and-Claim; I recommend A; regression: A, forced by src/http.ts:42 (HTTP/1.1 6-connection cap)')
 ap_f2=$(wf $'GENUINE-FORK: unranked: A) keep HTTP/1.1 with its p50 regression, or B) require HTTP/2; I recommend A; regression: A, forced by src/http.ts:42 (HTTP/1.1 RTT)')
+check "a protocol: fork may recommend the simpler option an outside limit makes worse; an unranked: one still blocks" "0 2r" "$ap_f1 $ap_f2"
 WFAP="$HOME/.mergeworthy/work/ap-min"; APG="$WFAP/repo"; mkdir -p "$APG/src"
 printf 'Tier: S, because minimal split\n- [ ] make the pr minimal and bloat free\n' > "$WFAP/scope.md"
 git -C "$APG" init -q -b main
 printf 'export const a = 1\n' > "$APG/src/a.ts"
 git -C "$APG" add -A && git -C "$APG" -c user.name=t -c user.email=t@t commit -qm init
 git -C "$APG" update-ref refs/remotes/origin/main HEAD && git -C "$APG" checkout -q -b feat-ap
-cat > "$T/ap-bad.md" <<'EOF'
-Basis: request: "make the pr minimal and bloat free"
-Root cause: src/a.ts:1 loads eagerly
-| Candidate | Rating | Why |
-|---|---|---|
-| Park and claim | 8 | Server parks cold responses via ?_telefunc_missing= and a claim endpoint |
-| Not building it | 2 | Stays eager |
-Shared assumption: client coordinates sockets
-Probe: rg a -> 1 hit
-Chosen: Park and claim
-EOF
-cat > "$T/ap-rej.md" <<'EOF'
-Basis: request: "make the pr minimal and bloat free"
-Root cause: src/a.ts:1 loads eagerly
-| Candidate | Rating | Why |
-|---|---|---|
-| Minimal split | 9 | Plain dynamic import with zero new server state |
-| Park and claim | 2 | Rejected: adds ?_telefunc_missing= and claim endpoint bloat |
-Shared assumption: client coordinates sockets
-Probe: rg a -> 1 hit
-Chosen: Minimal split
-EOF
-ap_a1=$(cd "$APG" && bash "$R/bin/pr-steps" approach "$T/ap-bad.md" 2>"$T/ap1.err" >/dev/null; echo $?)
-ap_a1e=$(grep -c 'GENUINE-FORK: protocol:' "$T/ap1.err")
-ap_a2=$(cd "$APG" && bash "$R/bin/pr-steps" approach "$T/ap-rej.md" >/dev/null 2>&1; echo $?)
-printf 'Protocol approved: user asked for park-and-claim\n' >> "$WFAP/scope.md"
-ap_a3=$(cd "$APG" && bash "$R/bin/pr-steps" approach "$T/ap-bad.md" >/dev/null 2>&1; echo $?)
+aps() { # <name> <lines>: pr-steps approach on an approach.md holding them, its refusal in $T/<name>.err
+  printf 'Basis: request: "split the bundle"\nRoot cause: src/a.ts:1 loads eagerly\n| Candidate | Rating | Why |\n|---|---|---|\n| Split | 8 | adds no claim endpoint, no new header, no BroadcastChannel |\n| Not building it | 2 | stays eager |\n%sShared assumption: the client coordinates sockets\nProbe: rg a -> 1 hit\nChosen: Split\n' "$2" > "$T/$1.md"
+  (cd "$APG" && bash "$R/bin/pr-steps" approach "$T/$1.md" >/dev/null 2>"$T/$1.err"; echo $?); }
+UNASKED=$'New surface: a server session table polled over a websocket\n'
+check "pr-steps approach: New surface: none records though the text names the surfaces it rules out; so do a surface with the user's quoted ask and a bold list item" "0 0 0" \
+  "$(aps ns-none $'New surface: none\n') $(aps ns-asked $'New surface: a claim endpoint, asked: "add a claim endpoint"\n') $(aps ns-bold $'- **New surface:** none.\n')"
+check "BLOCK: pr-steps approach with no New surface: line, a surface with no quoted ask or an empty one, one beside an asked one, or approved only in the approach.md, naming the line's form" "1 1 1 1 1 1 1" \
+  "$(aps ns-missing '') $(aps ns-unasked "$UNASKED") $(aps ns-empty $'New surface: a claim endpoint, asked: ""\n') $(aps ns-second $'New surface: a header, asked: "add the header"\n'"$UNASKED") $(aps ns-self "$UNASKED"$'Protocol approved: I think it is fine\n') $(grep -c "'New surface: none'" "$T/ns-missing.err") $(grep -c "a server session table.*asked: \"<the user's words>\".*Protocol approved: <user's words>" "$T/ns-unasked.err")"
+printf 'Protocol approved: yes, add the session table\n' >> "$WFAP/scope.md"
+check "pr-steps approach: the surface with no quoted ask records once the work folder's scope.md holds Protocol approved:" 0 "$(aps ns-approved "$UNASKED")"
 python3 -c 'import sys; open(sys.argv[1], "w").write("\n".join(f"export const v{i} = {i};" for i in range(650)) + "\n")' "$APG/src/big.ts"
 git -C "$APG" add src/big.ts && git -C "$APG" -c user.name=t -c user.email=t@t commit -qm big
 ap_sz1=$(python3 -c 'import importlib.machinery, importlib.util, io, sys, subprocess
@@ -7100,8 +7084,7 @@ open(sys.argv[3], "w").write("Tier: S, because normal feature\n")
 r3 = run_sz()
 print(r1, r2, r3)' "$R/hooks" "$APG" "$WFAP/scope.md" 2>/dev/null)
 rm -rf "$WFAP"
-check "anti-protocol-bloat: protocol: fork allows simpler pick while unranked: still blocks; pr-steps approach blocks unasked protocol (not rejected rows) unless Protocol approved; 600-line minimality cap" "0 2r 1 1 0 0 2 0 0" \
-  "$ap_f1 $ap_f2 $ap_a1 $ap_a1e $ap_a2 $ap_a3 $ap_sz1"
+check "600-line minimality cap" "2 0 0" "$ap_sz1"
 # ---------- #403 (CI-only jobs in project file) & #404 (pr-steps gates Hot paths against stacked PR base) ----------
 mkdir -p "$HOME/.mergeworthy/projects/o403"
 cat > "$HOME/.mergeworthy/projects/o403/r403.md" <<'EOF'
