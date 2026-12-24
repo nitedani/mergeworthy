@@ -484,7 +484,7 @@ def check_pr_size(d, head, base_ref, repo, num):
     prod = sum(int(parts[0]) + int(parts[1]) for l in ns if len(parts := l.split('\t', 2)) >= 3 and parts[0] != '-' and parts[2] not in gen and not not_code.search(parts[2]))
     wf = work_folder.task_of(d)
     scope = open(sf, errors='replace').read() if wf and os.path.isfile(sf := os.path.join(wf, 'scope.md')) else ''
-    line = lambda rest: re.search(r'^[ \t]*[-*]?[ \t]*' + rest, scope, re.M | re.I)
+    line = lambda rest: re.search(r'^[ \t]*(?:[-*][ \t]*(?:\[[ xX]\][ \t]*)?)?[*_]*' + rest, scope, re.M | re.I)  # a list item, a checkbox or bold too
     limit = 600 if line(r'Minimal:[ \t]*\S') else 2500
     if len(files) <= 100 and prod <= limit: return
     if line(rf'Size waiver:(?:[ \t]*#\d+)*?[ \t]*#{num}(?:[ \t]+#\d+)*[ \t]+[^\s#]'): return

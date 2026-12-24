@@ -126,11 +126,11 @@ if [ "$step" = approach ]; then
   # every surface the change adds is declared with the user's ask for it; one with no ask waits for an approval naming it in the work folder's scope.md
   surface=$(sed -En 's/^[[:space:]*>-]*New surface:[*]*[[:space:]]+([^[:space:]](.*[^[:space:]])?)[[:space:]]*$/\1/p' "$out")
   [ -n "$surface" ] || { echo "$out has no line 'New surface: none', or 'New surface: <each surface the change adds that users or other code see>, asked: \"<the user's words>\"' (code §Shape that gets merged)" >&2; exit 1; }
-  unasked=$(printf '%s\n' "$surface" | grep -Eiv '^none\.?$|[^[:alnum:]_-]asked:[[:space:]]*"[[:space:]]*[^"[:space:]].*"$' || true)
+  unasked=$(printf '%s\n' "$surface" | grep -Eiv '^none([^[:alnum:]_-].*)?$|[^[:alnum:]_-]asked:[[:space:]]*"[[:space:]]*[^"[:space:]].*"$' || true)
   if [ -n "$unasked" ]; then
     wf=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import work_folder; print(work_folder.task_of(".") or "")' "$(dirname "$(realpath "$0")")/../hooks")
     # the surface each approval names: its field before the user's quoted words
-    approved=$([ -z "$wf" ] || sed -En 's/^[[:space:]]*[-*]?[[:space:]]*Protocol approved:[[:space:]]*([^"]*[^[:space:],"])[[:space:]]*,[[:space:]]*".*$/\1/Ip' "$wf/scope.md" 2>/dev/null || true)
+    approved=$([ -z "$wf" ] || sed -En 's/^[[:space:]]*([-*][[:space:]]*(\[[ xX]\][[:space:]]*)?)?Protocol approved:[[:space:]]*([^"]*[^[:space:],"])[[:space:]]*,[[:space:]]*".*$/\3/Ip' "$wf/scope.md" 2>/dev/null || true)
     while IFS= read -r it; do
       grep -Fixq -- "$it" <<< "$approved" || { echo "$out: 'New surface: $it' has no ask: drop it, end the line with ', asked: \"<the user's words>\"', or ask the user (GENUINE-FORK: protocol:) and record their yes as 'Protocol approved: $it, \"<user's words>\"' in the work folder's scope.md (code §Shape that gets merged)" >&2; exit 1; }
     done <<< "$unasked"
