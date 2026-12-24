@@ -124,9 +124,9 @@ if [ "$step" = approach ]; then
   grep -Eq '^[[:space:]*>-]*Shared assumption:[*]*[[:space:]]+[^[:space:]]+[[:space:]]+[^[:space:]]+' "$out" || { echo "$out has no line 'Shared assumption: <what every other candidate takes for granted>', which one candidate drops (pull-request §Rating)" >&2; exit 1; }
   grep -Eq '^[[:space:]*>-]*Probe:[*]*[[:space:]]+[^[:space:]].*[[:space:]]->[[:space:]]*[^[:space:]]' "$out" || { echo "$out has no line 'Probe: <the run that tried to break the shared assumption> -> <its result>': run one before Chosen (pull-request step 5)" >&2; exit 1; }
   # every surface the change adds is declared with the user's ask for it; one with no ask waits for their approval in the work folder's scope.md
-  surface=$(sed -En 's/^[[:space:]*>-]*New surface:[*]*[[:space:]]+([^[:space:]].*)$/\1/p' "$out")
+  surface=$(sed -En 's/^[[:space:]*>-]*New surface:[*]*[[:space:]]+([^[:space:]](.*[^[:space:]])?)[[:space:]]*$/\1/p' "$out")
   [ -n "$surface" ] || { echo "$out has no line 'New surface: none', or 'New surface: <each surface the change adds that users or other code see>, asked: \"<the user's words>\"' (code §Shape that gets merged)" >&2; exit 1; }
-  unasked=$(printf '%s\n' "$surface" | grep -Eiv '^none\.?[[:space:]]*$|asked:[[:space:]]*"[[:space:]]*[^"[:space:]]' | head -n1 || true)
+  unasked=$(printf '%s\n' "$surface" | grep -Eiv '^none\.?$|[^[:alnum:]_-]asked:[[:space:]]*"[[:space:]]*[^"[:space:]].*"$' | head -n1 || true)
   if [ -n "$unasked" ]; then
     wf=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import work_folder; print(work_folder.task_of(".") or "")' "$(dirname "$(realpath "$0")")/../hooks")
     { [ -n "$wf" ] && grep -Eiqs '^[[:space:]]*[-*]?[[:space:]]*Protocol approved:[[:space:]]*[^[:space:]]' "$wf/scope.md"; } || { echo "$out: 'New surface: $unasked' quotes no ask for it: drop it, end the line with 'asked: \"<the user's words>\"', or ask the user (GENUINE-FORK: protocol:) and record their yes as 'Protocol approved: <user's words>' in the work folder's scope.md (code §Shape that gets merged)" >&2; exit 1; }
