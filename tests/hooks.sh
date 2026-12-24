@@ -7052,12 +7052,12 @@ git -C "$APG" init -q -b main
 printf 'export const a = 1\n' > "$APG/src/a.ts"
 git -C "$APG" add -A && git -C "$APG" -c user.name=t -c user.email=t@t commit -qm init
 git -C "$APG" update-ref refs/remotes/origin/main HEAD && git -C "$APG" checkout -q -b feat-ap
-aps() { # <name> <lines>: pr-steps approach on an approach.md holding them, its refusal in $T/<name>.err
-  printf 'Basis: request: "split the bundle"\nRoot cause: src/a.ts:1 loads eagerly\n| Candidate | Rating | Why |\n|---|---|---|\n| Split | 8 | adds no claim endpoint, no new header, no BroadcastChannel |\n| Not building it | 2 | stays eager |\n%sShared assumption: the client coordinates sockets\nProbe: rg a -> 1 hit\nChosen: Split\n' "$2" > "$T/$1.md"
+aps() { # <name> <lines> [the chosen row's why]: pr-steps approach on an approach.md holding them, its refusal in $T/<name>.err
+  printf 'Basis: request: "split the bundle"\nRoot cause: src/a.ts:1 loads eagerly\n| Candidate | Rating | Why |\n|---|---|---|\n| Split | 8 | %s |\n| Not building it | 2 | stays eager |\n%sShared assumption: the client coordinates sockets\nProbe: rg a -> 1 hit\nChosen: Split\n' "${3:-loads it on demand}" "$2" > "$T/$1.md"
   (cd "$APG" && bash "$R/bin/pr-steps" approach "$T/$1.md" >/dev/null 2>"$T/$1.err"; echo $?); }
 UNASKED=$'New surface: a server session table polled over a websocket\n'
 check "pr-steps approach: New surface: none records though the text names the surfaces it rules out; so do a surface with the user's quoted ask and a bold list item" "0 0 0" \
-  "$(aps ns-none $'New surface: none\n') $(aps ns-asked $'New surface: a claim endpoint, asked: "add a claim endpoint"\n') $(aps ns-bold $'- **New surface:** none.\n')"
+  "$(aps ns-none $'New surface: none\n' 'adds no claim endpoint, no new header, no BroadcastChannel') $(aps ns-asked $'New surface: a claim endpoint, asked: "add a claim endpoint"\n') $(aps ns-bold $'- **New surface:** none.\n')"
 check "BLOCK: pr-steps approach with no New surface: line, a surface with no quoted ask or an empty one, one beside an asked one, or approved only in the approach.md, naming the line's form" "1 1 1 1 1 1 1" \
   "$(aps ns-missing '') $(aps ns-unasked "$UNASKED") $(aps ns-empty $'New surface: a claim endpoint, asked: ""\n') $(aps ns-second $'New surface: a header, asked: "add the header"\n'"$UNASKED") $(aps ns-self "$UNASKED"$'Protocol approved: I think it is fine\n') $(grep -c "'New surface: none'" "$T/ns-missing.err") $(grep -c "a server session table.*asked: \"<the user's words>\".*Protocol approved: <user's words>" "$T/ns-unasked.err")"
 printf 'Protocol approved: yes, add the session table\n' >> "$WFAP/scope.md"
