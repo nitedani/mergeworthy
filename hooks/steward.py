@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """The steward, declared in ~/.mergeworthy/steward as `<watch dir> <T3 thread id>`: the session that sorts follow-ups and owns
-the mergeworthy repo. Without the file there is none, and each main session keeps both."""
+the mergeworthy repo. Without the file each main session sorts its own follow-ups, and the mergeworthy repo stays the
+steward's, found by its folder, ~/.mergeworthy/work/steward."""
 import contextlib, datetime, os, re, shutil, sqlite3, time
 from t3_tasks import _db
 

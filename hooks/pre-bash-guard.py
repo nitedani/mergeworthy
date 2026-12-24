@@ -951,11 +951,12 @@ def check_stack_memory(env, files, svcs, name):
           "Bring down a stack whose run ended (`docker compose -p <name> down`), yours first, or wait for one to end (mergeworthy delegate/agent.md, Machine). "
           "Only when the user asked for this stack anyway: prefix MERGEWORTHY_STACK_MEMORY=user-asked")
 
-def check_steward(repo):
-    """The steward owns the mergeworthy repo: other sessions report a problem to it instead of committing. Its checkouts
-    live in its folder (mergeworthy:steward), so a commit or push from one there passes."""
-    if re.search(r'github\.com[:/]nitedani/mergeworthy(\.git)?$', subprocess.run(['git', '-C', repo, 'remote', 'get-url', 'origin'],
-            capture_output=True, text=True).stdout.strip()) and not (steward.in_folder(repo) or steward.is_steward(d.get('session_id'), d.get('cwd'))):
+def check_steward(repo, urls=()):
+    """The steward owns the mergeworthy repo: other sessions report a problem to it instead of committing to it or pushing
+    to it (a push's urls, from any checkout). Its checkouts live in its folder (mergeworthy:steward), so one there passes."""
+    origin = subprocess.run(['git', '-C', repo, 'remote', 'get-url', 'origin'], capture_output=True, text=True).stdout.strip()
+    if ('github.com', 'nitedani/mergeworthy') in map(repo_of, [origin, *urls]) and not (
+            steward.in_folder(repo) or steward.is_steward(d.get('session_id'), d.get('cwd'))):
         block(f"only the steward (its checkouts in {steward.folder()}; mergeworthy:rules step 2) commits to mergeworthy: open an issue on nitedani/mergeworthy with the fault and the fix you'd make: it wakes the steward")
 
 def title_setter(repo, num):
@@ -1531,6 +1532,7 @@ def check(t, has_cd):
                 block("push from the checkout itself (cd or -C, without --git-dir, --work-tree, GIT_DIR or GIT_WORK_TREE), so what it publishes can be checked")
             g = git_globals(t)
             urls, heads, untold = pushed(repo, [x for i, x in enumerate(g) if x != '-C' and g[i - 1:i] != ['-C']], {**os.environ, **env}, rest)
+            check_steward(repo, urls)
             for host, path in filter(None, map(repo_of, urls)):
                 if not heads or project_file(path) is None: continue
                 if untold: block(untold)
