@@ -952,11 +952,11 @@ def check_stack_memory(env, files, svcs, name):
           "Only when the user asked for this stack anyway: prefix MERGEWORTHY_STACK_MEMORY=user-asked")
 
 def check_steward(repo):
-    """A declared steward owns the mergeworthy repo: other sessions report a problem to it instead of committing."""
-    st = steward.read()
-    if st and re.search(r'github\.com[:/]nitedani/mergeworthy(\.git)?$', subprocess.run(['git', '-C', repo, 'remote', 'get-url', 'origin'],
-            capture_output=True, text=True).stdout.strip()) and not steward.is_steward(d.get('session_id'), d.get('cwd')):
-        block(f"only the steward session (named in ~/.mergeworthy/steward; mergeworthy:rules step 2) commits to mergeworthy: open an issue on nitedani/mergeworthy with the fault and the fix you'd make: it wakes the steward")
+    """The steward owns the mergeworthy repo: other sessions report a problem to it instead of committing. Its checkouts
+    live in its folder (mergeworthy:steward), so a commit or push from one there passes."""
+    if re.search(r'github\.com[:/]nitedani/mergeworthy(\.git)?$', subprocess.run(['git', '-C', repo, 'remote', 'get-url', 'origin'],
+            capture_output=True, text=True).stdout.strip()) and not (steward.in_folder(repo) or steward.is_steward(d.get('session_id'), d.get('cwd'))):
+        block(f"only the steward (its checkouts in {steward.folder()}; mergeworthy:rules step 2) commits to mergeworthy: open an issue on nitedani/mergeworthy with the fault and the fix you'd make: it wakes the steward")
 
 def title_setter(repo, num):
     """(login, when) of whoever else retitled the PR last, from its timeline; None when it's ours or nobody's. A timeline or

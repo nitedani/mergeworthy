@@ -4714,7 +4714,9 @@ EOF2
 sg() { # command session cwd
   python3 -c 'import json,sys; print(json.dumps({"tool_input":{"command":sys.argv[1]},"session_id":sys.argv[2],"cwd":sys.argv[3]}))' "$@" \
     | python3 "$R/hooks/pre-bash-guard.py" 2>"$T/err"; echo $?; }
-check "no steward declared: a push in a mergeworthy checkout passes" 0 "$(sg "git -C $T/mwc push $T/elsewhere.git HEAD:main" other-session "$T")"
+mkdir -p "$HOME/.mergeworthy/work/steward"; git init -q "$HOME/.mergeworthy/work/steward/mwc"; git -C "$HOME/.mergeworthy/work/steward/mwc" remote add origin https://github.com/nitedani/mergeworthy.git
+check "no steward declared: a checkout outside ~/.mergeworthy/work/steward blocks; one inside it, and a session there, pass" "2 0 0" "$(sg "git -C $T/mwc push $T/elsewhere.git HEAD:main" other-session "$T") $(sg "git -C $HOME/.mergeworthy/work/steward/mwc push $T/elsewhere.git HEAD:main" other-session "$T") $(sg "git -C $T/mwc push $T/elsewhere.git HEAD:main" other-session "$HOME/.mergeworthy/work/steward")"
+rm -rf "$HOME/.mergeworthy/work/steward/mwc"
 echo "$SW steward-thread" > "$HOME/.mergeworthy/steward"
 check "BLOCK: another session's commit or push in a mergeworthy checkout, saying to open an issue there" "2 1 2" "$(sg "git -C $T/mwc push $T/elsewhere.git HEAD:main" other-session "$T") $(grep -c "open an issue on nitedani/mergeworthy" "$T/err") $(sg "git commit -m x" other-session "$T/mwc")"
 check "the steward's delegated agent (its T3 parent thread) and a session in its watch dir push; another repo passes" "0 0 0" "$(sg "git -C $T/mwc push $T/elsewhere.git HEAD:main" child-session "$T") $(sg "git -C $T/mwc push $T/elsewhere.git HEAD:main" x "$SW") $(sg "git -C $T/gr push $T/elsewhere.git HEAD:main" other-session "$T")"
