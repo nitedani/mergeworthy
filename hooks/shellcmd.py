@@ -829,9 +829,9 @@ class Where:
         """The values of each part Where can read of word w and of every word the line gives a variable w can't tell, or None when a run alone
         gives part of it: a command's output it can't read, a value set where Where can't follow, or an absolute path cut there (`${S%/*}`). A
         parameter in one of those words is its function's, whatever it holds here."""
-        todo, seen, out, left = [_plain(w)], set(), [], []
+        todo, seen, out = [(_plain(w), False)], set(), []  # each word, and whether a cut takes part of its value
         while todo:
-            x, lost, start = todo.pop(), '', ('',)  # start: what stands before the first part it can't read, or whose values are too many
+            (x, cut), lost, start = todo.pop(), '', ('',)  # start: what stands before the first part it can't read, or whose values are too many
             for p, text in zip(x.parts, x.written):
                 vals = UNKNOWN if seen and p[0] in ('var', 'exp', 'repl') and p[1] in PARAMS else self._part(*p)
                 if isinstance(vals, Unknown) or not lost and len(start) * len(vals) > CAP:
@@ -839,17 +839,15 @@ class Where:
                 elif not lost:
                     start = tuple(dict.fromkeys(a + b for a in start for b in vals))
             out += [re.sub(r'^\w+\+?=', '', v) for v in start]
-            left.append(lost)
-            if re.search(r'`|\$\(', lost):
-                return None
-            for n in set(re.findall(r'\$\{?[!#]?(\w+|[@*])', lost)) - seen:
-                seen.add(n)
+            if re.search(r'`|\$\(', lost) or cut and any(map(NAMED.search, (*start, lost))):
+                return None  # what a cut leaves of an absolute path may be a folder no text names
+            cuts = set(re.findall(r'\$\{(\w+|[@*])(?:\[[^]]*\])?(?:[%/]|:(?![-=+?]))', lost))
+            for n, c in {(n, cut or n in cuts) for n in re.findall(r'\$\{?[!#]?(\w+|[@*])', lost)} - seen:
+                seen.add((n, c))
                 given = None if self.any else self._given(n)
                 if given is None:
                     return None
-                todo += given
-        if any(re.search(r'\$\{\w+(\[[^]]*\])?([%/]|:(?![-=+?]))', x) for x in left) and any(map(NAMED.search, out + left)):
-            return None  # what a cut leaves of an absolute path may be a folder no text names
+                todo += [(x, c) for x in given]
         return [v.replace(NEW, '_') for v in out if v]
 
     def _given(self, n):
