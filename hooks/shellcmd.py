@@ -632,41 +632,47 @@ NEW = '\3'  # in a value, the name of a file or folder the line makes: neither .
 SPECIALS = ('$', '!', '?', '#', 'RANDOM', 'SECONDS')  # the shell's variables that only ever hold a number
 HASHES = ('md5sum', 'sha1sum', 'sha256sum', 'sha512sum', 'b2sum', 'cksum')
 CAP = 64  # a word's values and a file's candidates: the check runs git for each folder
-WALK = 3000  # the folders _repos_below reads before it gives up
-OPEN = PIECE + '$`*?[{\\'  # after a path in a text, what computes the rest of its name
-AFTER = r'(.?)(?=([^\s;|&<>()]*))'  # the character after a path in a text, and what follows that in its word
-NAMED = re.compile(r'(?s)(?!(?<=:)//)(?<![\w./#%*?)}\]\0])(~?/[\w./@%+~=-]*)' + AFTER)  # an absolute path in a text; not a URL's, nor a / inside a word or after an expansion
-RELATIVE = re.compile(r'(?s)(?<![\w./@%+~-])([\w.@+-][\w./@%+~-]*)' + AFTER)  # each word of a text a relative path may be
+WALK = 20000  # the folders and symlinks _repos_below reads before it gives up: about a second
+NAMED = re.compile(r'(?!(?<=:)//)(?<![\w./#%*?)}\]\0`$])(?:~?/[\w./@%+~=-]+|/(?![\s;|&<>()]|$)|~(?![\w./@%+~=-]))')  # the start of an absolute path in a text, a / with text after it or a bare ~; not a URL's, nor a / inside a word or after an expansion
 VAR = re.compile(r'\$\{?(\w+)\}?')
 UNKNOWN, CAPPED = Unknown("a value it can't read"), Unknown(f'more than {CAP} values: name the files, or run a command per folder')
 
 
-def _repos_below(folders, shared=None):
-    """The git repos below each of folders that exists outside any repo, a walk that follows symlinked folders, stops at each repo
-    (a symlink into one gives its top) and skips node_modules; an Unknown past WALK folders below one, or below all of them on one shared count."""
-    out = []
+def _repos_below(folders, shared=None, nested=False):
+    """The git repos below each of folders that exists outside any repo, or with nested inside one too (the checkouts it holds: linked
+    worktrees, submodules, clones): a walk that follows symlinked folders, stops at each repo (a symlink into one gives its top) and
+    skips node_modules; an Unknown past WALK folders and symlinks below one, or below all of them on one shared count."""
+    out, top_of = [], functools.cache(work_folder.git_top)
     for top in dict.fromkeys(os.path.realpath(x) for x in folders if os.path.isdir(x)):
-        if work_folder.git_top(top):
+        if not nested and work_folder.git_top(top):
             continue
-        for n, (d, dirs, files) in zip(shared or itertools.count(1), os.walk(top, followlinks=True)):
-            if n > WALK:
+        count, todo = shared or itertools.count(1), [top]
+        while todo:
+            d = todo.pop()
+            try:
+                entries = list(os.scandir(d))
+            except OSError:
+                entries = []
+            links = [e for e in entries if e.is_symlink()]  # each takes about as long as a folder
+            if any(next(count) > WALK for _ in (d, *links)):
                 return Unknown(f'more than {WALK} folders below `{top}` to look for repos in')
-            if '.git' in dirs + files:
+            if d != top and any(e.name == '.git' for e in entries):
                 out.append(d)
-                dirs.clear()
-            linked = {x: work_folder.git_top(os.path.realpath(os.path.join(d, x))) for x in dirs + files if os.path.islink(os.path.join(d, x))}
-            out += filter(None, linked.values())
-            dirs[:] = [x for x in dirs if x != 'node_modules' and not linked.get(x)]
-    return out
-
-
-def _continued(path, rest):
-    """The folders a name path starts may be, rest being what follows it, computed in part: each folder on its way, any text standing for that part."""
-    out, at = [], glob.escape(path)
-    for x in re.sub('["\']', '', rest).split('/'):
-        at += re.sub(r'[^\w.@%+~=-](.*[^\w.@%+~=-])?', '*', x, flags=re.S) + '/'
-        out += glob.glob(at, include_hidden=True)
-    return out
+                continue
+            for e in entries:
+                if e.name in ('.git', 'node_modules'):
+                    continue
+                if e.is_symlink():
+                    to = os.path.realpath(e.path)
+                    if linked := top_of(to if os.path.isdir(to) else os.path.dirname(to)):
+                        out.append(linked)
+                        continue
+                try:
+                    if e.is_dir():
+                        todo.append(e.path)
+                except OSError:  # a symlink loop
+                    pass
+    return sorted(set(out))
 
 
 class Many(Maybe):
@@ -775,11 +781,10 @@ class Where:
         return Unknown(found + way_out) if isinstance(found, Unknown) else [*map(Below, out), *(Walked(x, way_out) for x in found)]
 
     def leads(self, w, redirect, text):
-        """reach(w, redirect), or for a word it can't place, everywhere it may land: a Below for each of dirs, unless it can only be absolute, for
-        each absolute path text, the command line, names (variables filled in, up to the first part it can't read) and for each relative one
-        leading from dirs into another checkout, and each repo found below those outside any repo. Still reach's Unknown without a text, or when
-        a run alone gives its value (_ran), a piece in its folder may be a `..`, or a sourced file writes it; another when the dir is lost, a
-        `..` on the line may lead anywhere, or there is too much to search."""
+        """reach(w, redirect), or for a word it can't place, everywhere it may land: a Below for each of dirs, unless it can only be absolute, for each
+        absolute path text, the command line, names and for each folder whose name that starts, and each repo found below any of them, one inside
+        another repo too. Still reach's Unknown without a text, or when a run alone gives its value (_ran), a piece in its folder may be a `..`,
+        or a sourced file writes it; another when the dir is lost, a `..` on the line may lead anywhere, or there is too much to search."""
         lost, w = self.reach(w, redirect), _plain(w)
         if not isinstance(lost, Unknown) or not text:
             return lost
@@ -789,55 +794,34 @@ class Where:
             return lost
         if not self.dirs:
             return self.dirs
-        texts = self._filled(text)
+        texts = self._named(text)
         if any(re.search(r'(?<![\w.])\.\.(?![\w.])', x) for x in texts):
             return Unknown(f'{lost}, and a `..` on the line may lead anywhere')
-        dirs = () if self._absolute(w) else self.dirs
-        spots = dict.fromkeys(dirs or [os.path.join(os.environ.get('TMPDIR', '/tmp'), '_')])  # with no dirs, where a mktemp that names no folder lands
-        named = [(*m, None) for x in texts for m in NAMED.findall(x)]
-        named += [(os.path.join(d, name), then, rest, d) for x in texts for name, then, rest in RELATIVE.findall(x) for d in dirs]
-        for path, then, rest, start in dict.fromkeys(named):
-            path = os.path.expanduser(path)
-            top = work_folder.git_top(folder(path))
-            if top != work_folder.git_top(os.path.realpath(start)) if start else path != '/' or then == PIECE:
-                spots[path] = None
-            if top is None and (start or path[-1] == '/'):  # the walk below it finds what continues it
-                continue
-            if then and then in OPEN:
-                more = _continued(path, then + rest if top else (then + rest).split('/')[0])
-            else:  # a name holding a space
-                more = glob.glob(glob.escape(path + then) + '*/') if then else []
-            spots.update(dict.fromkeys(x for x in sorted(more) if top is None or work_folder.git_top(os.path.realpath(x)) != top))
+        spots = dict.fromkeys(() if self._absolute(w) else self.dirs)
+        for path in dict.fromkeys(os.path.expanduser(p) for x in texts for p in ([x] if x == '/' else NAMED.findall(x))):
+            spots[path] = None  # and every folder whose name it starts: text glued after it may name one
+            spots.update(dict.fromkeys(sorted(x.rstrip('/') for x in glob.glob(glob.escape(path) + '*/', include_hidden=True))))
         if len(spots) > CAP:
             return CAPPED
-        found = _repos_below(spots, itertools.count(1))
+        found = _repos_below(spots, itertools.count(1), nested=True)
+        spots = spots or [os.path.join(os.environ.get('TMPDIR', '/tmp'), '_')]  # with no places, where a mktemp that names no folder lands
         return found if isinstance(found, Unknown) else [*map(Below, spots), *(Walked(x, '') for x in found)]
 
-    def _absolute(self, w):
-        """Whether word w is a variable, alone or before a /, that the line alone sets, each time to an absolute path or a mktemp's."""
-        m = re.match(r'\$\{?(\w+)\}?(?=/|$)', w)
-        given = m and m[1] not in os.environ and self._given(m[1])
-        return bool(given) and all(re.match(r'(\w+=)?([/~]|\$\{?HOME\b|\$\(mktemp( -d)?( /[^\s)]*)?\))\S*$', x) for x in given)
+    def _absolute(self, w, seen=()):
+        """Whether word w starts with a variable, alone or before a /, that the line alone sets, each time to an absolute path, a mktemp's or
+        such a variable's value."""
+        m = re.match(r'\$\{?(\w+)\}?(?=/|$)', re.sub('["\']', '', w))
+        given = m and m[1] not in seen and m[1] not in os.environ and self._given(m[1])
+        return bool(given) and all(re.match(r'([/~]|\$\{?HOME\b|\$\(mktemp( -d)?( /[^\s)]*)?\))\S*$', x) or self._absolute(x, (*seen, m[1]))
+                                   for x in (re.sub(r'^\w+\+?=|["\']', '', x) for x in given))
 
-    def _filled(self, text):
-        """text with its variables filled in, a PIECE for each it can't tell, then each value the line's variables hold; those of $PWD
-        and $OLDPWD, which a cd sets, only when text reads the dir; then each word of text a variable stands in, with each value the line gives it."""
-        def value(m):
-            vals = self._var(m[1])
-            if isinstance(vals, Unknown):  # a Maybe's text is the value it held
-                v = self.vars.get(m[1])
-                return str(v) if v else PIECE
-            return vals[0] if len(vals) == 1 else PIECE
+    def _named(self, text):
+        """The texts to look for the absolute paths of the command line text in: text without its quotes, the environment's variables filled in,
+        and each value the line's variables hold, $PWD's and $OLDPWD's, which a cd sets, only when text reads the dir."""
         cds = re.search('pwd', text, re.I)
         held = [x for n, v in self.vars.items() if cds or n not in ('PWD', 'OLDPWD') for x in (str(v), *(getattr(v, 'vals', None) or ()))]
-        out = [text, *held]
-        for n in set(VAR.findall(text)):
-            uses = set(re.findall(r'[^\s;|&<>()]*\$\{?%s\b[^\s;|&<>()]*' % n, text))
-            for x in self._given(n) or ():
-                x = re.sub(rf'^{n}\+?=', '', x)
-                out += [re.sub(r'\$\{?%s\b\}?' % n, lambda m: x, use) for use in uses]
-        out = [VAR.sub(value, x).replace(NEW, '_') for x in out]
-        return out + [re.sub(r'\$\([^()]*\)', PIECE, x) for x in out if '$(' in x]  # what stands after a substitution in its word too
+        text = VAR.sub(lambda m: os.environ.get(m[1], m[0]), re.sub(r'["\'\\]', '', text))
+        return [x.replace(NEW, '_') for x in (text, *held)]
 
     def _ran(self, w):
         """Whether a run alone gives part of word w: a command's output it can't read, or a value set where Where can't follow. A variable
