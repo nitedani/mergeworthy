@@ -776,8 +776,8 @@ class Where:
         def value(m):
             vals = self._var(m[1])
             if isinstance(vals, Unknown):  # a Maybe's text is the value it held
-                v = self.vars.get(m[1], os.environ.get(m[1]))
-                return PIECE if not v or isinstance(v, Many) else str(v)
+                v = self.vars.get(m[1])
+                return str(v) if v else PIECE
             return vals[0] if len(vals) == 1 else PIECE
         held = [x for v in self.vars.values() for x in (str(v), *(getattr(v, 'vals', None) or ()))]
         texts = [x.replace(NEW, '_') for x in (re.sub(r'\$\{?(\w+)\}?', value, text), *held)]
