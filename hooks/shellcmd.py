@@ -209,6 +209,7 @@ def _arm(x, k, arms, src):
 
 
 SETTERS = ('read', 'mapfile', 'readarray', 'unset', 'getopts', 'wait')  # builtins that set the variables they name (printf: -v's)
+READERS = ('read', 'mapfile', 'readarray')  # the SETTERS whose values come from their input
 DECLARING = ('export', 'readonly', 'declare', 'typeset', 'local')  # `D=x export D` keeps D=x
 PARAMS = tuple('123456789')
 ASSIGNS = ('=', '+=', '-=', '*=', '/=', '%=', '<<=', '>>=', '&=', '^=', '|=', '++', '--')
@@ -636,14 +637,14 @@ WALK = 3000  # the folders _repos_below reads before it gives up
 UNKNOWN, CAPPED = Unknown("a value it can't read"), Unknown(f'more than {CAP} values: name the files, or run a command per folder')
 
 
-def _repos_below(folders):
+def _repos_below(folders, shared=None):
     """The git repos below each of folders that exists outside any repo, a walk that follows symlinked folders, stops at each repo
-    (a symlink into one gives its top) and skips node_modules; an Unknown past WALK folders below one."""
+    (a symlink into one gives its top) and skips node_modules; an Unknown past WALK folders below one, or below all of them on one shared count."""
     out = []
     for top in dict.fromkeys(os.path.realpath(x) for x in folders if os.path.isdir(x)):
         if work_folder.git_top(top):
             continue
-        for n, (d, dirs, files) in enumerate(os.walk(top, followlinks=True), 1):
+        for n, (d, dirs, files) in zip(shared or itertools.count(1), os.walk(top, followlinks=True)):
             if n > WALK:
                 return Unknown(f'more than {WALK} folders below `{top}` to look for repos in')
             if '.git' in dirs + files:
@@ -689,6 +690,7 @@ class Where:
     A function's body is walked where it is defined, so its $1.. and dirs hold what the line's calls of it give them: two dry walks first
     (walk), the second for a call in another body, each recording every call's dirs and words (called)."""
     def __init__(self, cwd):
+        self.line = []  # every command walked so far, and those after them in the same text
         self.funcs, self.func_vars, self.func_moves = set(), set(), False  # the functions the line defines, the variables their bodies set, whether one changes dir
         self.dry, self.depth = False, 0  # depth: the `source`s the walk is in
         self.after, self.passed = (), False  # the current command's Seg.after; whether the values read are of a command that exited 0
@@ -758,6 +760,78 @@ class Where:
             return out
         found, way_out = _repos_below(out), self._way_out(w)
         return Unknown(found + way_out) if isinstance(found, Unknown) else [*map(Below, out), *(Walked(x, way_out) for x in found)]
+
+    def leads(self, w, text, lost):
+        """Where word w may land when reach gives lost for it: a Below for each of dirs and for each absolute path text, the command line, names
+        (variables filled in, up to the first part it can't read), and each repo found below those outside any repo. An Unknown when a run alone
+        gives its value (_ran), a piece in its folder may be a `..`, a sourced file writes it, the dir is lost, a `..` on the line may lead
+        anywhere, or there is too much to search."""
+        w = _plain(w)
+        vals = [self._part(*p) for p in w.parts]
+        pieces = [i for i, v in enumerate(vals) if not isinstance(v, Unknown) and PIECE in ''.join(v)]
+        if self.depth or self._ran(w) or pieces and any(p[0] == 'lit' and '/' in p[1] for p in w.parts[pieces[0] + 1:]):
+            return lost
+        if not self.dirs:
+            return self.dirs
+        def value(m):
+            vals = self._var(m[1])
+            if isinstance(vals, Unknown):  # a Maybe's text is the value it held
+                v = self.vars.get(m[1], os.environ.get(m[1]))
+                return PIECE if not v or isinstance(v, Many) else str(v)
+            return vals[0] if len(vals) == 1 else PIECE
+        held = [x for v in self.vars.values() for x in (str(v), *(getattr(v, 'vals', None) or ()))]
+        texts = [x.replace(NEW, '_') for x in (re.sub(r'\$\{?(\w+)\}?', value, text), *held)]
+        if any(re.search(r'(?<![\w.])\.\.(?![\w.])', x) for x in texts):
+            return Unknown(f'{lost}, and a `..` on the line may lead anywhere')
+        glued = any(p[0] != 'lit' and x[:1] != '/' for p, x in zip(w.parts, w.written[1:]))
+        spots = dict.fromkeys(self.dirs)
+        for path, then in (m for x in texts for m in re.findall(r'(?s)(?!(?<=:)//)(?<![\w./#%*?)}\]\0])(~?/[\w./@%+~=-]*)(.?)', x)):
+            path = os.path.expanduser(path)
+            if path != '/' or then == PIECE:
+                spots[path] = None
+            longer = then in tuple(PIECE + '$`*?[{\\') or glued and path.count('/') > 1 and path not in self.dirs
+            if path[-1] != '/' and (longer or then):  # it may be the start of a longer name, one holding a space too
+                spots.update(dict.fromkeys(glob.glob(glob.escape(path if longer else path + then) + '*/')))
+        if len(spots) > CAP:
+            return CAPPED
+        found = _repos_below(spots, itertools.count(1))
+        return found if isinstance(found, Unknown) else [*map(Below, spots), *(Walked(x, '') for x in found)]
+
+    def _ran(self, w):
+        """Whether a run alone gives part of word w: a command's output it can't read, or a value read, source or eval may set. A variable it
+        can't tell is traced through every word the line gives it."""
+        todo, seen = [_plain(w)], set()
+        while todo:
+            x = todo.pop()
+            if any(re.search(r'`|\$\(', text) and isinstance(self._part(*p), Unknown) for p, text in zip(x.parts, x.written)):
+                return True
+            for n in set(re.findall(r'\$\{?[!#]?(\w+|[@*])', x)) - seen:
+                seen.add(n)
+                if not isinstance(self._var(n), Unknown):
+                    continue
+                given = None if self.any else self._given(n)
+                if given is None:
+                    return True
+                todo += given
+        return False
+
+    def _given(self, n):
+        """Every word the line gives variable n, or None when a command's input may give it one."""
+        out, param = [], n.isdigit() or n in '@*'
+        for t in self.line:
+            p = prog(t)
+            name = p[0] if p else ''
+            if name in READERS and n in (*map(_name, p[1:]), 'REPLY', 'MAPFILE'):
+                return None
+            out += [x for x in t if x.startswith(n + '=')]
+            if param and (name == 'set' or name in self.funcs):
+                out += p[1:]
+            for _, kind, name, items in t.scopes:
+                if param and name == CHILD and items is None:  # the command starting it gives its words, as xargs does
+                    return None
+                if kind == LOOP and name == n or param and name == CHILD:
+                    out += items
+        return out
 
     def _before(self, w, redirect, default):
         """The folders, each ending in /, standing before the first part of word w it can't list, or for a word starting with a variable and
@@ -1019,6 +1093,7 @@ class Where:
 
     def _walk(self, segs):
         self.segs = segs
+        self.line += segs
         for self.at, t in enumerate(segs):
             self.after = t.after
             self.enter(t.scopes)
