@@ -638,15 +638,15 @@ VAR = re.compile(r'\$\{?(\w+)\}?')
 UNKNOWN, CAPPED = Unknown("a value it can't read"), Unknown(f'more than {CAP} values: name the files, or run a command per folder')
 
 
-def _repos_below(folders, shared=None, nested=False):
+def _repos_below(folders, nested=False):
     """The git repos below each of folders that exists outside any repo, or with nested inside one too (the checkouts it holds: linked
     worktrees, submodules, clones): a walk that follows symlinked folders, stops at each repo (a symlink into one gives its top) and
-    skips node_modules; an Unknown past WALK folders and symlinks below one, or below all of them on one shared count."""
-    out, top_of = [], functools.cache(work_folder.git_top)
+    skips node_modules; an Unknown past WALK folders and symlinks below one, or with nested below all of them together."""
+    out, top_of, count = [], functools.cache(work_folder.git_top), itertools.count(1)
     for top in dict.fromkeys(os.path.realpath(x) for x in folders if os.path.isdir(x)):
         if not nested and work_folder.git_top(top):
             continue
-        count, todo = shared or itertools.count(1), [top]
+        count, todo = count if nested else itertools.count(1), [top]
         while todo:
             d = todo.pop()
             try:
@@ -806,7 +806,7 @@ class Where:
                 spots.update(dict.fromkeys(sorted(x.rstrip('/') for x in started)))
         if len(spots) > CAP:
             return CAPPED
-        found = _repos_below(spots, itertools.count(1), nested=True)
+        found = _repos_below(spots, nested=True)
         return found if isinstance(found, Unknown) else [*map(Below, spots), *(Walked(x, '') for x in found)]
 
     def _absolute(self, w, seen=()):
