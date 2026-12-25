@@ -827,9 +827,9 @@ class Where:
 
     def _traced(self, w):
         """The values of each part Where can read of word w and of every word the line gives a variable w can't tell, or None when a run alone
-        gives part of it: a command's output it can't read, or a value set where Where can't follow. A parameter in one of those words is its
-        function's, whatever it holds here."""
-        todo, seen, out = [_plain(w)], set(), []
+        gives part of it: a command's output it can't read, a value set where Where can't follow, or an absolute path cut there (`${S%/*}`). A
+        parameter in one of those words is its function's, whatever it holds here."""
+        todo, seen, out, left = [_plain(w)], set(), [], []
         while todo:
             x, lost, start = todo.pop(), '', ('',)  # start: what stands before the first part it can't read, or whose values are too many
             for p, text in zip(x.parts, x.written):
@@ -839,7 +839,8 @@ class Where:
                 elif not lost:
                     start = tuple(dict.fromkeys(a + b for a in start for b in vals))
             out += [re.sub(r'^\w+\+?=', '', v) for v in start]
-            if re.search(r'`|\$\(|\$\{\w+%%?[^}]*/[^}]', lost):
+            left.append(lost)
+            if re.search(r'`|\$\(', lost):
                 return None
             for n in set(re.findall(r'\$\{?[!#]?(\w+|[@*])', lost)) - seen:
                 seen.add(n)
@@ -847,6 +848,8 @@ class Where:
                 if given is None:
                     return None
                 todo += given
+        if any(re.search(r'\$\{\w+(\[[^]]*\])?([%/]|:(?![-=+?]))', x) for x in left) and any(map(NAMED.search, out + left)):
+            return None  # what a cut leaves of an absolute path may be a folder no text names
         return [v.replace(NEW, '_') for v in out if v]
 
     def _given(self, n):
