@@ -1851,19 +1851,26 @@ def ssh_remote(t):
     return segments(' '.join(t[i + 1:])) if t[i + 1:] else []
 
 
-def no_instructions_read(path, d):
-    """Why path (a file, or a folder written into) can't change yet: the AGENTS.md and CLAUDE.md at its git repo's root that
-    this session's transcript shows no successful Read, cat or sed of since its last compaction; '' outside git or when the
-    root has neither."""
-    root = subprocess.run(['git', '-C', folder(path), 'rev-parse', '--show-toplevel'], capture_output=True, text=True).stdout.strip()
-    need = [f for f in (os.path.join(root, n) for n in ('AGENTS.md', 'CLAUDE.md')) if root and os.path.isfile(f)]
-    if not need:
-        return ''
-    t = transcript(d)
-    names = {os.path.basename(g).encode() for f in need for g in (f, os.path.realpath(f))}  # a symlink's target too
+def unread_instructions(paths, d):
+    """For each of paths (a file, or a folder written into) that can't change yet: the AGENTS.md and CLAUDE.md at its git repo's root that
+    this session's transcript shows no successful Read, cat or sed of since its last compaction. A path outside git, or in a repo whose
+    root has neither, has none."""
+    need = {}
+    for path in paths:
+        root = subprocess.run(['git', '-C', folder(path), 'rev-parse', '--show-toplevel'], capture_output=True, text=True).stdout.strip()
+        need[path] = [f for f in (os.path.join(root, n) for n in ('AGENTS.md', 'CLAUDE.md')) if root and os.path.isfile(f)]
+    names = {os.path.basename(g).encode() for files in need.values() for f in files for g in (f, os.path.realpath(f))}  # a symlink's target too
+    t = names and transcript(d)
     seen = files_read(t, names) if t else set()
-    unread = [f for f in need if os.path.realpath(f) not in seen]
-    return f"read this repo's instructions first, with the Read tool, and follow them: {', '.join(unread)}" if unread else ''
+    unread = {path: [f for f in files if os.path.realpath(f) not in seen] for path, files in need.items()}
+    return {path: files for path, files in unread.items() if files}
+
+
+def read_first(unread):
+    """The refusal naming every file of unread (unread_instructions'), or '' when there is none."""
+    files = list(dict.fromkeys(f for x in unread.values() for f in x))
+    whose = "this repo's" if len(set(map(os.path.dirname, files))) == 1 else "these repos'"
+    return f"read {whose} instructions first, with the Read tool, and follow them: {', '.join(files)}" if files else ''
 
 
 def files_read(path, names):
