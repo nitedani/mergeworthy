@@ -1602,8 +1602,7 @@ def check(t, has_cd):
                 if why := review_launch.unlinted(out): block(why)
                 launches.append(out)  # recorded once every segment of the command passed
     redirects = {id(t[i]) for i in range(1, len(t)) if shellcmd.WRITES.fullmatch(t[i - 1])}
-    spots = [(x, where.reach(x, id(x) in redirects)) for x in targets]
-    written = [f for x, r in spots for f in known(where.leads(x, cmd, r) if isinstance(r, shellcmd.Unknown) and not err else r, x)]
+    written = [f for x in targets for f in known(where.leads(x, id(x) in redirects, '' if err else cmd), x)]
     way_outs = {shellcmd.folder(x): x.way_out for x in written if isinstance(x, shellcmd.Walked)}
     for x in dict.fromkeys(map(shellcmd.folder, written)):  # the instructions check runs git, once per folder
         if why := no_instructions_read(x, d):

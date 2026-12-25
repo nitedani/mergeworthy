@@ -761,12 +761,14 @@ class Where:
         found, way_out = _repos_below(out), self._way_out(w)
         return Unknown(found + way_out) if isinstance(found, Unknown) else [*map(Below, out), *(Walked(x, way_out) for x in found)]
 
-    def leads(self, w, text, lost):
-        """Where word w may land when reach gives lost for it: a Below for each of dirs and for each absolute path text, the command line, names
-        (variables filled in, up to the first part it can't read), and each repo found below those outside any repo. An Unknown when a run alone
-        gives its value (_ran), a piece in its folder may be a `..`, a sourced file writes it, the dir is lost, a `..` on the line may lead
-        anywhere, or there is too much to search."""
-        w = _plain(w)
+    def leads(self, w, redirect, text):
+        """reach(w, redirect), or for a word it can't place, everywhere it may land: a Below for each of dirs and for each absolute path text, the command line, names
+        (variables filled in, up to the first part it can't read), and each repo found below those outside any repo. Still reach's Unknown without a text, or when a run alone
+        gives its value (_ran), a piece in its folder may be a `..`, or a sourced file writes it; another when the dir is lost, a `..` on the
+        line may lead anywhere, or there is too much to search."""
+        lost, w = self.reach(w, redirect), _plain(w)
+        if not isinstance(lost, Unknown) or not text:
+            return lost
         vals = [self._part(*p) for p in w.parts]
         pieces = [i for i, v in enumerate(vals) if not isinstance(v, Unknown) and PIECE in ''.join(v)]
         if self.depth or self._ran(w) or pieces and any(p[0] == 'lit' and '/' in p[1] for p in w.parts[pieces[0] + 1:]):
