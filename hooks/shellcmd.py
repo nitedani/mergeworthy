@@ -635,6 +635,7 @@ HASHES = ('md5sum', 'sha1sum', 'sha256sum', 'sha512sum', 'b2sum', 'cksum')
 CAP = 64  # a word's values and a file's candidates: the check runs git for each folder
 WALK = 3000  # the folders _repos_below reads before it gives up
 NAMED = re.compile(r'(?s)(?!(?<=:)//)(?<![\w./#%*?)}\]\0])(~?/[\w./@%+~=-]*)(.?)')  # an absolute path in a text and the character after it; not a URL's, nor a / inside a word or after an expansion
+RELATIVE = re.compile(r'(?<![\w./@%+~-])[\w.@+-][\w./@%+~-]*')  # each word of a text a relative path may be
 UNKNOWN, CAPPED = Unknown("a value it can't read"), Unknown(f'more than {CAP} values: name the files, or run a command per folder')
 
 
@@ -764,7 +765,7 @@ class Where:
 
     def leads(self, w, redirect, text):
         """reach(w, redirect), or for a word it can't place, everywhere it may land: a Below for each of dirs and for each absolute path text, the command line, names
-        (variables filled in, up to the first part it can't read), and each repo found below those outside any repo. Still reach's Unknown without a text, or when a run alone
+        (variables filled in, up to the first part it can't read), or a relative one leading from dirs into another checkout, and each repo found below those outside any repo. Still reach's Unknown without a text, or when a run alone
         gives its value (_ran), a piece in its folder may be a `..`, or a sourced file writes it; another when the dir is lost, a `..` on the
         line may lead anywhere, or there is too much to search."""
         lost, w = self.reach(w, redirect), _plain(w)
@@ -788,6 +789,10 @@ class Where:
             longer = then in tuple(PIECE + '$`*?[{\\') or glued and path.count('/') > 1 and path not in self.dirs
             if path[-1] != '/' and (longer or then):  # it may be the start of a longer name, one holding a space too
                 spots.update(dict.fromkeys(glob.glob(glob.escape(path if longer else path + then) + '*/')))
+        for d, path in itertools.product(self.dirs, {y for x in texts for y in RELATIVE.findall(x)}):
+            path = os.path.join(d, path)
+            if work_folder.git_top(folder(path)) != work_folder.git_top(os.path.realpath(d)):
+                spots[path] = None
         if len(spots) > CAP:
             return CAPPED
         found = _repos_below(spots, itertools.count(1))
