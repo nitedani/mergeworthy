@@ -789,7 +789,7 @@ class Where:
                 spots[path] = None
             longer = then in tuple(PIECE + '$`*?[{\\') or glued and path.count('/') > 1 and path not in self.dirs
             if path[-1] != '/' and (longer or then):  # it may be the start of a longer name, one holding a space too
-                spots.update(dict.fromkeys(glob.glob(glob.escape(path if longer else path + then) + '*/')))
+                spots.update(dict.fromkeys(sorted(glob.glob(glob.escape(path if longer else path + then) + '*/'))))
         for d, path in itertools.product(dirs, {y for x in texts for y in RELATIVE.findall(x)}):
             path = os.path.join(d, path)
             if work_folder.git_top(folder(path)) != work_folder.git_top(os.path.realpath(d)):
