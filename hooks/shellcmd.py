@@ -209,7 +209,6 @@ def _arm(x, k, arms, src):
 
 
 SETTERS = ('read', 'mapfile', 'readarray', 'unset', 'getopts', 'wait')  # builtins that set the variables they name (printf: -v's)
-READERS = ('read', 'mapfile', 'readarray')  # the SETTERS whose values come from their input
 DECLARING = ('export', 'readonly', 'declare', 'typeset', 'local')  # `D=x export D` keeps D=x
 PARAMS = tuple('123456789')
 ASSIGNS = ('=', '+=', '-=', '*=', '/=', '%=', '<<=', '>>=', '&=', '^=', '|=', '++', '--')
@@ -812,17 +811,17 @@ class Where:
         return [x.replace(NEW, '_') for x in (re.sub(r'\$\{?(\w+)\}?', value, text), *held)]
 
     def _ran(self, w):
-        """Whether a run alone gives part of word w: a command's output it can't read, or a value read, source or eval may set. A variable it
-        can't tell is traced through every word the line gives it."""
+        """Whether a run alone gives part of word w: a command's output it can't read, or a value set where Where can't follow. A variable
+        it can't tell is traced through every word the line gives it; a parameter in one of those is its function's, whatever it holds here."""
         todo, seen = [_plain(w)], set()
         while todo:
             x = todo.pop()
-            if any(re.search(r'`|\$\(', text) and isinstance(self._part(*p), Unknown) for p, text in zip(x.parts, x.written)):
+            lost = ' '.join(text for p, text in zip(x.parts, x.written) if isinstance(self._part(*p), Unknown) or
+                            seen and p[0] in ('var', 'exp', 'repl') and p[1] in PARAMS)
+            if re.search(r'`|\$\(', lost):
                 return True
-            for n in set(re.findall(r'\$\{?[!#]?(\w+|[@*])', x)) - seen:
+            for n in set(re.findall(r'\$\{?[!#]?(\w+|[@*])', lost)) - seen:
                 seen.add(n)
-                if not isinstance(self._var(n), Unknown):
-                    continue
                 given = None if self.any else self._given(n)
                 if given is None:
                     return True
@@ -830,14 +829,15 @@ class Where:
         return False
 
     def _given(self, n):
-        """Every word the line gives variable n, or None when a command's input may give it one."""
+        """Every word the line gives variable n, or None when a command sets it in a way that gives no word."""
         out, param = [], n.isdigit() or n in '@*'
         for t in self.line:
             p = prog(t)
             name = p[0] if p else ''
-            if name in READERS and n in (*map(_name, p[1:]), 'REPLY', 'MAPFILE'):
+            given = [x for x in t if re.match(rf'{re.escape(n)}\+?=', x)]
+            if name in ('read', 'mapfile', 'readarray') and n in ('REPLY', 'MAPFILE') or n in t.sets and not given and name not in ('set', 'shift', *DECLARING):
                 return None
-            out += [x for x in t if x.startswith(n + '=')]
+            out += given
             if param and (name == 'set' or name in self.funcs):
                 out += p[1:]
             for _, kind, name, items in t.scopes:
