@@ -633,8 +633,11 @@ SPECIALS = ('$', '!', '?', '#', 'RANDOM', 'SECONDS')  # the shell's variables th
 HASHES = ('md5sum', 'sha1sum', 'sha256sum', 'sha512sum', 'b2sum', 'cksum')
 CAP = 64  # a word's values and a file's candidates: the check runs git for each folder
 WALK = 3000  # the folders _repos_below reads before it gives up
-NAMED = re.compile(r'(?s)(?!(?<=:)//)(?<![\w./#%*?)}\]\0])(~?/[\w./@%+~=-]*)(.?)')  # an absolute path in a text and the character after it; not a URL's, nor a / inside a word or after an expansion
-RELATIVE = re.compile(r'(?<![\w./@%+~-])[\w.@+-][\w./@%+~-]*')  # each word of a text a relative path may be
+OPEN = PIECE + '$`*?[{\\'  # after a path in a text, what computes the rest of its name
+AFTER = r'(.?)(?=([^\s;|&<>()]*))'  # the character after a path in a text, and what follows that in its word
+NAMED = re.compile(r'(?s)(?!(?<=:)//)(?<![\w./#%*?)}\]\0])(~?/[\w./@%+~=-]*)' + AFTER)  # an absolute path in a text; not a URL's, nor a / inside a word or after an expansion
+RELATIVE = re.compile(r'(?s)(?<![\w./@%+~-])([\w.@+-][\w./@%+~-]*)' + AFTER)  # each word of a text a relative path may be
+VAR = re.compile(r'\$\{?(\w+)\}?')
 UNKNOWN, CAPPED = Unknown("a value it can't read"), Unknown(f'more than {CAP} values: name the files, or run a command per folder')
 
 
@@ -654,6 +657,15 @@ def _repos_below(folders, shared=None):
             linked = {x: work_folder.git_top(os.path.realpath(os.path.join(d, x))) for x in dirs + files if os.path.islink(os.path.join(d, x))}
             out += filter(None, linked.values())
             dirs[:] = [x for x in dirs if x != 'node_modules' and not linked.get(x)]
+    return out
+
+
+def _continued(path, rest):
+    """The folders a name path starts may be, rest being what follows it, computed in part: each folder on its way, any text standing for that part."""
+    out, at = [], glob.escape(path)
+    for x in re.sub('["\']', '', rest).split('/'):
+        at += re.sub(r'[^\w.@%+~=-](.*[^\w.@%+~=-])?', '*', x, flags=re.S) + '/'
+        out += glob.glob(at, include_hidden=True)
     return out
 
 
@@ -780,20 +792,22 @@ class Where:
         texts = self._filled(text)
         if any(re.search(r'(?<![\w.])\.\.(?![\w.])', x) for x in texts):
             return Unknown(f'{lost}, and a `..` on the line may lead anywhere')
-        glued = any(p[0] != 'lit' and x[:1] != '/' for p, x in zip(w.parts, w.written[1:]))
         dirs = () if self._absolute(w) else self.dirs
         spots = dict.fromkeys(dirs or [os.path.join(os.environ.get('TMPDIR', '/tmp'), '_')])  # with no dirs, where a mktemp that names no folder lands
-        for path, then in (m for x in texts for m in NAMED.findall(x)):
+        named = [(*m, None) for x in texts for m in NAMED.findall(x)]
+        named += [(os.path.join(d, name), then, rest, d) for x in texts for name, then, rest in RELATIVE.findall(x) for d in dirs]
+        for path, then, rest, start in dict.fromkeys(named):
             path = os.path.expanduser(path)
-            if path != '/' or then == PIECE:
+            top = work_folder.git_top(folder(path))
+            if top != work_folder.git_top(os.path.realpath(start)) if start else path != '/' or then == PIECE:
                 spots[path] = None
-            longer = then in tuple(PIECE + '$`*?[{\\') or glued and path.count('/') > 1 and path not in self.dirs
-            if path[-1] != '/' and (longer or then):  # it may be the start of a longer name, one holding a space too
-                spots.update(dict.fromkeys(sorted(glob.glob(glob.escape(path if longer else path + then) + '*/'))))
-        for d, path in itertools.product(dirs, {y for x in texts for y in RELATIVE.findall(x)}):
-            path = os.path.join(d, path)
-            if work_folder.git_top(folder(path)) != work_folder.git_top(os.path.realpath(d)):
-                spots[path] = None
+            if top is None and (start or path[-1] == '/'):  # the walk below it finds what continues it
+                continue
+            if then and then in OPEN:
+                more = _continued(path, then + rest if top else (then + rest).split('/')[0])
+            else:  # a name holding a space
+                more = glob.glob(glob.escape(path + then) + '*/') if then else []
+            spots.update(dict.fromkeys(x for x in sorted(more) if top is None or work_folder.git_top(os.path.realpath(x)) != top))
         if len(spots) > CAP:
             return CAPPED
         found = _repos_below(spots, itertools.count(1))
@@ -807,7 +821,7 @@ class Where:
 
     def _filled(self, text):
         """text with its variables filled in, a PIECE for each it can't tell, then each value the line's variables hold; those of $PWD
-        and $OLDPWD, which a cd sets, only when text reads the dir."""
+        and $OLDPWD, which a cd sets, only when text reads the dir; then each word of text a variable stands in, with each value the line gives it."""
         def value(m):
             vals = self._var(m[1])
             if isinstance(vals, Unknown):  # a Maybe's text is the value it held
@@ -816,7 +830,14 @@ class Where:
             return vals[0] if len(vals) == 1 else PIECE
         cds = re.search('pwd', text, re.I)
         held = [x for n, v in self.vars.items() if cds or n not in ('PWD', 'OLDPWD') for x in (str(v), *(getattr(v, 'vals', None) or ()))]
-        return [x.replace(NEW, '_') for x in (re.sub(r'\$\{?(\w+)\}?', value, text), *held)]
+        out = [text, *held]
+        for n in set(VAR.findall(text)):
+            uses = set(re.findall(r'[^\s;|&<>()]*\$\{?%s\b[^\s;|&<>()]*' % n, text))
+            for x in self._given(n) or ():
+                x = re.sub(rf'^{n}\+?=', '', x)
+                out += [re.sub(r'\$\{?%s\b\}?' % n, lambda m: x, use) for use in uses]
+        out = [VAR.sub(value, x).replace(NEW, '_') for x in out]
+        return out + [re.sub(r'\$\([^()]*\)', PIECE, x) for x in out if '$(' in x]  # what stands after a substitution in its word too
 
     def _ran(self, w):
         """Whether a run alone gives part of word w: a command's output it can't read, or a value set where Where can't follow. A variable
