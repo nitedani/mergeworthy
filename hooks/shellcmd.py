@@ -807,7 +807,6 @@ class Where:
         if len(spots) > CAP:
             return CAPPED
         found = _repos_below(spots, itertools.count(1), nested=True)
-        spots = spots or [os.path.join(os.environ.get('TMPDIR', '/tmp'), '_')]  # with no places, where a mktemp that names no folder lands
         return found if isinstance(found, Unknown) else [*map(Below, spots), *(Walked(x, '') for x in found)]
 
     def _absolute(self, w, seen=()):
