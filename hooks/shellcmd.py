@@ -831,14 +831,15 @@ class Where:
         parameter in one of those words is its function's, whatever it holds here."""
         todo, seen, out = [(_plain(w), False)], set(), []  # each word, and whether a cut takes part of its value
         while todo:
-            (x, cut), lost, start = todo.pop(), '', ('',)  # start: what stands before the first part it can't read, or whose values are too many
+            (x, cut), lost, empty, start = todo.pop(), '', False, ('',)  # start: what stands before the first part it can't read, or whose values are too many
             for p, text in zip(x.parts, x.written):
                 vals = UNKNOWN if seen and p[0] in ('var', 'exp', 'repl') and p[1] in PARAMS else self._part(*p)
                 if isinstance(vals, Unknown) or not lost and len(start) * len(vals) > CAP:
                     lost += ' ' + text
                 elif not lost:
                     start = tuple(dict.fromkeys(a + b for a in start for b in vals))
-            out += [re.sub(r'^\w+\+?=', '', v) for v in start]
+                    empty = empty or len(vals) > 1 and '' in vals
+            out += [re.sub(r'^\w+\+?=', '', v) for v in start if v != '/' or not empty]  # not the / that text after a failed mktemp's nothing leaves
             if re.search(r'`|\$\(', lost) or cut and any(map(NAMED.search, (*start, lost))):
                 return None  # what a cut leaves of an absolute path may be a folder no text names
             cuts = set(re.findall(r'\$\{(\w+|[@*])(?:\[[^]]*\])?(?:[%/]|:(?![-=+?]))', lost))
