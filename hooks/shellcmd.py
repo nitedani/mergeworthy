@@ -633,7 +633,7 @@ SPECIALS = ('$', '!', '?', '#', 'RANDOM', 'SECONDS')  # the shell's variables th
 HASHES = ('md5sum', 'sha1sum', 'sha256sum', 'sha512sum', 'b2sum', 'cksum')
 CAP = 64  # a word's values and a file's candidates: the check runs git for each folder
 WALK = 20000  # the folders and symlinks _repos_below reads before it gives up: about a second
-NAMED = re.compile(r'(?!(?<=:)//)(?<![\w./#%*?)}\]\0`$])(?:~?/[\w./@%+~=-]+|/(?![\s;|&<>()]|$)|~(?![\w./@%+~=-]))')  # the start of an absolute path in a text, a / with text after it or a bare ~; not a URL's, nor a / inside a word or after an expansion
+NAMED = re.compile(r'(?!(?<=:)//)(?<![\w./#%*?)}\]\0`$])(?:~?/+[\w.@%+~=-][\w./@%+~=-]*|~/|/(?=[$`{?[]|\*+/)|~(?![\w./@%+~=-]))')  # not a URL's, not one inside a word
 VAR = re.compile(r'\$\{?(\w+)\}?')
 UNKNOWN, CAPPED = Unknown("a value it can't read"), Unknown(f'more than {CAP} values: name the files, or run a command per folder')
 
@@ -782,25 +782,28 @@ class Where:
 
     def leads(self, w, redirect, text):
         """reach(w, redirect), or for a word it can't place, everywhere it may land: a Below for each of dirs, unless it can only be absolute, for each
-        absolute path text, the command line, names and for each folder whose name that starts, and each repo found below any of them, one inside
-        another repo too. Still reach's Unknown without a text, or when a run alone gives its value (_ran), a piece in its folder may be a `..`,
-        or a sourced file writes it; another when the dir is lost, a `..` on the line may lead anywhere, or there is too much to search."""
+        absolute path that text, the command line, names or that Where computes on the way to w's value, for each folder whose name such a path
+        starts, and each repo found below any of them, one inside another repo too. Still reach's Unknown without a text, or when a run alone
+        gives its value, a piece in its folder may be a `..`, or a sourced file writes it; another when the dir is lost, a `..` on the line may
+        lead anywhere, or there is too much to search."""
         lost, w = self.reach(w, redirect), _plain(w)
         if not isinstance(lost, Unknown) or not text:
             return lost
         vals = [self._part(*p) for p in w.parts]
         pieces = [i for i, v in enumerate(vals) if not isinstance(v, Unknown) and PIECE in ''.join(v)]
-        if self.depth or self._ran(w) or pieces and any(p[0] == 'lit' and '/' in p[1] for p in w.parts[pieces[0] + 1:]):
+        if self.depth or (traced := self._traced(w)) is None or pieces and any(p[0] == 'lit' and '/' in p[1] for p in w.parts[pieces[0] + 1:]):
             return lost
         if not self.dirs:
             return self.dirs
-        texts = self._named(text)
+        texts = self._named(text) + traced
         if any(re.search(r'(?<![\w.])\.\.(?![\w.])', x) for x in texts):
             return Unknown(f'{lost}, and a `..` on the line may lead anywhere')
         spots = dict.fromkeys(() if self._absolute(w) else self.dirs)
         for path in dict.fromkeys(os.path.expanduser(p) for x in texts for p in ([x] if x == '/' else NAMED.findall(x))):
             spots[path] = None  # and every folder whose name it starts: text glued after it may name one
-            spots.update(dict.fromkeys(sorted(x.rstrip('/') for x in glob.glob(glob.escape(path) + '*/', include_hidden=True))))
+            if not path.endswith('/'):  # the walk below it finds those
+                started = glob.glob(glob.escape(path) + '*/', include_hidden=True)
+                spots.update(dict.fromkeys(sorted(x.rstrip('/') for x in started)))
         if len(spots) > CAP:
             return CAPPED
         found = _repos_below(spots, itertools.count(1), nested=True)
@@ -823,23 +826,29 @@ class Where:
         text = VAR.sub(lambda m: os.environ.get(m[1], m[0]), re.sub(r'["\'\\]', '', text))
         return [x.replace(NEW, '_') for x in (text, *held)]
 
-    def _ran(self, w):
-        """Whether a run alone gives part of word w: a command's output it can't read, or a value set where Where can't follow. A variable
-        it can't tell is traced through every word the line gives it; a parameter in one of those is its function's, whatever it holds here."""
-        todo, seen = [_plain(w)], set()
+    def _traced(self, w):
+        """The values of each part Where can read of word w and of every word the line gives a variable w can't tell, or None when a run alone
+        gives part of it: a command's output it can't read, or a value set where Where can't follow. A parameter in one of those words is its
+        function's, whatever it holds here."""
+        todo, seen, out = [_plain(w)], set(), []
         while todo:
-            x = todo.pop()
-            lost = ' '.join(text for p, text in zip(x.parts, x.written) if isinstance(self._part(*p), Unknown) or
-                            seen and p[0] in ('var', 'exp', 'repl') and p[1] in PARAMS)
-            if re.search(r'`|\$\(', lost):
-                return True
+            x, lost, start = todo.pop(), '', ('',)  # start: what stands before the first part it can't read, or whose values are too many
+            for p, text in zip(x.parts, x.written):
+                vals = UNKNOWN if seen and p[0] in ('var', 'exp', 'repl') and p[1] in PARAMS else self._part(*p)
+                if isinstance(vals, Unknown) or not lost and len(start) * len(vals) > CAP:
+                    lost += ' ' + text
+                elif not lost:
+                    start = tuple(dict.fromkeys(a + b for a in start for b in vals))
+            out += [re.sub(r'^\w+\+?=', '', v) for v in start]
+            if re.search(r'`|\$\(|\$\{\w+%%?[^}]*/[^}]', lost):
+                return None
             for n in set(re.findall(r'\$\{?[!#]?(\w+|[@*])', lost)) - seen:
                 seen.add(n)
                 given = None if self.any else self._given(n)
                 if given is None:
-                    return True
+                    return None
                 todo += given
-        return False
+        return [v.replace(NEW, '_') for v in out if v]
 
     def _given(self, n):
         """Every word the line gives variable n, or None when a command sets it in a way that gives no word."""
