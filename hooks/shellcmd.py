@@ -851,6 +851,8 @@ class Where:
             for _, kind, name, items in t.scopes:
                 if param and name == CHILD and items is None:  # the command starting it gives its words, as xargs does
                     return None
+                if kind == LOOP and name == n and not items:  # `for x; do` takes the words of the function or shell it is in
+                    return None
                 if kind == LOOP and name == n or param and name == CHILD:
                     out += items
         return out
