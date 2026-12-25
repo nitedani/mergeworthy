@@ -103,7 +103,7 @@ class Kinds:
         # Two rounds per loop on one head (delegate §Review rounds): a review round `<loop>-r<N>`, maybe followed by the date or head SHA
         # the reuse block below asks for, once the heads its brief pins show the branch hasn't moved since two earlier rounds of its loop, is refused;
         # a post's review is refused only once gate-pass's own check (review_launch.answers) already passes every draft it reviews
-        rnd = re.fullmatch(r'(.+)-r(\d+)', re.sub(r'(-\d{4}-\d{2}-\d{2}|-(?=[0-9a-f]*\d)[0-9a-f]{7,40})+$', '', req.round_name))
+        rnd = re.fullmatch(r'(.+)-r(\d+)(?:-\d{4}-\d{2}-\d{2}|-[0-9a-f]{7,40})*', req.round_name)
         self.round = (re.sub(r'(?:-\d{4}-\d{2}-\d{2}|-(?=[0-9a-f]*\d)[0-9a-f]{7,40})+$', '', rnd[1]), int(rnd[2])) if rnd else None
         self.review = bool(rnd and (req.role == 'review' or not req.role and re.search(r'\bexactly (CLEAN|NO BUGS)\b', brief)))
         # a post's review: a gate review of a named draft whose brief asks for no code verdict (a small review's pr-body.review.out comes with one)
