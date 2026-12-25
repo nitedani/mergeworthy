@@ -763,10 +763,11 @@ class Where:
         return Unknown(found + way_out) if isinstance(found, Unknown) else [*map(Below, out), *(Walked(x, way_out) for x in found)]
 
     def leads(self, w, redirect, text):
-        """reach(w, redirect), or for a word it can't place, everywhere it may land: a Below for each of dirs and for each absolute path text, the command line, names
-        (variables filled in, up to the first part it can't read), or a relative one leading from dirs into another checkout, and each repo found below those outside any repo. Still reach's Unknown without a text, or when a run alone
-        gives its value (_ran), a piece in its folder may be a `..`, or a sourced file writes it; another when the dir is lost, a `..` on the
-        line may lead anywhere, or there is too much to search."""
+        """reach(w, redirect), or for a word it can't place, everywhere it may land: a Below for each of dirs, unless it can only be absolute, for
+        each absolute path text, the command line, names (variables filled in, up to the first part it can't read) and for each relative one
+        leading from dirs into another checkout, and each repo found below those outside any repo. Still reach's Unknown without a text, or when
+        a run alone gives its value (_ran), a piece in its folder may be a `..`, or a sourced file writes it; another when the dir is lost, a
+        `..` on the line may lead anywhere, or there is too much to search."""
         lost, w = self.reach(w, redirect), _plain(w)
         if not isinstance(lost, Unknown) or not text:
             return lost
@@ -780,7 +781,8 @@ class Where:
         if any(re.search(r'(?<![\w.])\.\.(?![\w.])', x) for x in texts):
             return Unknown(f'{lost}, and a `..` on the line may lead anywhere')
         glued = any(p[0] != 'lit' and x[:1] != '/' for p, x in zip(w.parts, w.written[1:]))
-        spots = dict.fromkeys(self.dirs)
+        dirs = () if self._absolute(w) else self.dirs
+        spots = dict.fromkeys(dirs or [os.path.join(os.environ.get('TMPDIR', '/tmp'), '_')])  # with no dirs, where a mktemp that names no folder lands
         for path, then in (m for x in texts for m in NAMED.findall(x)):
             path = os.path.expanduser(path)
             if path != '/' or then == PIECE:
@@ -788,7 +790,7 @@ class Where:
             longer = then in tuple(PIECE + '$`*?[{\\') or glued and path.count('/') > 1 and path not in self.dirs
             if path[-1] != '/' and (longer or then):  # it may be the start of a longer name, one holding a space too
                 spots.update(dict.fromkeys(glob.glob(glob.escape(path if longer else path + then) + '*/')))
-        for d, path in itertools.product(self.dirs, {y for x in texts for y in RELATIVE.findall(x)}):
+        for d, path in itertools.product(dirs, {y for x in texts for y in RELATIVE.findall(x)}):
             path = os.path.join(d, path)
             if work_folder.git_top(folder(path)) != work_folder.git_top(os.path.realpath(d)):
                 spots[path] = None
@@ -796,6 +798,12 @@ class Where:
             return CAPPED
         found = _repos_below(spots, itertools.count(1))
         return found if isinstance(found, Unknown) else [*map(Below, spots), *(Walked(x, '') for x in found)]
+
+    def _absolute(self, w):
+        """Whether word w is a variable, alone or before a /, that the line alone sets, each time to an absolute path or a mktemp's."""
+        m = re.match(r'\$\{?(\w+)\}?(?=/|$)', w)
+        given = m and m[1] not in os.environ and self._given(m[1])
+        return bool(given) and all(re.match(r'(\w+=)?([/~]|\$\{?HOME\b|\$\(mktemp( -d)?( /[^\s)]*)?\))\S*$', x) for x in given)
 
     def _filled(self, text):
         """text with its variables filled in, a PIECE for each it can't tell, then each value the line's variables hold; those of $PWD
