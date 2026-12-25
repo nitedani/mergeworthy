@@ -634,6 +634,7 @@ SPECIALS = ('$', '!', '?', '#', 'RANDOM', 'SECONDS')  # the shell's variables th
 HASHES = ('md5sum', 'sha1sum', 'sha256sum', 'sha512sum', 'b2sum', 'cksum')
 CAP = 64  # a word's values and a file's candidates: the check runs git for each folder
 WALK = 3000  # the folders _repos_below reads before it gives up
+NAMED = re.compile(r'(?s)(?!(?<=:)//)(?<![\w./#%*?)}\]\0])(~?/[\w./@%+~=-]*)(.?)')  # an absolute path in a text and the character after it; not a URL's, nor a / inside a word or after an expansion
 UNKNOWN, CAPPED = Unknown("a value it can't read"), Unknown(f'more than {CAP} values: name the files, or run a command per folder')
 
 
@@ -775,19 +776,12 @@ class Where:
             return lost
         if not self.dirs:
             return self.dirs
-        def value(m):
-            vals = self._var(m[1])
-            if isinstance(vals, Unknown):  # a Maybe's text is the value it held
-                v = self.vars.get(m[1])
-                return str(v) if v else PIECE
-            return vals[0] if len(vals) == 1 else PIECE
-        held = [x for v in self.vars.values() for x in (str(v), *(getattr(v, 'vals', None) or ()))]
-        texts = [x.replace(NEW, '_') for x in (re.sub(r'\$\{?(\w+)\}?', value, text), *held)]
+        texts = self._filled(text)
         if any(re.search(r'(?<![\w.])\.\.(?![\w.])', x) for x in texts):
             return Unknown(f'{lost}, and a `..` on the line may lead anywhere')
         glued = any(p[0] != 'lit' and x[:1] != '/' for p, x in zip(w.parts, w.written[1:]))
         spots = dict.fromkeys(self.dirs)
-        for path, then in (m for x in texts for m in re.findall(r'(?s)(?!(?<=:)//)(?<![\w./#%*?)}\]\0])(~?/[\w./@%+~=-]*)(.?)', x)):
+        for path, then in (m for x in texts for m in NAMED.findall(x)):
             path = os.path.expanduser(path)
             if path != '/' or then == PIECE:
                 spots[path] = None
@@ -798,6 +792,17 @@ class Where:
             return CAPPED
         found = _repos_below(spots, itertools.count(1))
         return found if isinstance(found, Unknown) else [*map(Below, spots), *(Walked(x, '') for x in found)]
+
+    def _filled(self, text):
+        """text with its variables filled in, a PIECE for each it can't tell, then each value the line's variables hold."""
+        def value(m):
+            vals = self._var(m[1])
+            if isinstance(vals, Unknown):  # a Maybe's text is the value it held
+                v = self.vars.get(m[1])
+                return str(v) if v else PIECE
+            return vals[0] if len(vals) == 1 else PIECE
+        held = [x for v in self.vars.values() for x in (str(v), *(getattr(v, 'vals', None) or ()))]
+        return [x.replace(NEW, '_') for x in (re.sub(r'\$\{?(\w+)\}?', value, text), *held)]
 
     def _ran(self, w):
         """Whether a run alone gives part of word w: a command's output it can't read, or a value read, source or eval may set. A variable it
