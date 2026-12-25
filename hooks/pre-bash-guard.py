@@ -7,7 +7,7 @@ import fnmatch, glob, itertools, json, re, sys, os, hashlib, shlex, shutil, subp
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import failclosed, gh_common
 import shellcmd
-from shellcmd import parse, segments, prog, script, opt, api_call, field_name, TEXT_FREE, discussion_post, discussion_thread_of, names_discussion_mutation, env_of, origin, plain_create, PLAIN, new_post_drafts, lint_kind, no_instructions_read, by_agent, written_files, ssh_remote, git_argv, git_globals, operands, unquoted, GUARDED, _nested, Unseen, Where
+from shellcmd import parse, segments, prog, script, opt, api_call, field_name, TEXT_FREE, discussion_post, discussion_thread_of, names_discussion_mutation, env_of, origin, plain_create, PLAIN, new_post_drafts, lint_kind, unread_instructions, read_first, by_agent, written_files, ssh_remote, git_argv, git_globals, operands, unquoted, GUARDED, _nested, Unseen, Where
 from records import clone_root, commit_file, rows, STORE
 import change, drift, own_actions, review_launch, steward, post_words, testpaths, threads_file, transcript_facts, work_folder
 from owner_ask import ASKED_FOR, asks, reply
@@ -1602,11 +1602,11 @@ def check(t, has_cd):
                 if why := review_launch.unlinted(out): block(why)
                 launches.append(out)  # recorded once every segment of the command passed
     redirects = {id(t[i]) for i in range(1, len(t)) if shellcmd.WRITES.fullmatch(t[i - 1])}
-    written = [f for x in targets for f in known(where.reach(x, id(x) in redirects), x)]
+    written = [f for x in targets for f in known(where.leads(x, id(x) in redirects, '' if err else cmd), x)]
     way_outs = {shellcmd.folder(x): x.way_out for x in written if isinstance(x, shellcmd.Walked)}
-    for x in dict.fromkeys(map(shellcmd.folder, written)):  # the instructions check runs git, once per folder
-        if why := no_instructions_read(x, d):
-            block(why + way_outs.get(x, ''))
+    if unread := unread_instructions(dict.fromkeys(map(shellcmd.folder, written)), d):  # it runs git, once per folder
+        ways = {way_outs.get(x, '') for x in unread}
+        block(read_first(unread) + (ways.pop() if len(ways) == 1 else ''))  # a way out passes only when it is every repo's
     if any(os.path.realpath(x).startswith(RECORDS) or isinstance(x, shellcmd.Below) and RECORDS.startswith(os.path.join(os.path.realpath(x), '')) for x in written):
         block_record_write('step records in ~/.claude/pr-steps')
     if p == 'gh' and pr_ready(a):

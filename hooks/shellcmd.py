@@ -632,27 +632,53 @@ NEW = '\3'  # in a value, the name of a file or folder the line makes: neither .
 SPECIALS = ('$', '!', '?', '#', 'RANDOM', 'SECONDS')  # the shell's variables that only ever hold a number
 HASHES = ('md5sum', 'sha1sum', 'sha256sum', 'sha512sum', 'b2sum', 'cksum')
 CAP = 64  # a word's values and a file's candidates: the check runs git for each folder
-WALK = 3000  # the folders _repos_below reads before it gives up
+WALK = 20000  # the folders and symlinks _repos_below reads before it gives up: about a second
+NAMED = re.compile(r'(?!(?<=:)//)(?<![\w./#%*?)}\]\0`$])(?:~?/+[\w.@%+~=-][\w./@%+~=-]*|~/|/(?=[$`{?[]|\*+/)|~(?![\w./@%+~=-]))')  # not a URL's, not one inside a word
+VAR = re.compile(r'\$\{?(\w+)\}?')
 UNKNOWN, CAPPED = Unknown("a value it can't read"), Unknown(f'more than {CAP} values: name the files, or run a command per folder')
 
 
-def _repos_below(folders):
-    """The git repos below each of folders that exists outside any repo, a walk that follows symlinked folders, stops at each repo
-    (a symlink into one gives its top) and skips node_modules; an Unknown past WALK folders below one."""
-    out = []
+def _whole(vals):
+    """vals without each that is the end of another from a / on: the `/o` a failed `$(mktemp -d)/o` leaves names no folder of the line's."""
+    ends = {x[i:] for x in vals for i, c in enumerate(x) if i and c == '/'}
+    return [x for x in vals if x not in ends]
+
+
+def _repos_below(folders, nested=False):
+    """The git repos below each of folders that exists outside any repo, or with nested inside one too (the checkouts it holds: linked
+    worktrees, submodules, clones): a walk that follows symlinked folders, stops at each repo (a symlink into one gives its top) and
+    skips node_modules; an Unknown past WALK folders and symlinks below one, or with nested below all of them together."""
+    out, top_of, count = [], functools.cache(work_folder.git_top), itertools.count(1)
     for top in dict.fromkeys(os.path.realpath(x) for x in folders if os.path.isdir(x)):
-        if work_folder.git_top(top):
+        if not nested and work_folder.git_top(top):
             continue
-        for n, (d, dirs, files) in enumerate(os.walk(top, followlinks=True), 1):
-            if n > WALK:
+        count, todo = count if nested else itertools.count(1), [top]
+        while todo:
+            d = todo.pop()
+            try:
+                entries = list(os.scandir(d))
+            except OSError:
+                entries = []
+            links = [e for e in entries if e.is_symlink()]  # each takes about as long as a folder
+            if any(next(count) > WALK for _ in (d, *links)):
                 return Unknown(f'more than {WALK} folders below `{top}` to look for repos in')
-            if '.git' in dirs + files:
+            if d != top and any(e.name == '.git' for e in entries):
                 out.append(d)
-                dirs.clear()
-            linked = {x: work_folder.git_top(os.path.realpath(os.path.join(d, x))) for x in dirs + files if os.path.islink(os.path.join(d, x))}
-            out += filter(None, linked.values())
-            dirs[:] = [x for x in dirs if x != 'node_modules' and not linked.get(x)]
-    return out
+                continue
+            for e in entries:
+                if e.name in ('.git', 'node_modules'):
+                    continue
+                if e.is_symlink():
+                    to = os.path.realpath(e.path)
+                    if linked := top_of(to if os.path.isdir(to) else os.path.dirname(to)):
+                        out.append(linked)
+                        continue
+                try:
+                    if e.is_dir():
+                        todo.append(e.path)
+                except OSError:  # a symlink loop
+                    pass
+    return sorted(set(out))
 
 
 class Many(Maybe):
@@ -689,6 +715,7 @@ class Where:
     A function's body is walked where it is defined, so its $1.. and dirs hold what the line's calls of it give them: two dry walks first
     (walk), the second for a call in another body, each recording every call's dirs and words (called)."""
     def __init__(self, cwd):
+        self.line = []  # every command walked so far, and those after them in the same text
         self.funcs, self.func_vars, self.func_moves = set(), set(), False  # the functions the line defines, the variables their bodies set, whether one changes dir
         self.dry, self.depth = False, 0  # depth: the `source`s the walk is in
         self.after, self.passed = (), False  # the current command's Seg.after; whether the values read are of a command that exited 0
@@ -758,6 +785,97 @@ class Where:
             return out
         found, way_out = _repos_below(out), self._way_out(w)
         return Unknown(found + way_out) if isinstance(found, Unknown) else [*map(Below, out), *(Walked(x, way_out) for x in found)]
+
+    def leads(self, w, redirect, text):
+        """reach(w, redirect), or for a word it can't place, everywhere it may land: a Below for each of dirs, unless it can only be absolute, for each
+        absolute path that text, the command line, names or that Where computes on the way to w's value, for each folder whose name such a path
+        starts, and each repo found below any of them, one inside another repo too. Still reach's Unknown without a text, or when a run alone
+        gives its value, a piece in its folder may be a `..`, or a sourced file writes it; another when the dir is lost, a `..` on the line may
+        lead anywhere, or there is too much to search."""
+        lost, w = self.reach(w, redirect), _plain(w)
+        if not isinstance(lost, Unknown) or not text:
+            return lost
+        vals = [self._part(*p) for p in w.parts]
+        pieces = [i for i, v in enumerate(vals) if not isinstance(v, Unknown) and PIECE in ''.join(v)]
+        if self.depth or (traced := self._traced(w)) is None or pieces and any(p[0] == 'lit' and '/' in p[1] for p in w.parts[pieces[0] + 1:]):
+            return lost
+        if not self.dirs:
+            return self.dirs
+        texts = self._named(text) + traced
+        if any(re.search(r'(?<![\w.])\.\.(?![\w.])', x) for x in texts):
+            return Unknown(f'{lost}, and a `..` on the line may lead anywhere')
+        spots = dict.fromkeys(() if self._absolute(w) else self.dirs)
+        for path in dict.fromkeys(os.path.expanduser(p) for x in texts for p in ([x] if x == '/' else NAMED.findall(x))):
+            spots[path] = None  # and every folder whose name it starts: text glued after it may name one
+            if not path.endswith('/'):  # the walk below it finds those
+                started = glob.glob(glob.escape(path) + '*/', include_hidden=True)
+                spots.update(dict.fromkeys(sorted(x.rstrip('/') for x in started)))
+        if len(spots) > CAP:
+            return CAPPED
+        found = _repos_below(spots, nested=True)
+        return found if isinstance(found, Unknown) else [*map(Below, spots), *(Walked(x, '') for x in found)]
+
+    def _absolute(self, w, seen=()):
+        """Whether word w starts with a variable, alone or before a /, that the line alone sets, each time to an absolute path, a mktemp's or
+        such a variable's value."""
+        m = re.match(r'\$\{?(\w+)\}?(?=/|$)', re.sub('["\']', '', w))
+        given = m and m[1] not in seen and m[1] not in os.environ and self._given(m[1])
+        return bool(given) and all(re.match(r'([/~]|\$\{?HOME\b|\$\(mktemp( -d)?( /[^\s)]*)?\))\S*$', x) or self._absolute(x, (*seen, m[1]))
+                                   for x in (re.sub(r'^\w+\+?=|["\']', '', x) for x in given))
+
+    def _named(self, text):
+        """The texts to look for the absolute paths of the command line text in: text without its quotes, the environment's variables filled in,
+        and each value the line's variables hold, $PWD's and $OLDPWD's, which a cd sets, only when text reads the dir."""
+        cds = re.search('pwd', text, re.I)
+        held = [x for n, v in self.vars.items() if cds or n not in ('PWD', 'OLDPWD') for x in (str(v), *_whole(getattr(v, 'vals', None) or ()))]
+        text = VAR.sub(lambda m: os.environ.get(m[1], m[0]), re.sub(r'["\'\\]', '', text))
+        return [x.replace(NEW, '_') for x in (text, *held)]
+
+    def _traced(self, w):
+        """The values of each part Where can read of word w and of every word the line gives a variable w can't tell, or None when a run alone
+        gives part of it: a command's output it can't read, a value set where Where can't follow, or an absolute path cut there (`${S%/*}`). A
+        parameter in one of those words is its function's, whatever it holds here."""
+        todo, seen, out = [(_plain(w), False)], set(), []  # each word, and whether a cut takes part of its value
+        while todo:
+            (x, cut), lost, start = todo.pop(), '', ('',)  # start: what stands before the first part it can't read, or whose values are too many
+            for p, text in zip(x.parts, x.written):
+                vals = UNKNOWN if seen and p[0] in ('var', 'exp', 'repl') and p[1] in PARAMS else self._part(*p)
+                if isinstance(vals, Unknown) or not lost and len(start) * len(vals) > CAP:
+                    lost += ' ' + text
+                elif not lost:
+                    start = tuple(dict.fromkeys(a + b for a in start for b in vals))
+            out += _whole([re.sub(r'^\w+\+?=', '', v) for v in start])
+            if re.search(r'`|\$\(', lost) or cut and any(map(NAMED.search, (*start, lost))):
+                return None  # what a cut leaves of an absolute path may be a folder no text names
+            cuts = set(re.findall(r'\$\{(\w+|[@*])(?:\[[^]]*\])?(?:[%/]|:(?![-=+?]))', lost))
+            for n, c in {(n, cut or n in cuts) for n in re.findall(r'\$\{?[!#]?(\w+|[@*])', lost)} - seen:
+                seen.add((n, c))
+                given = None if self.any else self._given(n)
+                if given is None:
+                    return None
+                todo += [(x, c) for x in given]
+        return [v.replace(NEW, '_') for v in out if v]
+
+    def _given(self, n):
+        """Every word the line gives variable n, or None when a command sets it in a way that gives no word."""
+        out, param = [], n.isdigit() or n in '@*'
+        for t in self.line:
+            p = prog(t)
+            name = p[0] if p else ''
+            given = [x for x in t if re.match(rf'{re.escape(n)}\+?=', x)]
+            if name in ('read', 'mapfile', 'readarray') and n in ('REPLY', 'MAPFILE') or n in t.sets and not given and name not in ('set', 'shift', *DECLARING):
+                return None
+            out += given
+            if param and (name == 'set' or name in self.funcs):
+                out += p[1:]
+            for _, kind, name, items in t.scopes:
+                if param and name == CHILD and items is None:  # the command starting it gives its words, as xargs does
+                    return None
+                if kind == LOOP and name == n and not items:  # `for x; do` takes the words of the function or shell it is in
+                    return None
+                if kind == LOOP and name == n or param and name == CHILD:
+                    out += items
+        return out
 
     def _before(self, w, redirect, default):
         """The folders, each ending in /, standing before the first part of word w it can't list, or for a word starting with a variable and
@@ -1019,6 +1137,7 @@ class Where:
 
     def _walk(self, segs):
         self.segs = segs
+        self.line += segs
         for self.at, t in enumerate(segs):
             self.after = t.after
             self.enter(t.scopes)
@@ -1747,19 +1866,26 @@ def ssh_remote(t):
     return segments(' '.join(t[i + 1:])) if t[i + 1:] else []
 
 
-def no_instructions_read(path, d):
-    """Why path (a file, or a folder written into) can't change yet: the AGENTS.md and CLAUDE.md at its git repo's root that
-    this session's transcript shows no successful Read, cat or sed of since its last compaction; '' outside git or when the
-    root has neither."""
-    root = subprocess.run(['git', '-C', folder(path), 'rev-parse', '--show-toplevel'], capture_output=True, text=True).stdout.strip()
-    need = [f for f in (os.path.join(root, n) for n in ('AGENTS.md', 'CLAUDE.md')) if root and os.path.isfile(f)]
-    if not need:
-        return ''
-    t = transcript(d)
-    names = {os.path.basename(g).encode() for f in need for g in (f, os.path.realpath(f))}  # a symlink's target too
+def unread_instructions(paths, d):
+    """For each of paths (a file, or a folder written into) that can't change yet: the AGENTS.md and CLAUDE.md at its git repo's root that
+    this session's transcript shows no successful Read, cat or sed of since its last compaction. A path outside git, or in a repo whose
+    root has neither, has none."""
+    need = {}
+    for path in paths:
+        root = subprocess.run(['git', '-C', folder(path), 'rev-parse', '--show-toplevel'], capture_output=True, text=True).stdout.strip()
+        need[path] = [f for f in (os.path.join(root, n) for n in ('AGENTS.md', 'CLAUDE.md')) if root and os.path.isfile(f)]
+    names = {os.path.basename(g).encode() for files in need.values() for f in files for g in (f, os.path.realpath(f))}  # a symlink's target too
+    t = names and transcript(d)
     seen = files_read(t, names) if t else set()
-    unread = [f for f in need if os.path.realpath(f) not in seen]
-    return f"read this repo's instructions first, with the Read tool, and follow them: {', '.join(unread)}" if unread else ''
+    unread = {path: [f for f in files if os.path.realpath(f) not in seen] for path, files in need.items()}
+    return {path: files for path, files in unread.items() if files}
+
+
+def read_first(unread):
+    """The refusal naming every file of unread (unread_instructions'), or '' when there is none."""
+    files = list(dict.fromkeys(f for x in unread.values() for f in x))
+    whose = "this repo's" if len(set(map(os.path.dirname, files))) == 1 else "these repos'"
+    return f"read {whose} instructions first, with the Read tool, and follow them: {', '.join(files)}" if files else ''
 
 
 def files_read(path, names):
