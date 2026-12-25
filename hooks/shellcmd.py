@@ -638,6 +638,12 @@ VAR = re.compile(r'\$\{?(\w+)\}?')
 UNKNOWN, CAPPED = Unknown("a value it can't read"), Unknown(f'more than {CAP} values: name the files, or run a command per folder')
 
 
+def _whole(vals):
+    """vals without each that is the end of another from a / on: the `/o` a failed `$(mktemp -d)/o` leaves names no folder of the line's."""
+    ends = {x[i:] for x in vals for i, c in enumerate(x) if i and c == '/'}
+    return [x for x in vals if x not in ends]
+
+
 def _repos_below(folders, nested=False):
     """The git repos below each of folders that exists outside any repo, or with nested inside one too (the checkouts it holds: linked
     worktrees, submodules, clones): a walk that follows symlinked folders, stops at each repo (a symlink into one gives its top) and
@@ -821,7 +827,7 @@ class Where:
         """The texts to look for the absolute paths of the command line text in: text without its quotes, the environment's variables filled in,
         and each value the line's variables hold, $PWD's and $OLDPWD's, which a cd sets, only when text reads the dir."""
         cds = re.search('pwd', text, re.I)
-        held = [x for n, v in self.vars.items() if cds or n not in ('PWD', 'OLDPWD') for x in (str(v), *(getattr(v, 'vals', None) or ()))]
+        held = [x for n, v in self.vars.items() if cds or n not in ('PWD', 'OLDPWD') for x in (str(v), *_whole(getattr(v, 'vals', None) or ()))]
         text = VAR.sub(lambda m: os.environ.get(m[1], m[0]), re.sub(r'["\'\\]', '', text))
         return [x.replace(NEW, '_') for x in (text, *held)]
 
@@ -831,15 +837,14 @@ class Where:
         parameter in one of those words is its function's, whatever it holds here."""
         todo, seen, out = [(_plain(w), False)], set(), []  # each word, and whether a cut takes part of its value
         while todo:
-            (x, cut), lost, empty, start = todo.pop(), '', False, ('',)  # start: what stands before the first part it can't read, or whose values are too many
+            (x, cut), lost, start = todo.pop(), '', ('',)  # start: what stands before the first part it can't read, or whose values are too many
             for p, text in zip(x.parts, x.written):
                 vals = UNKNOWN if seen and p[0] in ('var', 'exp', 'repl') and p[1] in PARAMS else self._part(*p)
                 if isinstance(vals, Unknown) or not lost and len(start) * len(vals) > CAP:
                     lost += ' ' + text
                 elif not lost:
                     start = tuple(dict.fromkeys(a + b for a in start for b in vals))
-                    empty = empty or len(vals) > 1 and '' in vals
-            out += [re.sub(r'^\w+\+?=', '', v) for v in start if v != '/' or not empty]  # not the / that text after a failed mktemp's nothing leaves
+            out += _whole([re.sub(r'^\w+\+?=', '', v) for v in start])
             if re.search(r'`|\$\(', lost) or cut and any(map(NAMED.search, (*start, lost))):
                 return None  # what a cut leaves of an absolute path may be a folder no text names
             cuts = set(re.findall(r'\$\{(\w+|[@*])(?:\[[^]]*\])?(?:[%/]|:(?![-=+?]))', lost))
