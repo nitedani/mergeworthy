@@ -794,14 +794,16 @@ class Where:
         return found if isinstance(found, Unknown) else [*map(Below, spots), *(Walked(x, '') for x in found)]
 
     def _filled(self, text):
-        """text with its variables filled in, a PIECE for each it can't tell, then each value the line's variables hold."""
+        """text with its variables filled in, a PIECE for each it can't tell, then each value the line's variables hold; those of $PWD
+        and $OLDPWD, which a cd sets, only when text reads the dir."""
         def value(m):
             vals = self._var(m[1])
             if isinstance(vals, Unknown):  # a Maybe's text is the value it held
                 v = self.vars.get(m[1])
                 return str(v) if v else PIECE
             return vals[0] if len(vals) == 1 else PIECE
-        held = [x for v in self.vars.values() for x in (str(v), *(getattr(v, 'vals', None) or ()))]
+        cds = re.search('pwd', text, re.I)
+        held = [x for n, v in self.vars.items() if cds or n not in ('PWD', 'OLDPWD') for x in (str(v), *(getattr(v, 'vals', None) or ()))]
         return [x.replace(NEW, '_') for x in (re.sub(r'\$\{?(\w+)\}?', value, text), *held)]
 
     def _ran(self, w):
