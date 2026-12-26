@@ -3736,6 +3736,11 @@ tm=; for ep in repos/o/r 'repos/{owner}/{repo}' https://api.github.com/repos/o/r
 check "BLOCK: a merge through gh api, sync or async by a PR's sha alone, or by a base and head, whatever its fields" " 2 2 2 2 2 2 2" "$tm $(guard 'gh api -X POST repos/o/r/merges -f base=main -f head=x')"
 check "BLOCK: the refusal names the fields not known to post no text, and none when there are none" "1 1" "$(guard 'gh api -X PATCH repos/o/r -f default_branch=main -f description=x' >/dev/null; grep -c 'post from a draft file.*TEXT_FREE): description$' "$T/err") $(guard 'gh api -X PATCH repos/o/r' >/dev/null; grep -c 'passed the gate$' "$T/err")"
 check "BLOCK: a GraphQL refusal names no REST field" "2 0" "$(guard "gh api graphql -f 'query=mutation { updateLabel(input: {id: \"L\", name: \"x\"}) { clientMutationId } }'") $(grep -c 'TEXT_FREE' "$T/err")"
+check "resolving or unresolving a review thread passes, beside a reaction and with its id in a variable too; BLOCK: a reply to the thread in the same mutation" "0 0 0 0 2" \
+  "$(guard "gh api graphql -f 'query=mutation{resolveReviewThread(input:{threadId:\"PRRT_x\"}){thread{isResolved}}}'") $(guard "gh api graphql -f 'query=mutation { unresolveReviewThread(input: {threadId: \"PRRT_x\"}) { thread { isResolved } } }'") \
+$(guard "gh api graphql -f 'query=mutation { a: addReaction(input: {subjectId: \"C\", content: THUMBS_UP}) { clientMutationId } r: resolveReviewThread(input: {threadId: \"PRRT_x\"}) { clientMutationId } }'") \
+$(guard "gh api graphql -f 'query=mutation(\$t: ID!) { resolveReviewThread(input: {threadId: \$t}) { clientMutationId } }' -f t=PRRT_x") \
+$(guard "gh api graphql -f 'query=mutation { resolveReviewThread(input: {threadId: \"PRRT_x\"}) { clientMutationId } addPullRequestReviewThreadReply(input: {pullRequestReviewThreadId: \"PRRT_x\", body: \"Done.\"}) { clientMutationId } }'")"
 printf '[{"event":"renamed","actor":{"login":"brillout"},"created_at":"2026-10-14T21:50:52Z","rename":{"from":"a","to":"b"}}]' > "$FX/repos_o_r_issues_7_timeline_per_page_100"
 echo '[]' > "$FX/repos_o_r_issues_9_timeline_per_page_100"
 printf '[{"event":"renamed","actor":{"login":"brillout"},"created_at":"2026-10-14T21:50:52Z"},{"event":"renamed","actor":{"login":"me"},"created_at":"2026-10-14T22:00:00Z"}]' > "$FX/repos_o_r_issues_8_timeline_per_page_100"

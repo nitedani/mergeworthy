@@ -1575,9 +1575,11 @@ def field_name(v):
     """The name a `gh api` field value sets: its text before `=`, cut at the first `[` (`labels[]=x`, `permissions[push]=true`)."""
     return v.split('=', 1)[0].split('[', 1)[0]
 
+TEXT_FREE_MUTATIONS = {'addReaction', 'removeReaction', 'resolveReviewThread', 'unresolveReviewThread'}
+
 def graphql_posts(fields, inputs, cwd):
-    """A GraphQL call posts text when its query, literal or read from a file (relative to cwd, the dir the command runs in), is a mutation other than
-    adding or removing a reaction."""
+    """A GraphQL call posts text when its query, literal or read from a file (relative to cwd, the dir the command runs in), is a mutation with any
+    operation outside TEXT_FREE_MUTATIONS."""
     queries = [v for v in fields if not v.startswith('query=@')]
     try:
         path = lambda f: os.path.join(cwd or '', os.path.expanduser(f)) if cwd or os.path.isabs(os.path.expanduser(f)) else None
@@ -1588,7 +1590,7 @@ def graphql_posts(fields, inputs, cwd):
     for q in queries:
         if re.search(r'\bmutation\b', q):
             names = re.findall(r'\b([a-z]\w*)\s*\(\s*input\s*:', q)
-            if not names or any(n not in ('addReaction', 'removeReaction') for n in names):
+            if not names or set(names) - TEXT_FREE_MUTATIONS:
                 return True
     return False
 
