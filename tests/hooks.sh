@@ -1369,8 +1369,8 @@ check "BLOCK: gate-pass on a ready PR's body without thread-context.md, naming t
   "$(rb '') $(grep -cF "run \`thread-context <owner/repo#N> --out $RB/thread-context.md\`" "$T/rb.out") $(rb '**State: draft** (my bug check is still running)' --draft)"
 printf '# Thread context: o/r#5\n- root: o/r#5\n- latest-human-comment: id=0 at=0\n' > "$RB/thread-context.md"
 check "with the record beside it, the ready body passes and its gate names the record" "0 1" "$(rb '') $(grep -c '^tc ' "$RB/pr.md.gate")"
-python3 -c 'import json, sys; f = sys.argv[2]; d = json.load(open(f)); d["body"] = open(sys.argv[1]).read(); json.dump(d, open(f, "w"))' "$RB/pr.md" "$FX/repos_o_r_issues_9"
-check "BLOCK: gate-pass on an edit of another PR's body with this thread's record beside it" "1 1" "$(rb '' --edit-of o/r#9) $(grep -c 'is the context of o/r#5, not o/r#9' "$T/rb.out")"
+python3 -c 'import json, sys; print(json.dumps({"body": open(sys.argv[1]).read()}))' "$RB/pr.md" > "$FX/repos_o_r_issues_91"
+check "BLOCK: gate-pass on an edit of another draft PR's body with this thread's record beside it" "1 1" "$(rb '**State: draft** (my bug check is still running)' --draft --edit-of o/r#91) $(grep -c 'is the context of o/r#5, not o/r#91' "$T/rb.out")"
 dguard() { # body file -> exit code of the guard on `gh pr create --draft`
   python3 -c 'import json,sys; print(json.dumps({"tool_input":{"command":"gh pr create --draft --repo o/r --title \"$(cat /w/drafts/title.md)\" --body-file "+sys.argv[1]},"cwd":sys.argv[2]}))' "$1" "$TCO" \
     | MERGEWORTHY_WATCHER=off python3 "$R/hooks/pre-bash-guard.py" 2>"$T/err"; echo $?
