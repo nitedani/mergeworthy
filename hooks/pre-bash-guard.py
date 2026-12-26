@@ -1161,7 +1161,7 @@ def check_workflow(what, d, commits, updates=(), after=()):
     `gh pr create`, draft or not, whichever skills the session opened: the checkout is in the task's work folder, its scope.md
     opens with the Tier line and lists the asks as checkboxes, and each pushed head has a passing `pr-steps quick` (or `gates`)
     log whose lines name every failing CI job of the PRs it updates, so a CI fix is reproduced here first. after: the statements
-    that exited 0 if this command runs at all, whose own `pr-steps quick` or `gates` counts too."""
+    of this command whose own `pr-steps quick` or `gates` counts too."""
     top = subprocess.run(['git', '-C', d, 'rev-parse', '--show-toplevel'], capture_output=True, text=True).stdout.strip()
     if not top:
         if what.startswith('this push'): return  # outside a work tree git itself refuses the push
@@ -1179,7 +1179,8 @@ def check_workflow(what, d, commits, updates=(), after=()):
         repos = sorted({m[0] or 'gitlab.com/' + m[1] for m in re.findall(r'github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?(?:\s|$)|gitlab\.com[:/]([\w./-]+?)(?:\.git)?(?:\s|$)', urls)})
         if repos: need_watch(repos, top)  # a host no watcher reads (neither GitHub nor GitLab) has nothing to arm
     for sha in commits:
-        logs = [r[1] for r in rows(commit_file(sha)) if r[0] in ('quick', 'gates') and len(r) > 1] + [l for step in ('quick', 'gates') for l in recorded(step, map(id, after), sha)]
+        logs = [r[1] for r in rows(commit_file(sha)) if r[0] in ('quick', 'gates') and len(r) > 1]
+        for step in ('quick', 'gates'): logs += recorded(step, map(id, after), sha)
         if not logs:
             block(f"{sha[:10]} has no passing gate record: run the quick gates on it (format, type-check, units, and each failing CI job's command: "
                   f"code §Gates), installing whatever they need, then `pr-steps quick <log>`, before {what}. CI is not where a change is first checked")
@@ -1548,7 +1549,7 @@ def check(t, has_cd):
             if why and not all(sha for sha, _, _ in heads):
                 block(f"this push ({'; '.join(why)}) publishes a commit computed when it runs, so its records can't be checked: push a branch or a sha written out")
             if why:  # a push of its own (no PR, its own repo) is free; collaboration runs the task's records first
-                check_workflow(f"this push ({'; '.join(why)})", repo, [sha for sha, _, _ in heads], [p['url'] for p in prs], after)
+                check_workflow(f"this push ({'; '.join(why)})", repo, [sha for sha, _, _ in heads], [p['url'] for p in prs], [x for x in after if x is previous])  # a command between the two could move the branch
                 for sha, branch, local in heads:  # named by what it publishes: its branch when that branch is the commit pushed, else the commit
                     if branch.startswith('refs/tags/'): continue  # a tag it makes is no branch's drift
                     tip = subprocess.run(['git', '-C', repo, 'rev-parse', '-q', '--verify', f'refs/heads/{local}'], capture_output=True, text=True).stdout.strip()
@@ -1792,6 +1793,7 @@ clones = {}  # folder: the repo it was cloned from, for a `git clone` in this co
 worktrees = set()  # the folders a `git worktree add` in this command makes
 launches = []  # the review outputs of the reviewers this command starts (check)
 records = {}  # each `pr-steps preflight|approach|join|quick|gates ...` walked so far, by its statement's id (Seg.stmt): the kinds it proves, for which branch (change.place) or commit, and its output
+previous = None  # the statement (Seg.stmt) walked just before this one
 for s in where.walk(segs):
     run_dir, has_cd = where.dir or None, where.moved
     if run_dir is not None and (a := script(prog(s)))[:1] and os.path.basename(a[0]) == 'pr-steps' and a[1:2] in (['approach'], ['preflight'], ['join'], ['quick'], ['gates']) and a[2:]:
@@ -1813,6 +1815,7 @@ for s in where.walk(segs):
         if w & {'git', 'gh', 'glab'} and w & {'push', 'commit', 'pr', 'issue', 'api', 'release', 'mr'} or 'git' not in w and w & {'push', 'commit'}:
             block(f"`{named}` runs a command named only when it runs, with `{' '.join(words)[:80]}`: write the command out, so it can be checked")
     check(s, has_cd)
+    previous = getattr(s, 'stmt', None)
 for out in launches:
     review_launch.launch(out)
 try:  # pending until post-bash-register sees how the command ended
