@@ -4996,6 +4996,21 @@ check "replay: an inline multi-line body, from a scoped and gated checkout: bloc
 git -C "$TCO" -c user.name=t -c user.email=t@t commit -q --allow-empty -m 'style: format'
 check "replay: a push to a draft PR's branch whose head ran no gates ('I'll push and let CI verify'): blocked, naming pr-steps quick" "2 1" \
   "$(MERGEWORTHY_WATCHER=off bg 'git push https://github.com/nitedani-agent/vike.git HEAD:fix-telefunc' "$TCO") $(grep -c 'pr-steps quick' "$T/err")"
+# a push takes the gate record its own line makes first, as a commit takes its preflight's: only joined by && and only on the commit it publishes
+QL="$HOME/.mergeworthy/work/ql"; git init -q -b ql "$QL/r"; git -C "$QL/r" -c user.name=t -c user.email=t@t commit -q --allow-empty -m "ql a"; git -C "$QL/r" remote add origin https://github.com/me/ql.git
+printf 'Tier: S, because one fix\n\n- [ ] fix it https://github.com/me/ql/issues/1\n' > "$QL/scope.md"
+(cd "$QL/r" && bash "$R/bin/pr-steps" approach "$(own_approach)" >/dev/null); cp "$FX/graphql" "$T/graphql.kept"; gql me me https://github.com/me/ql/pull/62
+printf 'pnpm test -> exit 0 (3 tests)\nLint: pnpm lint -> exit 0\n' > "$QL/q.log"; QP='git push https://github.com/me/ql.git'
+ql() { MERGEWORTHY_WATCHER=off bg "$1" "$QL/r"; }
+check "a push joined by && to the pr-steps quick or gates that records its head passes, through a git -C and a relative log too" "0 0 0" \
+  "$(ql "pr-steps quick $QL/q.log && $QP HEAD:ql") $(ql "pr-steps gates ../q.log && $QP HEAD:ql") $(ql "cd $QL/r && pr-steps quick $QL/q.log 2>&1 && git -C $QL/r push https://github.com/me/ql.git HEAD:ql")"
+check "BLOCK: with no record on the line, one a push could outrun (; || or a pipe), another step's, or one on another head" "2 2 2 2 2 2 1" \
+  "$(ql "$QP HEAD:ql") $(ql "pr-steps quick $QL/q.log; $QP HEAD:ql") $(ql "pr-steps quick $QL/q.log || $QP HEAD:ql") $(ql "pr-steps quick $QL/q.log | tail -1 && $QP HEAD:ql") $(ql "pr-steps verify $QL/q.log && $QP HEAD:ql") \
+$(git -C "$QL/r" branch old; git -C "$QL/r" -c user.name=t -c user.email=t@t commit -q --allow-empty -m "ql b"; ql "pr-steps quick $QL/q.log && $QP old:ql") $(grep -c 'has no passing gate record' "$T/err")"
+printf '[{"name":"Lint","bucket":"fail"}]' > "$FX/pr_checks_https___github.com_me_ql_pull_62"
+check "the log recorded on the line answers a failing CI job it runs; BLOCK: one it doesn't, naming it" "0 2 1" \
+  "$(ql "pr-steps quick $QL/q.log && $QP HEAD:ql") $(printf '[{"name":"Types","bucket":"fail"}]' > "$FX/pr_checks_https___github.com_me_ql_pull_62"; ql "pr-steps quick $QL/q.log && $QP HEAD:ql") $(grep -c '"Types"' "$T/err")"
+rm "$FX/pr_checks_https___github.com_me_ql_pull_62"; mv "$T/graphql.kept" "$FX/graphql"
 # a run cancelled before its matrix expanded leaves a job named by the matrix key, which no log can name; its other cancelled jobs have names
 MX="$HOME/.mergeworthy/work/mx"; git init -q -b mx "$MX/r"; git -C "$MX/r" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a; git -C "$MX/r" remote add origin https://github.com/me/mx.git
 printf 'Tier: S, because one fix\n\n- [ ] fix it https://github.com/me/mx/issues/1\n' > "$MX/scope.md"

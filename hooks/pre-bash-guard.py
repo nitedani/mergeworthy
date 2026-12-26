@@ -1156,11 +1156,12 @@ def failing_jobs(urls):
         out.update(dict.fromkeys(failed, u))
     return out
 
-def check_workflow(what, d, commits, updates=()):
+def check_workflow(what, d, commits, updates=(), after=()):
     """task steps 2-3 and pull-request steps 1 and 6 by their records, before a collaboration push (collaboration()) and every
     `gh pr create`, draft or not, whichever skills the session opened: the checkout is in the task's work folder, its scope.md
     opens with the Tier line and lists the asks as checkboxes, and each pushed head has a passing `pr-steps quick` (or `gates`)
-    log whose lines name every failing CI job of the PRs it updates, so a CI fix is reproduced here first."""
+    log whose lines name every failing CI job of the PRs it updates, so a CI fix is reproduced here first. after: the statements
+    that exited 0 if this command runs at all, whose own `pr-steps quick` or `gates` counts too."""
     top = subprocess.run(['git', '-C', d, 'rev-parse', '--show-toplevel'], capture_output=True, text=True).stdout.strip()
     if not top:
         if what.startswith('this push'): return  # outside a work tree git itself refuses the push
@@ -1178,7 +1179,7 @@ def check_workflow(what, d, commits, updates=()):
         repos = sorted({m[0] or 'gitlab.com/' + m[1] for m in re.findall(r'github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?(?:\s|$)|gitlab\.com[:/]([\w./-]+?)(?:\.git)?(?:\s|$)', urls)})
         if repos: need_watch(repos, top)  # a host no watcher reads (neither GitHub nor GitLab) has nothing to arm
     for sha in commits:
-        logs = [r[1] for r in rows(commit_file(sha)) if r[0] in ('quick', 'gates') and len(r) > 1]
+        logs = [r[1] for r in rows(commit_file(sha)) if r[0] in ('quick', 'gates') and len(r) > 1] + [l for step in ('quick', 'gates') for l in recorded(step, map(id, after), sha)]
         if not logs:
             block(f"{sha[:10]} has no passing gate record: run the quick gates on it (format, type-check, units, and each failing CI job's command: "
                   f"code §Gates), installing whatever they need, then `pr-steps quick <log>`, before {what}. CI is not where a change is first checked")
@@ -1322,10 +1323,10 @@ def mr_target(a, run_dir):
 
 NEED_DRAFT ="post from a draft file (--body-file /abs/drafts/<name>.md, -F body=@/abs/drafts/<name>.md or --input) that passed the gate"
 
-def recorded(step, stmts, repo):
-    """Whether one of stmts, the ids of statements this command runs, is a `pr-steps` that proves step for the branch checked out at repo."""
-    at = change.place(repo)
-    return any(step in kinds and where == at for kinds, where in (records[s] for s in stmts if s in records))
+def recorded(step, stmts, at):
+    """The outputs of those of stmts, the ids of statements this command runs, that are a `pr-steps` proving step for at: a branch's
+    change.place, or the commit a gate log is recorded on."""
+    return [out for kinds, where, out in (records[s] for s in stmts if s in records) if step in kinds and where == at]
 
 def ps_by_pid(a):
     """Whether ps arguments a select only by PID or parent PID (-p, -q, --pid, --ppid, --quick-pid, p, q, a bare PID list). ps(1) adds the processes of
@@ -1480,9 +1481,9 @@ def check(t, has_cd):
             check_steward(repo)
         if sub == 'commit' and repo is not None and os.path.isdir(repo):  # in a folder this hook can't resolve (`cd "$(mktemp -d)"`), a commit stays local
             for step in ('preflight', 'approach'):
-                if not recorded(step, map(id, after), repo) and (why := change.waits(repo, [step])):
+                if not recorded(step, map(id, after), change.place(repo)) and (why := change.waits(repo, [step])):
                     block(why + (f" This check runs before the line does, so the line's own `pr-steps {step}` counts only when the commit needs it to pass: "
-                                 "join them with `&&`, with no `;`, `||` or pipe on the record" if recorded(step, records, repo) else ''))
+                                 "join them with `&&`, with no `;`, `||` or pipe on the record" if recorded(step, records, change.place(repo)) else ''))
             check_commit_identity(overrides, repo)
             check_commit_trailer(repo, rest)
             idx_env = {**os.environ, 'GIT_INDEX_FILE': index_copy(repo)}
@@ -1547,7 +1548,7 @@ def check(t, has_cd):
             if why and not all(sha for sha, _, _ in heads):
                 block(f"this push ({'; '.join(why)}) publishes a commit computed when it runs, so its records can't be checked: push a branch or a sha written out")
             if why:  # a push of its own (no PR, its own repo) is free; collaboration runs the task's records first
-                check_workflow(f"this push ({'; '.join(why)})", repo, [sha for sha, _, _ in heads], [p['url'] for p in prs])
+                check_workflow(f"this push ({'; '.join(why)})", repo, [sha for sha, _, _ in heads], [p['url'] for p in prs], after)
                 for sha, branch, local in heads:  # named by what it publishes: its branch when that branch is the commit pushed, else the commit
                     if branch.startswith('refs/tags/'): continue  # a tag it makes is no branch's drift
                     tip = subprocess.run(['git', '-C', repo, 'rev-parse', '-q', '--verify', f'refs/heads/{local}'], capture_output=True, text=True).stdout.strip()
@@ -1790,15 +1791,13 @@ if any(prog(x)[:1] and os.path.basename(prog(x)[0]) == 'gate-pass' for x in segs
 clones = {}  # folder: the repo it was cloned from, for a `git clone` in this command
 worktrees = set()  # the folders a `git worktree add` in this command makes
 launches = []  # the review outputs of the reviewers this command starts (check)
-records = {}  # each `pr-steps preflight|approach|join ...` walked so far, by its statement's id (Seg.stmt): the kinds it proves, and for which branch (change.place)
+records = {}  # each `pr-steps preflight|approach|join|quick|gates ...` walked so far, by its statement's id (Seg.stmt): the kinds it proves, for which branch (change.place) or commit, and its output
 for s in where.walk(segs):
     run_dir, has_cd = where.dir or None, where.moved
-    if run_dir is not None and (a := script(prog(s)))[:1] and os.path.basename(a[0]) == 'pr-steps' and a[1:2] in (['approach'], ['preflight'], ['join']) and a[2:]:
-        kinds = {a[1]}
-        if a[1] == 'join':
-            approach = os.path.join(run_dir, os.path.expanduser(where.expand(a[2])))
-            kinds = change.proof_kinds(change.change_of(approach))
-        records[id(s.stmt)] = kinds, change.place(run_dir)
+    if run_dir is not None and (a := script(prog(s)))[:1] and os.path.basename(a[0]) == 'pr-steps' and a[1:2] in (['approach'], ['preflight'], ['join'], ['quick'], ['gates']) and a[2:]:
+        out = os.path.join(run_dir, os.path.expanduser(where.expand(a[2])))
+        kinds = change.proof_kinds(change.change_of(out)) if a[1] == 'join' else {a[1]}
+        records[id(s.stmt)] = kinds, git_head(run_dir) if a[1] in ('quick', 'gates') else change.place(run_dir), out
     for kind, f, base, src in shellcmd.makes(prog(s), where):
         if kind == 'clone' and not repo_of(clones.get(f, '')): clones[f] = src if repo_of(src) else os.path.join(base, src)  # local only when every source is
         if kind == 'worktree': worktrees.add(f)
