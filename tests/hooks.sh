@@ -1359,6 +1359,16 @@ echo CLEAN > "$T/drafts/dsd/pr.review.out"; python3 "$R/bin/post-lint" "$T/draft
 check "gate-pass replays --draft from the .lint record (without it the State line fails)" 0 "$(bash "$R/bin/gate-pass" "$T/drafts/dsd/pr.md" "$T/drafts/dsd/pr.review.out" >/dev/null 2>&1; echo $?)"
 sed -i 's/runs it first/runs it before them/' "$T/drafts/dsd/pr.md"; touch -d '+2 minutes' "$T/drafts/dsd/pr.review.out"
 check "BLOCK: gate-pass on a draft edited after its review's launch (a trim to the ceiling), its output touched since, naming post steps 2 and 3" "1 1" "$(bash "$R/bin/gate-pass" "$T/drafts/dsd/pr.md" "$T/drafts/dsd/pr.review.out" >"$T/drafts/dsd/gp.out" 2>&1; echo $?) $(grep -c 'changed after its review.*post step 2.*post step 3' "$T/drafts/dsd/gp.out")"
+# an open PR's body is posted on its thread, so gate-pass asks for the thread's record, as posting does; a draft PR's first body has no thread yet
+RB="$T/rbody/drafts/x"; mkdir -p "$RB"
+rb() { # <first line> [post-lint flags]: gate-pass on a reviewed PR body
+  printf '%s\nCompression stopped after sirv() answered. This PR runs it.\n\n### What you should see\n\n**1.** the asset arrives compressed:\n\n```\ncurl -sI /a.js\n```\n' "$1" > "$RB/pr.md"; shift
+  echo CLEAN > "$RB/pr.review.out"; rv "$RB/pr.review.out"
+  MERGEWORTHY_BADGE=off GATED_POSTS="$T/gp.txt" bash "$R/bin/gate-pass" "$RB/pr.md" "$RB/pr.review.out" --kind pr --parent none "$@" >"$T/rb.out" 2>&1; echo $?; }
+check "BLOCK: gate-pass on a ready PR's body without thread-context.md, naming the command that makes it; a draft PR's first body passes" "1 1 0" \
+  "$(rb '') $(grep -cF "run \`thread-context <owner/repo#N> --out $RB/thread-context.md\`" "$T/rb.out") $(rb '**State: draft** (my bug check is still running)' --draft)"
+printf '# Thread context: o/r#5\n- root: o/r#5\n- latest-human-comment: id=0 at=0\n' > "$RB/thread-context.md"
+check "with the record beside it, the ready body passes and its gate names the record" "0 1" "$(rb '') $(grep -c '^tc ' "$RB/pr.md.gate")"
 dguard() { # body file -> exit code of the guard on `gh pr create --draft`
   python3 -c 'import json,sys; print(json.dumps({"tool_input":{"command":"gh pr create --draft --repo o/r --title \"$(cat /w/drafts/title.md)\" --body-file "+sys.argv[1]},"cwd":sys.argv[2]}))' "$1" "$TCO" \
     | MERGEWORTHY_WATCHER=off python3 "$R/hooks/pre-bash-guard.py" 2>"$T/err"; echo $?

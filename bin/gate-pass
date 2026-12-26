@@ -1,6 +1,6 @@
 #!/bin/bash
 # gate-pass <draft.md> <review-output-file> [--ledger <path>] [post-lint flags]: records that <draft.md> passed the posting gate.
-# Requires post-lint to pass, a current thread-context.md next to a reply/inline/proposal draft, and the review's final message to be exactly CLEAN (the reviewer writes only its verdict to that file), or `--ledger <path>` (default: <name>.ledger.md beside the draft) closing its round 2 (hooks/ledger.py).
+# Requires post-lint to pass, a current thread-context.md next to a reply/inline/proposal draft or the body of a PR out of draft, and the review's final message to be exactly CLEAN (the reviewer writes only its verdict to that file), or `--ledger <path>` (default: <name>.ledger.md beside the draft) closing its round 2 (hooks/ledger.py).
 # Writes <draft.md>.gate with the draft's sha256; the posting hook checks it, so any later edit needs a new review.
 # A status post (post-lint --kind status, post step 3) has no review: its review output is `none`, and it needs its PROMISED line.
 set -e
@@ -13,7 +13,9 @@ shift 2; flags=(); ledger=; while [ $# -gt 0 ]; do if [ "$1" = --ledger ]; then 
 kind=reply; for i in "${!flags[@]}"; do [ "${flags[$i]}" = --kind ] && kind="${flags[$((i+1))]}"; done
 [ "$r" != none ] || [ "$kind" = status ] || { echo "only a status post (post-lint --kind status) skips the review: run it (post step 3)"; exit 1; }
 # a reply, inline comment or proposal is drafted from the whole thread: thread-context.md (post step 1) next to the draft, newer than the comment it answers
-case "$kind" in reply|comment|inline|proposal|wip|status)
+# a PR body is too, except a draft PR's (--draft without --edit-of): that may be its first, from before the thread exists
+first=; [[ "$kind" = pr && " ${flags[*]} " = *" --draft "* && " ${flags[*]} " != *" --edit-of "* ]] && first=1
+case "$kind$first" in reply|comment|inline|proposal|wip|status|pr)
   parent="${d%.md}.parent.md"; [ -f "$parent" ] || parent=""
   "$(dirname "$(readlink -f "$0")")/thread-context" --verify "$(dirname "$(readlink -f "$d")")/thread-context.md" ${parent:+--parent "$parent"} || exit 1;;
 esac
