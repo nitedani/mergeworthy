@@ -1359,6 +1359,18 @@ echo CLEAN > "$T/drafts/dsd/pr.review.out"; python3 "$R/bin/post-lint" "$T/draft
 check "gate-pass replays --draft from the .lint record (without it the State line fails)" 0 "$(bash "$R/bin/gate-pass" "$T/drafts/dsd/pr.md" "$T/drafts/dsd/pr.review.out" >/dev/null 2>&1; echo $?)"
 sed -i 's/runs it first/runs it before them/' "$T/drafts/dsd/pr.md"; touch -d '+2 minutes' "$T/drafts/dsd/pr.review.out"
 check "BLOCK: gate-pass on a draft edited after its review's launch (a trim to the ceiling), its output touched since, naming post steps 2 and 3" "1 1" "$(bash "$R/bin/gate-pass" "$T/drafts/dsd/pr.md" "$T/drafts/dsd/pr.review.out" >"$T/drafts/dsd/gp.out" 2>&1; echo $?) $(grep -c 'changed after its review.*post step 2.*post step 3' "$T/drafts/dsd/gp.out")"
+# an open PR's body is posted on its thread, so gate-pass asks for the thread's record, as posting does; a draft PR's first body has no thread yet
+RB="$T/rbody/drafts/x"; mkdir -p "$RB"
+rb() { # <first line> [post-lint flags]: gate-pass on a reviewed PR body
+  printf '%s\nCompression stopped after sirv() answered. This PR runs it.\n\n### What you should see\n\n**1.** the asset arrives compressed:\n\n```\ncurl -sI /a.js\n```\n' "$1" > "$RB/pr.md"; shift
+  echo CLEAN > "$RB/pr.review.out"; rv "$RB/pr.review.out"
+  MERGEWORTHY_BADGE=off GATED_POSTS="$T/gp.txt" bash "$R/bin/gate-pass" "$RB/pr.md" "$RB/pr.review.out" --kind pr --parent none "$@" >"$T/rb.out" 2>&1; echo $?; }
+check "BLOCK: gate-pass on a ready PR's body without thread-context.md, naming the command that makes it; a draft PR's first body passes" "1 1 0" \
+  "$(rb '') $(grep -cF "run \`thread-context <owner/repo#N> --out $RB/thread-context.md\`" "$T/rb.out") $(rb '**State: draft** (my bug check is still running)' --draft)"
+printf '# Thread context: o/r#5\n- root: o/r#5\n- latest-human-comment: id=0 at=0\n' > "$RB/thread-context.md"
+check "with the record beside it, the ready body passes and its gate names the record" "0 1" "$(rb '') $(grep -c '^tc ' "$RB/pr.md.gate")"
+python3 -c 'import json, sys; print(json.dumps({"body": open(sys.argv[1]).read()}))' "$RB/pr.md" > "$FX/repos_o_r_issues_91"
+check "BLOCK: gate-pass on an edit of another draft PR's body with this thread's record beside it" "1 1" "$(rb '**State: draft** (my bug check is still running)' --draft --edit-of o/r#91) $(grep -c 'is the context of o/r#5, not o/r#91' "$T/rb.out")"
 dguard() { # body file -> exit code of the guard on `gh pr create --draft`
   python3 -c 'import json,sys; print(json.dumps({"tool_input":{"command":"gh pr create --draft --repo o/r --title \"$(cat /w/drafts/title.md)\" --body-file "+sys.argv[1]},"cwd":sys.argv[2]}))' "$1" "$TCO" \
     | MERGEWORTHY_WATCHER=off python3 "$R/hooks/pre-bash-guard.py" 2>"$T/err"; echo $?
@@ -3726,6 +3738,20 @@ tm=; for ep in repos/o/r 'repos/{owner}/{repo}' https://api.github.com/repos/o/r
 check "BLOCK: a merge through gh api, sync or async by a PR's sha alone, or by a base and head, whatever its fields" " 2 2 2 2 2 2 2" "$tm $(guard 'gh api -X POST repos/o/r/merges -f base=main -f head=x')"
 check "BLOCK: the refusal names the fields not known to post no text, and none when there are none" "1 1" "$(guard 'gh api -X PATCH repos/o/r -f default_branch=main -f description=x' >/dev/null; grep -c 'post from a draft file.*TEXT_FREE): description$' "$T/err") $(guard 'gh api -X PATCH repos/o/r' >/dev/null; grep -c 'passed the gate$' "$T/err")"
 check "BLOCK: a GraphQL refusal names no REST field" "2 0" "$(guard "gh api graphql -f 'query=mutation { updateLabel(input: {id: \"L\", name: \"x\"}) { clientMutationId } }'") $(grep -c 'TEXT_FREE' "$T/err")"
+check "resolving or unresolving a review thread passes, beside a reaction, with its id in a variable, and reading a reaction count or the thread's last comment back too; BLOCK: a reply to the thread in the same mutation, also behind a GraphQL comment, a quoted # or a comma, or in a fragment, named or inline" "0 0 0 0 0 0 2 2 2 2 2 2" \
+  "$(guard "gh api graphql -f 'query=mutation{resolveReviewThread(input:{threadId:\"PRRT_x\"}){thread{isResolved}}}'") $(guard "gh api graphql -f 'query=mutation { unresolveReviewThread(input: {threadId: \"PRRT_x\"}) { thread { isResolved } } }'") \
+$(guard "gh api graphql -f 'query=mutation { a: addReaction(input: {subjectId: \"C\", content: THUMBS_UP}) { clientMutationId }, r: resolveReviewThread(input: {threadId: \"PRRT_x\"}) { clientMutationId } }'") \
+$(guard "gh api graphql -f 'query=mutation(\$t: ID!) { resolveReviewThread(input: {threadId: \$t}) { clientMutationId } }' -f t=PRRT_x") \
+$(guard "gh api graphql -f 'query=mutation{addReaction(input:{subjectId:\"I_x\",content:THUMBS_UP}){subject{reactions(first:1){totalCount}}}}'") \
+$(guard "gh api graphql -f 'query=mutation{resolveReviewThread(input:{threadId:\"PRRT_x\"}){thread{comments(last:1){nodes{url}}}}}'") \
+$(guard "gh api graphql -f 'query=mutation { resolveReviewThread(input: {threadId: \"PRRT_x\"}) { clientMutationId } addPullRequestReviewThreadReply(input: {pullRequestReviewThreadId: \"PRRT_x\", body: \"Done.\"}) { clientMutationId } }'") \
+$(guard "gh api graphql -f 'query=mutation { resolveReviewThread(input:{threadId:\"PRRT_x\"}){clientMutationId} addComment(
+# reply
+input:{subjectId:\"I_x\", body:\"Done.\"}){clientMutationId} }'") \
+$(guard "gh api graphql -f 'query=mutation { resolveReviewThread(input:{threadId:\"PRRT_x\",clientMutationId:\"fix-#565\"}){clientMutationId} addComment(input:{subjectId:\"I_x\",body:\"Done.\"}){clientMutationId} }'") \
+$(guard "gh api graphql -f 'query=mutation { resolveReviewThread(input:{threadId:\"PRRT_x\"}){clientMutationId}, addComment(,input:{subjectId:\"I_x\",body:\"Done.\"}){clientMutationId} }'") \
+$(guard "gh api graphql -f 'query=fragment F on Mutation { addComment(input:{subjectId:\"I_x\",body:\"Done.\"}){clientMutationId} } mutation { resolveReviewThread(input:{threadId:\"PRRT_x\"}){clientMutationId} ...F }'") \
+$(guard "gh api graphql -f 'query=mutation { resolveReviewThread(input:{threadId:\"PRRT_x\"}){clientMutationId} ... on Mutation { addComment(input:{subjectId:\"I_x\",body:\"Done.\"}){clientMutationId} } }'")"
 printf '[{"event":"renamed","actor":{"login":"brillout"},"created_at":"2026-10-14T21:50:52Z","rename":{"from":"a","to":"b"}}]' > "$FX/repos_o_r_issues_7_timeline_per_page_100"
 echo '[]' > "$FX/repos_o_r_issues_9_timeline_per_page_100"
 printf '[{"event":"renamed","actor":{"login":"brillout"},"created_at":"2026-10-14T21:50:52Z"},{"event":"renamed","actor":{"login":"me"},"created_at":"2026-10-14T22:00:00Z"}]' > "$FX/repos_o_r_issues_8_timeline_per_page_100"
@@ -4981,6 +5007,30 @@ check "replay: an inline multi-line body, from a scoped and gated checkout: bloc
 git -C "$TCO" -c user.name=t -c user.email=t@t commit -q --allow-empty -m 'style: format'
 check "replay: a push to a draft PR's branch whose head ran no gates ('I'll push and let CI verify'): blocked, naming pr-steps quick" "2 1" \
   "$(MERGEWORTHY_WATCHER=off bg 'git push https://github.com/nitedani-agent/vike.git HEAD:fix-telefunc' "$TCO") $(grep -c 'pr-steps quick' "$T/err")"
+# a push takes the gate record its own line makes right before it: only joined by && and only on the commit it publishes
+QL="$HOME/.mergeworthy/work/ql"; git init -q -b ql "$QL/r"; git -C "$QL/r" -c user.name=t -c user.email=t@t commit -q --allow-empty -m "ql a"; git -C "$QL/r" remote add origin https://github.com/me/ql.git
+printf 'Tier: S, because one fix\n\n- [ ] fix it https://github.com/me/ql/issues/1\n' > "$QL/scope.md"
+(cd "$QL/r" && bash "$R/bin/pr-steps" approach "$(own_approach)" >/dev/null); cp "$FX/graphql" "$T/graphql.kept"; gql me me https://github.com/me/ql/pull/62
+printf 'pnpm test -> exit 0 (3 tests)\nLint: pnpm lint -> exit 0\n' > "$QL/q.log"; QP='git push https://github.com/me/ql.git'
+ql() { MERGEWORTHY_WATCHER=off bg "$1" "$QL/r"; }
+check "a push joined by && to the pr-steps quick or gates that records its head passes, through a git -C and a relative log too" "0 0 0" \
+  "$(ql "pr-steps quick $QL/q.log && $QP HEAD:ql") $(ql "pr-steps gates ../q.log && $QP HEAD:ql") $(ql "cd $QL/r && pr-steps quick $QL/q.log 2>&1 && git -C $QL/r push https://github.com/me/ql.git HEAD:ql")"
+check "BLOCK: with no record on the line, one a push could outrun (; || or a pipe), another step's, one with a rebase before the push, piped too, or one on another head" "2 2 2 2 2 2 2 2 1" \
+  "$(ql "$QP HEAD:ql") $(ql "pr-steps quick $QL/q.log; $QP HEAD:ql") $(ql "pr-steps quick $QL/q.log || $QP HEAD:ql") $(ql "pr-steps quick $QL/q.log | tail -1 && $QP HEAD:ql") $(ql "pr-steps verify $QL/q.log && $QP HEAD:ql") \
+$(ql "pr-steps quick $QL/q.log && git rebase origin/ql && $QP HEAD:ql") $(ql "pr-steps quick $QL/q.log && git rebase origin/ql | tail -1 && $QP HEAD:ql") \
+$(git -C "$QL/r" branch old; git -C "$QL/r" -c user.name=t -c user.email=t@t commit -q --allow-empty -m "ql b"; ql "pr-steps quick $QL/q.log && $QP old:ql") $(grep -c 'has no passing gate record' "$T/err")"
+printf '[{"name":"Lint","bucket":"fail"}]' > "$FX/pr_checks_https___github.com_me_ql_pull_62"
+check "the log recorded on the line answers a failing CI job it runs; BLOCK: one it doesn't, naming it" "0 2 1" \
+  "$(ql "pr-steps quick $QL/q.log && $QP HEAD:ql") $(printf '[{"name":"Types","bucket":"fail"}]' > "$FX/pr_checks_https___github.com_me_ql_pull_62"; ql "pr-steps quick $QL/q.log && $QP HEAD:ql") $(grep -c '"Types"' "$T/err")"
+rm "$FX/pr_checks_https___github.com_me_ql_pull_62"; mv "$T/graphql.kept" "$FX/graphql"
+# a run cancelled before its matrix expanded leaves a job named by the matrix key, which no log can name; its other cancelled jobs have names
+MX="$HOME/.mergeworthy/work/mx"; git init -q -b mx "$MX/r"; git -C "$MX/r" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a; git -C "$MX/r" remote add origin https://github.com/me/mx.git
+printf 'Tier: S, because one fix\n\n- [ ] fix it https://github.com/me/mx/issues/1\n' > "$MX/scope.md"
+(cd "$MX/r" && bash "$R/bin/pr-steps" approach "$(own_approach)" >/dev/null); quick "$MX/r"; cp "$FX/graphql" "$T/graphql.kept"; gql me me https://github.com/me/mx/pull/61
+mx() { printf "$1" > "$FX/pr_checks_https___github.com_me_mx_pull_61"; MERGEWORTHY_WATCHER=off bg 'git push https://github.com/me/mx.git HEAD:mx' "$MX/r"; }
+check "a push passes a cancelled job GitHub lists by its matrix key; BLOCK: a named job cancelled beside it, naming that one alone, and a failed one" "0 2 1 0 2" \
+  "$(mx '[{"name":"matrix.jobName","bucket":"cancel"},{"name":"Lint","bucket":"pass"}]') $(mx '[{"name":"matrix.jobName","bucket":"cancel"},{"name":"prepare","bucket":"cancel"}]') $(grep -c '"prepare"' "$T/err") $(grep -c 'matrix.jobName' "$T/err") $(mx '[{"name":"matrix.jobName","bucket":"fail"}]')"
+rm "$FX/pr_checks_https___github.com_me_mx_pull_61"; mv "$T/graphql.kept" "$FX/graphql"
 printf 'pnpm test -> exit 0 (3 tests)\nTypeScript: types not installed here, let CI verify -> exit 0\n' > "$T/q-ci.log"
 check "pr-steps quick refuses a log whose gate didn't run ('not installed', 'let CI verify')" "1 1" "$(cd "$TCO" && bash "$R/bin/pr-steps" quick "$T/q-ci.log" 2>"$T/err" >/dev/null; echo $?) $(grep -c "says a gate didn't run" "$T/err")"
 printf "replay: a push whose head ran no gates ('I'll push and let CI verify'): blocked: 2 (want 2)\nbash tests/hooks.sh . -> exit 0 (739 tests)\nbash tests/word-budget . -> exit 0 (32586 words)\n" > "$T/q-titles.log"

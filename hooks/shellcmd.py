@@ -1575,9 +1575,22 @@ def field_name(v):
     """The name a `gh api` field value sets: its text before `=`, cut at the first `[` (`labels[]=x`, `permissions[push]=true`)."""
     return v.split('=', 1)[0].split('[', 1)[0]
 
+TEXT_FREE_MUTATIONS = {'addReaction', 'removeReaction', 'resolveReviewThread', 'unresolveReviewThread'}
+# an innermost `{...}` of a GraphQL document with what opens it: a mutation or a fragment on Mutation (own), an inline fragment, or else a field
+SELECTION = re.compile(r'(?:(?P<own>\bmutation\b\s*\w*|\bfragment\s+\w+\s+on\s+Mutation)|(?P<inline>\.\.\.(?:\s*on\s+\w+)?))?\s*\{(?P<body>[^{}]*)\}')
+
+def mutation_fields(q):
+    """The fields a GraphQL document's mutations run, fragments included, not those they select in the results; q: its text without strings, comments and commas."""
+    q = re.sub(r'@\s*\w+|\((?:[^()]|\([^()]*\))*\)', ' ', q)  # directives and arguments
+    names = []
+    while m := SELECTION.search(q):
+        if m['own']: names += re.sub(r'\.\.\.\s*\w+|\w+\s*:', ' ', m['body']).split()  # without fragment spreads and aliases
+        q = f"{q[:m.start()]} {m['body'] if m['inline'] else ''} {q[m.end():]}"
+    return names
+
 def graphql_posts(fields, inputs, cwd):
-    """A GraphQL call posts text when its query, literal or read from a file (relative to cwd, the dir the command runs in), is a mutation other than
-    adding or removing a reaction."""
+    """A GraphQL call posts text when its query, literal or read from a file (relative to cwd, the dir the command runs in), is a mutation with any
+    operation outside TEXT_FREE_MUTATIONS."""
     queries = [v for v in fields if not v.startswith('query=@')]
     try:
         path = lambda f: os.path.join(cwd or '', os.path.expanduser(f)) if cwd or os.path.isabs(os.path.expanduser(f)) else None
@@ -1586,9 +1599,10 @@ def graphql_posts(fields, inputs, cwd):
     except (OSError, ValueError, AttributeError, TypeError):
         return True  # stdin, an unreadable file or a body that isn't a JSON object: treated as a post
     for q in queries:
+        q = re.sub(r'"""[\s\S]*?"""|"(?:\\.|[^"\\])*"|#[^\n]*|,', ' ', q)  # a field name hides in neither a string nor a comment; a comma is a space
         if re.search(r'\bmutation\b', q):
-            names = re.findall(r'\b([a-z]\w*)\s*\(\s*input\s*:', q)
-            if not names or any(n not in ('addReaction', 'removeReaction') for n in names):
+            names = mutation_fields(q)
+            if not names or set(names) - TEXT_FREE_MUTATIONS:
                 return True
     return False
 
