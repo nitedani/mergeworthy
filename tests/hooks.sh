@@ -1369,6 +1369,8 @@ check "BLOCK: gate-pass on a ready PR's body without thread-context.md, naming t
   "$(rb '') $(grep -cF "run \`thread-context <owner/repo#N> --out $RB/thread-context.md\`" "$T/rb.out") $(rb '**State: draft** (my bug check is still running)' --draft)"
 printf '# Thread context: o/r#5\n- root: o/r#5\n- latest-human-comment: id=0 at=0\n' > "$RB/thread-context.md"
 check "with the record beside it, the ready body passes and its gate names the record" "0 1" "$(rb '') $(grep -c '^tc ' "$RB/pr.md.gate")"
+python3 -c 'import json, sys; f = sys.argv[2]; d = json.load(open(f)); d["body"] = open(sys.argv[1]).read(); json.dump(d, open(f, "w"))' "$RB/pr.md" "$FX/repos_o_r_issues_9"
+check "BLOCK: gate-pass on an edit of another PR's body with this thread's record beside it" "1 1" "$(rb '' --edit-of o/r#9) $(grep -c 'is the context of o/r#5, not o/r#9' "$T/rb.out")"
 dguard() { # body file -> exit code of the guard on `gh pr create --draft`
   python3 -c 'import json,sys; print(json.dumps({"tool_input":{"command":"gh pr create --draft --repo o/r --title \"$(cat /w/drafts/title.md)\" --body-file "+sys.argv[1]},"cwd":sys.argv[2]}))' "$1" "$TCO" \
     | MERGEWORTHY_WATCHER=off python3 "$R/hooks/pre-bash-guard.py" 2>"$T/err"; echo $?
@@ -3736,11 +3738,17 @@ tm=; for ep in repos/o/r 'repos/{owner}/{repo}' https://api.github.com/repos/o/r
 check "BLOCK: a merge through gh api, sync or async by a PR's sha alone, or by a base and head, whatever its fields" " 2 2 2 2 2 2 2" "$tm $(guard 'gh api -X POST repos/o/r/merges -f base=main -f head=x')"
 check "BLOCK: the refusal names the fields not known to post no text, and none when there are none" "1 1" "$(guard 'gh api -X PATCH repos/o/r -f default_branch=main -f description=x' >/dev/null; grep -c 'post from a draft file.*TEXT_FREE): description$' "$T/err") $(guard 'gh api -X PATCH repos/o/r' >/dev/null; grep -c 'passed the gate$' "$T/err")"
 check "BLOCK: a GraphQL refusal names no REST field" "2 0" "$(guard "gh api graphql -f 'query=mutation { updateLabel(input: {id: \"L\", name: \"x\"}) { clientMutationId } }'") $(grep -c 'TEXT_FREE' "$T/err")"
-check "resolving or unresolving a review thread passes, beside a reaction and with its id in a variable too; BLOCK: a reply to the thread in the same mutation" "0 0 0 0 2" \
+check "resolving or unresolving a review thread passes, beside a reaction and with its id in a variable too; BLOCK: a reply to the thread in the same mutation, also behind a GraphQL comment, a quoted # or a comma, or in a fragment" "0 0 0 0 2 2 2 2 2" \
   "$(guard "gh api graphql -f 'query=mutation{resolveReviewThread(input:{threadId:\"PRRT_x\"}){thread{isResolved}}}'") $(guard "gh api graphql -f 'query=mutation { unresolveReviewThread(input: {threadId: \"PRRT_x\"}) { thread { isResolved } } }'") \
 $(guard "gh api graphql -f 'query=mutation { a: addReaction(input: {subjectId: \"C\", content: THUMBS_UP}) { clientMutationId } r: resolveReviewThread(input: {threadId: \"PRRT_x\"}) { clientMutationId } }'") \
 $(guard "gh api graphql -f 'query=mutation(\$t: ID!) { resolveReviewThread(input: {threadId: \$t}) { clientMutationId } }' -f t=PRRT_x") \
-$(guard "gh api graphql -f 'query=mutation { resolveReviewThread(input: {threadId: \"PRRT_x\"}) { clientMutationId } addPullRequestReviewThreadReply(input: {pullRequestReviewThreadId: \"PRRT_x\", body: \"Done.\"}) { clientMutationId } }'")"
+$(guard "gh api graphql -f 'query=mutation { resolveReviewThread(input: {threadId: \"PRRT_x\"}) { clientMutationId } addPullRequestReviewThreadReply(input: {pullRequestReviewThreadId: \"PRRT_x\", body: \"Done.\"}) { clientMutationId } }'") \
+$(guard "gh api graphql -f 'query=mutation { resolveReviewThread(input:{threadId:\"PRRT_x\"}){clientMutationId} addComment(
+# reply
+input:{subjectId:\"I_x\", body:\"Done.\"}){clientMutationId} }'") \
+$(guard "gh api graphql -f 'query=mutation { resolveReviewThread(input:{threadId:\"PRRT_x\",clientMutationId:\"fix-#565\"}){clientMutationId} addComment(input:{subjectId:\"I_x\",body:\"Done.\"}){clientMutationId} }'") \
+$(guard "gh api graphql -f 'query=mutation { resolveReviewThread(input:{threadId:\"PRRT_x\"}){clientMutationId}, addComment(,input:{subjectId:\"I_x\",body:\"Done.\"}){clientMutationId} }'") \
+$(guard "gh api graphql -f 'query=fragment F on Mutation { addComment(input:{subjectId:\"I_x\",body:\"Done.\"}){clientMutationId} } mutation { resolveReviewThread(input:{threadId:\"PRRT_x\"}){clientMutationId} ...F }'")"
 printf '[{"event":"renamed","actor":{"login":"brillout"},"created_at":"2026-10-14T21:50:52Z","rename":{"from":"a","to":"b"}}]' > "$FX/repos_o_r_issues_7_timeline_per_page_100"
 echo '[]' > "$FX/repos_o_r_issues_9_timeline_per_page_100"
 printf '[{"event":"renamed","actor":{"login":"brillout"},"created_at":"2026-10-14T21:50:52Z"},{"event":"renamed","actor":{"login":"me"},"created_at":"2026-10-14T22:00:00Z"}]' > "$FX/repos_o_r_issues_8_timeline_per_page_100"

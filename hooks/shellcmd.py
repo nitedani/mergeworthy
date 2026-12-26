@@ -1588,8 +1588,9 @@ def graphql_posts(fields, inputs, cwd):
     except (OSError, ValueError, AttributeError, TypeError):
         return True  # stdin, an unreadable file or a body that isn't a JSON object: treated as a post
     for q in queries:
-        if re.search(r'\bmutation\b', q):
-            names = re.findall(r'\b([a-z]\w*)\s*\(\s*input\s*:', q)
+        q = re.sub(r'"""[\s\S]*?"""|"(?:\\.|[^"\\])*"|#[^\n]*', ' ', q)  # a field name hides in neither a string nor a comment
+        if m := re.search(r'\bmutation\b\s*\w*\s*(?:\([^)]*\))?', q):
+            names = re.findall(r'\b([A-Za-z_]\w*)\s*\(', q[:m.start()] + q[m.end():])  # every field that takes arguments, in fragments too
             if not names or set(names) - TEXT_FREE_MUTATIONS:
                 return True
     return False

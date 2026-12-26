@@ -10,14 +10,15 @@ d="$1"; r="$2"
 # the flags given here, else those the draft last passed post-lint with (<draft>.lint), else a reply's
 shift 2; flags=(); ledger=; while [ $# -gt 0 ]; do if [ "$1" = --ledger ]; then ledger=${2:?--ledger <path>}; shift 2; else flags+=("$1"); shift; fi; done; [ ${#flags[@]} -gt 0 ] || { [ -f "$d.lint" ] && read -ra flags < "$d.lint"; } || true
 "$(dirname "$(readlink -f "$0")")/post-lint" "$d" "${flags[@]}" || { echo "post-lint failed"; exit 1; }
-kind=reply; for i in "${!flags[@]}"; do [ "${flags[$i]}" = --kind ] && kind="${flags[$((i+1))]}"; done
+kind=reply; draft=; edit=; for i in "${!flags[@]}"; do case "${flags[$i]}" in --kind) kind="${flags[$((i+1))]}";; --draft) draft=1;; --edit-of) edit="${flags[$((i+1))]}";; esac; done
 [ "$r" != none ] || [ "$kind" = status ] || { echo "only a status post (post-lint --kind status) skips the review: run it (post step 3)"; exit 1; }
 # a reply, inline comment or proposal is drafted from the whole thread: thread-context.md (post step 1) next to the draft, newer than the comment it answers
-# a PR body is too, except a draft PR's (--draft without --edit-of): that may be its first, from before the thread exists
-first=; [[ "$kind" = pr && " ${flags[*]} " = *" --draft "* && " ${flags[*]} " != *" --edit-of "* ]] && first=1
-case "$kind$first" in reply|comment|inline|proposal|wip|status|pr)
-  parent="${d%.md}.parent.md"; [ -f "$parent" ] || parent=""
-  "$(dirname "$(readlink -f "$0")")/thread-context" --verify "$(dirname "$(readlink -f "$d")")/thread-context.md" ${parent:+--parent "$parent"} || exit 1;;
+# a PR body is too, except a draft PR's first (--draft without --edit-of), written before the thread exists
+case "$kind" in reply|comment|inline|proposal|wip|status|pr)
+  if [ "$kind" != pr ] || [ -z "$draft" ] || [ -n "$edit" ]; then
+    parent="${d%.md}.parent.md"; [ -f "$parent" ] || parent=""
+    "$(dirname "$(readlink -f "$0")")/thread-context" --verify "$(dirname "$(readlink -f "$d")")/thread-context.md" ${edit:+--target "$edit"} ${parent:+--parent "$parent"} || exit 1
+  fi;;
 esac
 # the review lets this text be posted (review_launch.answers, which pre-agent-dedupe asks too): a draft edited since its launch, such as
 # a trim to the length ceiling, is reviewed again; the footer appended below is no edit
