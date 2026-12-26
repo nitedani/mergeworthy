@@ -1148,7 +1148,8 @@ def failing_jobs(urls):
                           if isinstance(x, dict) and not x.get('allow_failure')] if pipeline else []
             else:
                 r = subprocess.run(['gh', 'pr', 'checks', u, '--json', 'name,bucket'], capture_output=True, text=True, timeout=30)
-                failed = [x.get('name') for x in ([] if 'no checks reported' in r.stderr else json.loads(r.stdout)) if isinstance(x, dict) and x.get('bucket') in ('fail', 'cancel')]
+                failed = [x.get('name') for x in ([] if 'no checks reported' in r.stderr else json.loads(r.stdout)) if isinstance(x, dict) and x.get('bucket') in ('fail', 'cancel')
+                          and not (x['bucket'] == 'cancel' and re.fullmatch(r'matrix\.[\w-]+', x.get('name') or ''))]  # `${{ matrix.x }}`, cancelled before its jobs got their names
         except (OSError, subprocess.SubprocessError, ValueError, AttributeError, TypeError):
             cli = 'glab' if mr else 'gh'
             block(f"{cli} couldn't read the CI of {u}, so whether this head reproduces its failing jobs can't be checked: retry once {cli} answers")

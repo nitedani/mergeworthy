@@ -4996,6 +4996,14 @@ check "replay: an inline multi-line body, from a scoped and gated checkout: bloc
 git -C "$TCO" -c user.name=t -c user.email=t@t commit -q --allow-empty -m 'style: format'
 check "replay: a push to a draft PR's branch whose head ran no gates ('I'll push and let CI verify'): blocked, naming pr-steps quick" "2 1" \
   "$(MERGEWORTHY_WATCHER=off bg 'git push https://github.com/nitedani-agent/vike.git HEAD:fix-telefunc' "$TCO") $(grep -c 'pr-steps quick' "$T/err")"
+# a run cancelled before its matrix expanded leaves a job named by the matrix key, which no log can name; its other cancelled jobs have names
+MX="$HOME/.mergeworthy/work/mx"; git init -q -b mx "$MX/r"; git -C "$MX/r" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a; git -C "$MX/r" remote add origin https://github.com/me/mx.git
+printf 'Tier: S, because one fix\n\n- [ ] fix it https://github.com/me/mx/issues/1\n' > "$MX/scope.md"
+(cd "$MX/r" && bash "$R/bin/pr-steps" approach "$(own_approach)" >/dev/null); quick "$MX/r"; cp "$FX/graphql" "$T/graphql.kept"; gql me me https://github.com/me/mx/pull/61
+mx() { printf "$1" > "$FX/pr_checks_https___github.com_me_mx_pull_61"; MERGEWORTHY_WATCHER=off bg 'git push https://github.com/me/mx.git HEAD:mx' "$MX/r"; }
+check "a push passes a cancelled job GitHub lists by its matrix key; BLOCK: a named job cancelled beside it, naming that one alone, and a failed one" "0 2 1 0 2" \
+  "$(mx '[{"name":"matrix.jobName","bucket":"cancel"},{"name":"Lint","bucket":"pass"}]') $(mx '[{"name":"matrix.jobName","bucket":"cancel"},{"name":"prepare","bucket":"cancel"}]') $(grep -c '"prepare"' "$T/err") $(grep -c 'matrix.jobName' "$T/err") $(mx '[{"name":"matrix.jobName","bucket":"fail"}]')"
+rm "$FX/pr_checks_https___github.com_me_mx_pull_61"; mv "$T/graphql.kept" "$FX/graphql"
 printf 'pnpm test -> exit 0 (3 tests)\nTypeScript: types not installed here, let CI verify -> exit 0\n' > "$T/q-ci.log"
 check "pr-steps quick refuses a log whose gate didn't run ('not installed', 'let CI verify')" "1 1" "$(cd "$TCO" && bash "$R/bin/pr-steps" quick "$T/q-ci.log" 2>"$T/err" >/dev/null; echo $?) $(grep -c "says a gate didn't run" "$T/err")"
 printf "replay: a push whose head ran no gates ('I'll push and let CI verify'): blocked: 2 (want 2)\nbash tests/hooks.sh . -> exit 0 (739 tests)\nbash tests/word-budget . -> exit 0 (32586 words)\n" > "$T/q-titles.log"
