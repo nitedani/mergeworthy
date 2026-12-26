@@ -90,6 +90,13 @@ def received(tid, text, since):
     return bool(_db(lambda c: c.execute("select 1 from orchestration_v2_projection_messages where thread_id = ? and created_at >= ? "
                                         "and json_extract(payload_json, '$.text') = ? limit 1", (tid, since, text)).fetchone(), None))
 
+def sent(tid, text, since):
+    """The run, whatever its status, on T3 thread tid of the last message received(tid, text, since) finds, or None."""
+    r = _db(lambda c: c.execute(
+        "select r.run_id from orchestration_v2_projection_runs r join orchestration_v2_projection_messages m on m.message_id = json_extract(r.payload_json, '$.userMessageId') "
+        "where r.thread_id = ? and m.created_at >= ? and json_extract(m.payload_json, '$.text') = ? order by m.created_at desc limit 1", (tid, since, text)).fetchone(), None)
+    return r and r[0]
+
 # A message that opens by asking to stop or pause the work itself ("can you stop work please", "Stooooppoopp", "állj", "stop the work
 # now", "pause until I say continue") or ends with it ("…, then pause"); not "don't stop", "stop-lint …", "stop the dev server" or
 # "stop /tmp/server", and not a stop said mid-sentence

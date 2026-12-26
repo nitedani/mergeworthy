@@ -910,13 +910,86 @@ open(log, "a").write("### event 6\n"); m.wake_thread(); counts.append(sends())
 queue("w2", "Watcher events in " + m.HERE + "/events.log (mergeworthy:reply):\n### event 6\n")
 open(log, "a").write("### event 7\n"); m.wake_thread(); counts.append(sends())
 c.execute("update orchestration_v2_projection_runs set status = ? where run_id = ?", ("cancelled", "run-w2")); c.commit()
-m.wake_thread(); counts.append(sends()); m.wake_thread(); counts.append(sends())
+with contextlib.redirect_stdout(io.StringIO()): m.wake_thread()  # it notes the run that never started
+counts.append(sends()); m.wake_thread(); counts.append(sends())
 os.remove(os.path.join(m.HERE, "t3-thread")); os.remove(db)
 print(*counts)
 ')
 check "wake_thread: while its wake is queued in T3, 4 more events send nothing (that run reads the log); once it runs, the next event sends, alone; one cancelled before it ran gets its events sent on the next pass, once" \
   "1 1 1 1 1 2 2 3 3|t3 thread send thr-q -;Watcher events in $W/events.log (mergeworthy:reply):;### event 1;t3 thread send thr-q -;Watcher events in $W/events.log (mergeworthy:reply):;### event 6;t3 thread send thr-q -;Watcher events in $W/events.log (mergeworthy:reply):;### event 7;" \
   "$got|$(tr '\n' ';' < "$T/t3.log")"
+# a send T3 records, message and run, as it does for a real one
+cat > "$T/bin/t3rec" <<'EOF'
+#!/usr/bin/env python3
+import datetime, json, os, sqlite3, sys
+c = sqlite3.connect(os.path.expanduser("~/.t3/userdata/statev2.sqlite")); n = c.execute("select count(*) from orchestration_v2_projection_runs").fetchone()[0] + 1
+at = os.environ["T3_NOW"]
+c.execute("insert into orchestration_v2_projection_messages values (?, ?, ?, ?, ?)", (f"m{n}", sys.argv[3], "user", at, json.dumps({"text": sys.stdin.read()})))
+c.execute("insert into orchestration_v2_projection_runs values (?, ?, ?, ?)", (f"r{n}", sys.argv[3], "starting", json.dumps({"ordinal": n, "userMessageId": f"m{n}"}))); c.commit()
+EOF
+chmod +x "$T/bin/t3rec"
+got=$(py '
+import sqlite3
+m.STATE = os.path.join(m.HERE, "heldwake", "gh-watch-state.json"); os.makedirs(os.path.dirname(m.STATE), exist_ok=True); open(os.path.join(os.path.dirname(m.STATE), "gh-watch-failing.json"), "w").write("{}")
+db = os.path.expanduser("~/.t3/userdata/statev2.sqlite"); os.makedirs(os.path.dirname(db), exist_ok=True)
+c = sqlite3.connect(db)
+c.execute("create table orchestration_v2_projection_runs (run_id text, thread_id text, status text, payload_json text)")
+c.execute("create table orchestration_v2_projection_messages (message_id text, thread_id text, role text, created_at text, payload_json text)")
+log, cur = os.path.join(m.HERE, "events.log"), os.path.join(m.HERE, "t3-wake.cursor")
+open(log, "w").write("### lost 1\n"); open(cur, "w").write("0")
+open(os.path.join(m.HERE, "t3-thread"), "w").write("thr-f\n'"$T"'/bin/t3rec\n")
+now = [1800000000]; m.time.time = lambda: now[0]
+sends = lambda: c.execute("select count(*) from orchestration_v2_projection_messages").fetchone()[0]
+def last(status, **payload):  # what became of the last wake
+    c.execute("update orchestration_v2_projection_runs set status = ?, payload_json = json_patch(payload_json, ?) where rowid = (select max(rowid) from orchestration_v2_projection_runs)", (status, json.dumps(payload))); c.commit()
+def wake(after=60):  # a pass this many seconds after the last one: the wakes sent so far, and * once nothing is unsent
+    now[0] += after; os.environ["T3_NOW"] = m.iso(now[0])
+    with contextlib.redirect_stdout(out): m.wake_thread()
+    return str(sends()) + "*" * (open(cur).read().strip() == str(os.path.getsize(log)))
+out = io.StringIO()
+got = [wake(), wake()]; last("failed"); got += [wake()]  # sent; its run not started yet; failed: sent again on the next pass
+last("failed"); got += [wake(), wake(3400), wake(200)]  # failed again: an hour after that send, not before
+last("failed"); got += [wake(3700), wake(3600)]  # and again: two hours
+errors = out.getvalue().count("WATCH ERROR t3 wake thr-f: failed 3 times in a row")
+last("running", startedAt="now"); open(log, "a").write("### later 2\n"); got += [wake()]; recorded = on_file("t3 wake thr-f")  # it started: only the new event goes
+last("failed"); got += [wake()]  # the count started over: the next pass again
+last("running", startedAt="now"); got += [wake(), wake()]
+texts = [json.loads(p)["text"].split("\n", 1)[1] for p, in c.execute("select payload_json from orchestration_v2_projection_messages order by rowid")]
+os.remove(os.path.join(m.HERE, "t3-thread")); os.remove(db)
+print(*got, errors, recorded, *texts, sep=";")
+')
+check "wake_thread: a wake whose run fails before it starts is sent again on the next pass, then 1 and 2 hours after the last such send, a WATCH ERROR at the third failure; a run that starts moves the cursor and starts the count over" \
+  "1;1;2;2;2;3;3;4;5;6;6*;6*;1;False;### lost 1;### lost 1;### lost 1;### lost 1;### later 2;### later 2" "$got"
+: > "$T/t3.log"
+got=$(py '
+import sqlite3
+db = os.path.expanduser("~/.t3/userdata/statev2.sqlite"); os.makedirs(os.path.dirname(db), exist_ok=True)
+c = sqlite3.connect(db)
+c.execute("create table orchestration_v2_projection_runs (run_id text, thread_id text, status text, payload_json text)")
+c.execute("create table orchestration_v2_projection_messages (message_id text, thread_id text, role text, created_at text, payload_json text)"); c.commit()
+log, cur = os.path.join(m.HERE, "events.log"), os.path.join(m.HERE, "t3-wake.cursor"); open(log, "w").write("### unrecorded\n"); open(cur, "w").write("0")
+open(os.path.join(m.HERE, "t3-thread"), "w").write("thr-n\n'"$T"'/bin/t3\n")
+a = m.wake_thread(); moved = open(cur).read().strip() == str(os.path.getsize(log)); m.wake_thread()
+os.remove(os.path.join(m.HERE, "t3-thread")); os.remove(db)
+print(a, moved, open("'"$T"'/t3.log").read().count("t3 thread send"))
+')
+check "wake_thread: a send whose run T3's database doesn't show moves the cursor, and goes once" "True True 1" "$got"
+: > "$T/t3.log"
+got=$(py '
+import sqlite3
+db = os.path.expanduser("~/.t3/userdata/statev2.sqlite"); os.makedirs(os.path.dirname(db), exist_ok=True)
+c = sqlite3.connect(db)
+c.execute("create table orchestration_v2_projection_runs (run_id text, thread_id text, status text, payload_json text)")
+c.execute("create table orchestration_v2_projection_messages (message_id text, thread_id text, role text, created_at text, payload_json text)")
+c.execute("insert into orchestration_v2_projection_runs values (?, ?, ?, ?)", ("run-a", "thr-a", "starting", json.dumps({"ordinal": 1}))); c.commit()
+log, cur = os.path.join(m.HERE, "events.log"), os.path.join(m.HERE, "t3-wake.cursor"); open(log, "w").write("### for b\n"); open(cur, "w").write("0")
+open(os.path.join(m.HERE, "t3-wake.held"), "w").write("run-a 0 0 0 thr-a\n")  # a wake of the thread bound before, still starting
+open(os.path.join(m.HERE, "t3-thread"), "w").write("thr-b\n'"$T"'/bin/t3\n")
+m.wake_thread()
+os.remove(os.path.join(m.HERE, "t3-thread")); os.remove(db)
+print(open("'"$T"'/t3.log").read().count("t3 thread send thr-b"))
+')
+check "wake_thread: a wake held for the thread the folder was bound to before neither holds nor acknowledges the new thread's events: they go to it" "1" "$got"
 : > "$T/t3.log"
 got=$(py '
 import sqlite3
