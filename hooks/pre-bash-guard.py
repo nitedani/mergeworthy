@@ -578,13 +578,13 @@ def check_sloplint(d, repo, head, base_ref=None):
         cmd = [sloplint, '--diff', f'{base}..{head}', *fail_args, wt]
         try:
             with open(out_p, 'wb') as fout, open(err_p, 'wb') as ferr:
-                r = subprocess.run(cmd, stdout=fout, stderr=ferr, timeout=30)
+                r = subprocess.run(cmd, stdout=fout, stderr=ferr, timeout=300)  # about a minute on a loaded machine; hooks/run stops the hook at 540 s
         except OSError as e:
             block(f"`{tool_name}` at `{sloplint}` failed to start ({e}): reinstall https://github.com/nitedani/slopzero or check execute permissions and retry")
         except subprocess.TimeoutExpired:
             repro = (f"wt=$(mktemp -d) && git -C {shlex.quote(top)} -c core.hooksPath=/dev/null worktree add --detach \"$wt\" {head} "
                      f"&& {shlex.quote(sloplint)} --diff {base}..{head} {' '.join(fail_args)} \"$wt\"; git -C {shlex.quote(top)} worktree remove --force \"$wt\"")
-            block(f"`{tool_name}` timed out after the 30 s linter limit on `{base[:10]}..{head[:10]}`: run `{repro}` to fix any errors or narrow `.{tool_name}.toml` exclusions; the retry must finish within the 30 s linter timeout")
+            block(f"`{tool_name}` timed out after the 300 s linter limit on `{base[:10]}..{head[:10]}`: run `{repro}` to fix any errors, or exclude generated files in `.{tool_name}.toml`; the retry must finish within the 300 s linter timeout")
         stdout_txt, stderr_txt = _read_bounded(out_p).strip(), _read_bounded(err_p).strip()
     finally:
         subprocess.run(['git', '-C', top, '-c', 'core.hooksPath=/dev/null', 'worktree', 'remove', '--force', wt], capture_output=True, text=True)

@@ -173,12 +173,10 @@ def peer_hosts(extra=()):
 
 def remote(host, cmd, since):
     """Run `steward <cmd> --since <iso> --local-only` read-only on a peer host over SSH, prefixing each line with `<host>:`."""
-    ssh = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', host,
+    # ssh ends a dead link; a live peer may take minutes on long transcripts.
+    ssh = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4', host,
            '~/.mergeworthy/current/bin/steward', cmd, '--local-only', '--since', iso(since)]
-    try:
-        r = subprocess.run(ssh, capture_output=True, text=True, timeout=60)
-    except subprocess.TimeoutExpired:
-        return print(f"# peer host {host} timed out after 60s")
+    r = subprocess.run(ssh, capture_output=True, text=True)
     print(f"# peer host {host} (exit {r.returncode})")
     if r.returncode != 0:
         err = (r.stderr or r.stdout or '').strip().splitlines()
