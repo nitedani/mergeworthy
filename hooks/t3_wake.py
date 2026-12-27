@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """How the watcher's events reach the T3 thread its watch dir is bound to (steward.bind_watcher)."""
-import contextlib, functools
+import contextlib, functools, subprocess, time
 import steward
-from t3_tasks import _answer, _state
+from t3_tasks import _answer, _db, _state
+
+SEND_TIMEOUT = 60  # seconds a `t3 thread send` gets before it is stopped and T3's record decides whether it arrived
 
 
 class View:
@@ -57,3 +59,41 @@ def thread_view(tid, run, head):
     """The View of thread tid, with run the wake held for it ('' for none) and head how a wake of this watch dir starts."""
     with _state() as c:
         yield View(c, tid, run, head)
+
+
+def received(tid, text, since):
+    """True when T3 thread tid holds a message with exactly this text, created at or after since (UTC, ISO)."""
+    return bool(_db(lambda c: c.execute("select 1 from orchestration_v2_projection_messages where thread_id = ? and created_at >= ? "
+                                        "and json_extract(payload_json, '$.text') = ? limit 1", (tid, since, text)).fetchone(), None))
+
+
+def sent(tid, text, since):
+    """The run, whatever its status, on T3 thread tid of the last message received(tid, text, since) finds, or None."""
+    r = _db(lambda c: c.execute(
+        "select r.run_id from orchestration_v2_projection_runs r join orchestration_v2_projection_messages m on m.message_id = json_extract(r.payload_json, '$.userMessageId') "
+        "where r.thread_id = ? and m.created_at >= ? and json_extract(m.payload_json, '$.text') = ? order by m.created_at desc limit 1", (tid, since, text)).fetchone(), None)
+    return r and r[0]
+
+
+def send(t3, tid, msg):
+    """What became of `t3 thread send` of msg to T3 thread tid: ('sent', its run), ('accepted', None) when T3's database doesn't show
+    the run, or ('refused', the error), ('deleted', the error) for a thread T3 no longer finds, ('no tool', the error) without a t3."""
+    since = time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime(time.time() - 5))  # T3's created_at, UTC, a little before the send
+    try:
+        p = subprocess.Popen([t3, 'thread', 'send', tid, '-'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        try:
+            _, out = p.communicate(msg, timeout=SEND_TIMEOUT)
+        except subprocess.TimeoutExpired:  # SIGTERM, on which the CLI revokes the auth session it opened; a SIGKILL leaves it active (pingdotgg/t3code#36050)
+            p.terminate()
+            try: p.communicate(timeout=30)
+            except subprocess.TimeoutExpired: p.kill(); p.communicate()
+            if not received(tid, msg, since):
+                return 'refused', f"no answer in {SEND_TIMEOUT} s, and the thread doesn't hold the message"
+        else:
+            if p.returncode:
+                err = (out.strip().splitlines() or [f"exit {p.returncode}"])[-1]
+                return 'deleted' if err == f"Thread {tid} was not found." else 'refused', err  # t3's answer for a deleted thread, exit 1
+    except (OSError, subprocess.SubprocessError) as e:
+        return 'no tool' if isinstance(e, FileNotFoundError) else 'refused', str(e)
+    run = sent(tid, msg, since)
+    return ('sent', run) if run else ('accepted', None)

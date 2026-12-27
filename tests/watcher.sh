@@ -868,7 +868,7 @@ c = sqlite3.connect(db)
 c.execute("create table orchestration_v2_projection_messages (message_id text, thread_id text, role text, created_at text, payload_json text)"); c.commit()
 log = os.path.join(m.HERE, "events.log"); open(log, "w").write("### slow 1\n"); cur = os.path.join(m.HERE, "t3-wake.cursor")
 open(os.path.join(m.HERE, "t3-thread"), "w").write("thr-w\n'"$T"'/bin/t3\n"); open(cur, "w").write("0")
-m.SEND_TIMEOUT = 1; open("'"$T"'/t3.slow", "w")
+m.t3_wake.SEND_TIMEOUT = 1; open("'"$T"'/t3.slow", "w")
 buf = io.StringIO()
 with contextlib.redirect_stdout(buf): m.wake_thread()
 out = [buf.getvalue().count("doesn" + chr(39) + "t hold the message"), open(cur).read().strip()]

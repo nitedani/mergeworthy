@@ -777,7 +777,6 @@ def unsent():
     return start, data[:data.rfind(b'\n') + 1]  # a line still being written goes with the next pass
 
 
-SEND_TIMEOUT = 60  # seconds a `t3 thread send` gets before it is stopped and T3's record decides whether it arrived
 _ticks, _t3_missing = [0], [None]  # tick() counts its passes; the pass in which the recorded t3 was first found missing
 
 
@@ -804,6 +803,7 @@ def wake_thread():
         _t3_missing[0] = None
     elif _t3_missing[0] is None:
         _t3_missing[0] = _ticks[0]
+    missing_twice = _t3_missing[0] is not None and _t3_missing[0] < _ticks[0]
     def hold(run, upto):
         with open(held + '.tmp', 'w') as f:
             f.write(f"{run} {upto} {resends} {resent_at} {tid}\n")
@@ -851,22 +851,10 @@ def wake_thread():
             return False
     if lines or late:
         msg = head + '\n'.join(lines + (['Unsorted after 30 minutes (mergeworthy:rules step 6):'] + late if late else []))
-        since = time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime(time.time() - 5))  # T3's created_at, UTC, a little before the send
-        try:
-            p = subprocess.Popen([t3, 'thread', 'send', tid, '-'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-            try:
-                _, out = p.communicate(msg, timeout=SEND_TIMEOUT)
-                err = p.returncode and (out.strip().splitlines() or [f"exit {p.returncode}"])[-1]
-            except subprocess.TimeoutExpired:  # SIGTERM, on which the CLI revokes the auth session it opened; a SIGKILL leaves it active (pingdotgg/t3code#36050)
-                p.terminate()
-                try: p.communicate(timeout=30)
-                except subprocess.TimeoutExpired: p.kill(); p.communicate()
-                err = '' if steward.received(tid, msg, since) else f"no answer in {SEND_TIMEOUT} s, and the thread doesn't hold the message"
-            gone = deleted = err == f"Thread {tid} was not found."  # t3's answer for a deleted thread, exit 1
-        except (OSError, subprocess.SubprocessError) as e:
-            err, deleted, gone = str(e), False, isinstance(e, FileNotFoundError) and _t3_missing[0] is not None and _t3_missing[0] < _ticks[0]
-        if gone:
-            emit(f"WATCH ERROR t3 thread send {tid}: {err[:200]}; the watcher no longer sends to T3, events.log keeps every event")
+        outcome, detail = t3_wake.send(t3, tid, msg)
+        deleted = outcome == 'deleted'
+        if deleted or outcome == 'no tool' and missing_twice:
+            emit(f"WATCH ERROR t3 thread send {tid}: {detail[:200]}; the watcher no longer sends to T3, events.log keeps every event")
             if deleted:  # steward.bind_watcher doesn't bind it again
                 with open(os.path.join(HERE, 't3-gone'), 'w') as f:
                     f.write(tid + '\n')
@@ -875,16 +863,16 @@ def wake_thread():
                     os.remove(os.path.join(HERE, f))
             _t3_missing[0] = None
             return True
-        if err:
-            fail(f"t3 thread send {tid}", err[:200])
+        if outcome not in ('sent', 'accepted'):
+            fail(f"t3 thread send {tid}", detail[:200])
             return False
         worked(f"t3 thread send {tid}")
         if late:
             with open(resent + '.tmp', 'w') as f:
                 f.write(f"{int(time.time())} {int(n or 0) + 1}\n")
             os.replace(resent + '.tmp', resent)
-        if run := steward.sent(tid, msg, since):  # a run can still fail before it starts, and the session reads nothing then
-            return hold(run, start + len(data))
+        if outcome == 'sent':  # a run can still fail before it starts, and the session reads nothing then
+            return hold(detail, start + len(data))
     if first_line(cursor) != str(start + len(data)):
         with open(cursor + '.tmp', 'w') as f:
             f.write(f"{start + len(data)}\n")
