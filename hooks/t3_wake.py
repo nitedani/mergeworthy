@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """How the watcher's events reach the T3 thread its watch dir is bound to (steward.bind_watcher)."""
-import collections, contextlib, functools, os, subprocess, time
+import collections, contextlib, functools, os, re, subprocess, time
 import steward
 from t3_tasks import _answer, _db, _state
 
+# the events a person caused by addressing the agent: a comment to answer (its line starts with the thread), and the kinds named here
+PERSON = re.compile(r'### (?:\S+[#!]\d+ |ACK |AGENT COMMAND |UNROUTED /agent |NEW (?:ISSUE|PR) |THUMBS (?:UP|DOWN) |MAINTAINER COMMITS )')
 SEND_TIMEOUT = 60  # seconds a `t3 thread send` gets before it is stopped and T3's record decides whether it arrived
 
 
@@ -59,6 +61,24 @@ def thread_view(tid, run, head):
     """The View of thread tid, with run the wake held for it ('' for none) and head how a wake of this watch dir starts."""
     with _state() as c:
         yield View(c, tid, run, head)
+
+
+def decide(view, lines, late, backoff):
+    """What a pass does with the thread's new event lines and the reviews due again (late), its open wake settled:
+    'idle': there are none;
+    'queued': a wake of ours is queued already, and reads every event past the session's cursor when it runs;
+    'park': the thread is settled and no person caused a line, so they wait in events.log, which any message would end;
+    'wait': until the next resend is due (backoff), or once the user stopped the thread, until they write in it again;
+    'send'."""
+    if not lines and not late:
+        return 'idle'
+    if lines and view.queued:
+        return 'queued'
+    if not any(PERSON.match(l) for l in lines) and view.settled:
+        return 'park'
+    if backoff or view.stopped:
+        return 'wait'
+    return 'send'
 
 
 def received(tid, text, since):

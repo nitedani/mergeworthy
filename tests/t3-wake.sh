@@ -154,5 +154,21 @@ EOF
 check "retire_if_done keeps the watcher until the run of its last wake starts" "kept kept 1
 retired 1" "$got"
 
+# each row: the answers T3's database gives, the only ones the decision may ask for, then the lines, the reviews due again and whether a back-off runs
+got=$(PYTHONPATH="$R/hooks" python3 - <<'EOF'
+import types, t3_wake
+machine, person, late = ['### PR CHANGED o/r#5: open -> merged'], ['### PR CHANGED o/r#5: open -> merged', '### o/r#5 comment 1 by bob'], ['### MAINTAINER REVIEW o/r#5: abc by carol']
+no = dict(queued=None, settled=False, stopped=False)
+for answers, *rest in [({}, [], [], True),
+                       ({'queued': 'r1'}, person, late, True),
+                       ({'queued': None, 'settled': True}, machine, [], True), ({'settled': True}, [], late, False),
+                       ({'queued': None, 'stopped': False}, person, [], False), ({'queued': None, 'stopped': True}, person, [], False), ({'queued': None}, person, [], True),
+                       ({'queued': None, 'settled': False}, machine, [], True), ({**no, 'stopped': True}, machine, late, False), (no, machine, late, False)]:
+    print(t3_wake.decide(types.SimpleNamespace(**answers), *rest), end=' ')
+EOF
+)
+check "decide: nothing to send; a queued wake before all else; a settled thread parks what no person caused, back-off or not; a person's line passes settled but not stopped or a back-off; what is left goes" \
+"idle queued park park send wait wait wait wait send " "$got"
+
 rm -rf "$T"
 echo "failures: $fails"; [ "$fails" = 0 ]

@@ -758,8 +758,6 @@ def emit(line):
 EVENT = re.compile(r'###|WATCH ERROR')  # the lines gh-watch-start's Monitor delivers
 STEWARD_REPO = 'nitedani/mergeworthy'
 WAKES = re.compile(rf'### NEW ISSUE {STEWARD_REPO}#')  # the one event a steward's dir delivers (rules step 2: a session's report of a mergeworthy fault)
-# the events a person caused by addressing the agent: a comment to answer (its line starts with the thread), and the kinds named here
-PERSON = re.compile(r'### (?:\S+[#!]\d+ |ACK |AGENT COMMAND |UNROUTED /agent |NEW (?:ISSUE|PR) |THUMBS (?:UP|DOWN) |MAINTAINER COMMITS )')
 
 
 def unsent():
@@ -792,7 +790,7 @@ def deliver(missing_twice):
     - While the user has the thread stopped (View.stopped), nothing is sent and the cursor stays: once they write in it again, the next
       pass sends every event since in one wake.
     - While the thread is settled, by hand or by T3, or archived (View.settled), which any message ends, nothing is sent and the cursor
-      stays unless an unsent line is one a person caused (PERSON): that wake carries the waiting lines too. Nothing is owed meanwhile:
+      stays unless an unsent line is one a person caused (t3_wake.PERSON): that wake carries the waiting lines too. Nothing is owed meanwhile:
       events.log keeps them for the session's next start.
     - A MAINTAINER REVIEW still unsorted 30 minutes after its time (steward.unsorted) goes again while the thread is idle and not
       settled, an hour after the last such send (t3-wake.resent), the gap doubling to a day."""
@@ -830,14 +828,14 @@ def deliver(missing_twice):
         elif t and t3_wake.waits(t, n) or view.active:  # a thread at work meets stop-lint at its stop
             late = []
         late = [l for l in late if l not in lines]
-        if lines and view.queued:  # that wake reads every event past the session's cursor when it runs
+        action = t3_wake.decide(view, lines, late, backoff)
+        if action == 'queued':
             t3_wake.write_hold(held, hold._replace(run=view.queued, upto=end))
-            return t3_wake.Result(True, notes)
-        if (lines or late) and not any(PERSON.match(l) for l in lines) and view.settled:  # what the watcher noticed by itself waits in events.log, which any message to a settled thread would end
-            return t3_wake.Result(False, notes)
-        if (lines or late) and (backoff or view.stopped):  # until the next resend is due, or once the user stopped the thread, until they write in it again, its events wait in events.log
-            return t3_wake.Result(True, notes)
-    if lines or late:
+    if action in ('queued', 'wait'):
+        return t3_wake.Result(True, notes)
+    if action == 'park':
+        return t3_wake.Result(False, notes)
+    if action == 'send':
         msg = head + '\n'.join(lines + (['Unsorted after 30 minutes (mergeworthy:rules step 6):'] + late if late else []))
         outcome, detail = t3_wake.send(t3, tid, msg)
         deleted, call = outcome == 'deleted', f"t3 thread send {tid}"
