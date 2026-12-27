@@ -243,7 +243,7 @@ codes="$(follow "$W/gh-watch.py") $(follow "$W/gh-watch.py") $(follow "$W/gh-wat
 check "three starts from a checkout, exit codes" "0 0 0" "$codes"
 [ -e "$HOME/.mergeworthy/current" ]; check "~/.mergeworthy/current not repointed" 1 $?
 # control: the same code inside the plugin cache, with a newer version installed, still follows (exit 75)
-C="$HOME/.claude/plugins/cache/mergeworthy/mergeworthy/v1"; mkdir -p "$C/watcher" "$C/hooks"; cp "$R/watcher/gh-watch.py" "$R/watcher/gl_watch.py" "$C/watcher/"; cp "$R/hooks/gh_common.py" "$R/hooks/agent_jobs.py" "$R/hooks/memory_file.py" "$R/hooks/own_actions.py" "$R/hooks/records.py" "$R/hooks/shellcmd.py" "$R/hooks/hook_input.py" "$R/hooks/steward.py" "$R/hooks/t3_tasks.py" "$R/hooks/session_catalog.py" "$R/hooks/testpaths.py" "$R/hooks/threads_file.py" "$R/hooks/work_folder.py" "$C/hooks/"
+C="$HOME/.claude/plugins/cache/mergeworthy/mergeworthy/v1"; mkdir -p "$C/watcher" "$C/hooks"; cp "$R/watcher/gh-watch.py" "$R/watcher/gl_watch.py" "$C/watcher/"; cp "$R/hooks/gh_common.py" "$R/hooks/agent_jobs.py" "$R/hooks/memory_file.py" "$R/hooks/own_actions.py" "$R/hooks/records.py" "$R/hooks/shellcmd.py" "$R/hooks/hook_input.py" "$R/hooks/steward.py" "$R/hooks/t3_tasks.py" "$R/hooks/t3_wake.py" "$R/hooks/session_catalog.py" "$R/hooks/testpaths.py" "$R/hooks/threads_file.py" "$R/hooks/work_folder.py" "$C/hooks/"
 check "control: running from the plugin cache, newer version installed" 75 "$(follow "$C/watcher/gh-watch.py")"
 [ "$(readlink "$HOME/.mergeworthy/current")" = "$T/installed/v2" ]; check "control: current points at the new version" 0 $?
 
@@ -868,7 +868,7 @@ c = sqlite3.connect(db)
 c.execute("create table orchestration_v2_projection_messages (message_id text, thread_id text, role text, created_at text, payload_json text)"); c.commit()
 log = os.path.join(m.HERE, "events.log"); open(log, "w").write("### slow 1\n"); cur = os.path.join(m.HERE, "t3-wake.cursor")
 open(os.path.join(m.HERE, "t3-thread"), "w").write("thr-w\n'"$T"'/bin/t3\n"); open(cur, "w").write("0")
-m.SEND_TIMEOUT = 1; open("'"$T"'/t3.slow", "w")
+m.t3_wake.SEND_TIMEOUT = 1; open("'"$T"'/t3.slow", "w")
 buf = io.StringIO()
 with contextlib.redirect_stdout(buf): m.wake_thread()
 out = [buf.getvalue().count("doesn" + chr(39) + "t hold the message"), open(cur).read().strip()]
@@ -1024,7 +1024,7 @@ say("2026-11-11T08:10:00.000Z", "agent", "Watcher events in /w/events.log (merge
 log = os.path.join(m.HERE, "events.log"); open(log, "w").close()
 open(os.path.join(m.HERE, "t3-thread"), "w").write("thr-t\n'"$T"'/bin/t3\n"); open(os.path.join(m.HERE, "t3-wake.cursor"), "w").write("0")
 sends = lambda: open("'"$T"'/t3.log").read().count("t3 thread send")
-open(log, "a").write("### closed 1\n"); counts = [m.wake_thread(), sends(), m.first_line(os.path.join(m.HERE, "t3-wake.cursor"))]
+open(log, "a").write("### closed 1\n"); counts = [m.wake_thread(), sends(), m.read_stripped(os.path.join(m.HERE, "t3-wake.cursor"))]
 say("2026-11-11T09:00:00.000Z", "user", "ok go on"); m.wake_thread(); counts.append(sends())
 os.remove(os.path.join(m.HERE, "t3-thread")); os.remove(db)
 print(*counts)
@@ -1045,7 +1045,7 @@ def settle(how): c.execute("update orchestration_v2_projection_threads set paylo
 log = os.path.join(m.HERE, "events.log"); open(log, "w").close(); add = lambda t: open(log, "a").write(t)
 open(os.path.join(m.HERE, "t3-thread"), "w").write("thr-v\n'"$T"'/bin/t3\n"); open(os.path.join(m.HERE, "t3-wake.cursor"), "w").write("0")
 sends = lambda: open("'"$T"'/t3.log").read().count("t3 thread send")
-settle("settled"); add("### PR CHANGED o/r#5: open -> merged\n"); counts = [m.wake_thread(), sends(), m.first_line(os.path.join(m.HERE, "t3-wake.cursor"))]
+settle("settled"); add("### PR CHANGED o/r#5: open -> merged\n"); counts = [m.wake_thread(), sends(), m.read_stripped(os.path.join(m.HERE, "t3-wake.cursor"))]
 add("### o/r#5 comment 1 by bob\n    thanks\n"); m.wake_thread(); counts.append(sends())
 settle(None); add("### PR CHANGED o/r#6: open -> closed\n"); m.wake_thread(); counts.append(sends())
 settle("settled"); add("### MAINTAINER COMMITS o/r#7: abc1234\n"); m.wake_thread(); counts.append(sends())
@@ -1418,7 +1418,7 @@ for name in ("follow_update", "steward_line", "agent_jobs_pass", "announce"):
     setattr(m, name, lambda *a, **k: None)
 m.scan_gitlab = lambda: os.environ.get("TEV") and open(os.path.join(m.HERE, "events.log"), "a").write(os.environ["TEV"] + chr(10))  # an event the pass finds
 m.level = lambda: m.PAUSED; [m.tick() for _ in range(int(os.environ.get("TPASSES") or 1))]
-print(m.first_line(os.path.join(m.HERE, "t3-thread")).replace(chr(10), " ") or "unbound", m.first_line(os.path.join(m.HERE, "t3-wake.cursor")))
+print(m.read_stripped(os.path.join(m.HERE, "t3-thread")).replace(chr(10), " ") or "unbound", m.read_stripped(os.path.join(m.HERE, "t3-wake.cursor")))
 '; }
 mkdir -p "$T/t3daemon"; printf '### old\n' > "$T/t3daemon/events.log"; echo sess-child > "$T/t3daemon/session"; : > "$T/t3.log"
 a=$(tpass); printf '### new\n' >> "$T/t3daemon/events.log"; b=$(tpass)
@@ -1431,7 +1431,7 @@ for name in ("follow_update", "steward_line", "agent_jobs_pass", "announce"):
     setattr(m, name, lambda *a, **k: None)
 m.scan_gitlab = lambda: open(os.path.join(m.HERE, "events.log"), "a").write("### o/r#5 comment 9 by bob\n### NEW ISSUE nitedani/mergeworthy#7 by eve\n### NEW PR nitedani/mergeworthy#8 by eve\n")
 m.level = lambda: m.PAUSED; m.tick()
-print(m.first_line(os.path.join(m.HERE, "t3-thread")).split()[0])
+print(m.read_stripped(os.path.join(m.HERE, "t3-thread")).split()[0])
 '; echo "|$(tr '\n' ';' < "$T/t3.log")"; }
 SD="$T/t3daemon/live"; echo "$SD tid" > "$HOME/.mergeworthy/steward"; mkdir -p "$SD/live"
 for d in "$SD" "$SD/live"; do cp "$T/t3daemon/events.log" "$d/"; echo sess-child > "$d/session"; done

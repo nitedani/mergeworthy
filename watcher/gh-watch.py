@@ -21,7 +21,7 @@
 - Under T3 Code each pass's event lines also go to the session's thread (wake_thread), so it needs no Monitor; none while its last
   such message is still queued in T3, whose run reads events.log past the session's cursor.
 - The steward's folder and the dirs inside it but its live dir (steward.quiet) watch nitedani/mergeworthy whole and only log: no :eyes:, no owed reply, and only
-  a new issue there wakes the steward (WAKES); its next pass reads the rest of events.log.
+  a new issue there wakes the steward (t3_wake.WAKES); its next pass reads the rest of events.log.
 - Every request is counted, 304 answers too (tally; `gh-watch.py --stats` prints the rate, and once an hour a line goes to gh-watch-stats.log).
 - On Linux, main_dir's daemon starts bin/disk-sweep --delete at most once an hour, in the background (sweep_disk).
 State lives in gh-watch-state.json: every seen comment's updated_at and body hash, so nothing is skipped or repeated,
@@ -35,7 +35,8 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # a watch dir r
 sys.path.insert(1, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), 'hooks'))
 import gl_watch
 from gh_common import BADGE, own_accounts
-import agent_jobs, own_actions, records, shlex, steward, testpaths, threads_file, work_folder
+from steward import STEWARD_REPO, read_stripped
+import agent_jobs, own_actions, records, shlex, steward, t3_wake, testpaths, threads_file, work_folder
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATE = os.path.join(HERE, 'gh-watch-state.json')
@@ -754,141 +755,20 @@ def emit(line):
     print(line, flush=True)  # into events.log, where wake_thread or the session's Monitor delivers it (mergeworthy:reply)
 
 
-EVENT = re.compile(r'###|WATCH ERROR')  # the lines gh-watch-start's Monitor delivers
-STEWARD_REPO = 'nitedani/mergeworthy'
-WAKES = re.compile(rf'### NEW ISSUE {STEWARD_REPO}#')  # the one event a steward's dir delivers (rules step 2: a session's report of a mergeworthy fault)
-# the events a person caused by addressing the agent: a comment to answer (its line starts with the thread), and the kinds named here
-PERSON = re.compile(r'### (?:\S+[#!]\d+ |ACK |AGENT COMMAND |UNROUTED /agent |NEW (?:ISSUE|PR) |THUMBS (?:UP|DOWN) |MAINTAINER COMMITS )')
-
-
-def unsent():
-    """(offset, bytes): the whole lines of events.log past t3-wake.cursor, which wake_thread hasn't sent yet; none outside T3 Code."""
-    if not first_line(os.path.join(HERE, 't3-thread')):
-        return 0, b''
-    with open(os.path.join(HERE, 'events.log'), 'rb') as f:
-        size = os.fstat(f.fileno()).st_size
-        try:
-            start = int(first_line(os.path.join(HERE, 't3-wake.cursor')))
-        except ValueError:  # gh-watch-start writes it with the thread; without it, nothing before now is sent
-            start = size
-        start = start if start <= size else 0  # the log was cut
-        f.seek(start)
-        data = f.read(size - start)
-    return start, data[:data.rfind(b'\n') + 1]  # a line still being written goes with the next pass
-
-
-SEND_TIMEOUT = 60  # seconds a `t3 thread send` gets before it is stopped and T3's record decides whether it arrived
 _ticks, _t3_missing = [0], [None]  # tick() counts its passes; the pass in which the recorded t3 was first found missing
 
 
 def wake_thread():
-    """Under T3 Code (steward.bind_watcher wrote the main session's thread, then t3's path, to HERE/t3-thread) the event lines events.log got
-    since the last pass, from any writer, go to that thread as one message; t3-wake.cursor holds the byte offset sent up to. A failed
-    send is retried (False), except when the thread is gone, or the t3 binary on two passes in a row (a `t3 update` relinks it for an
-    instant): then t3-thread goes, and events.log alone keeps the events, as outside T3 Code. While the run of a wake of ours hasn't
-    started, nothing is sent: t3-wake.held names that run, how far the events it will read go, how many times in a row a wake was
-    sent again and when last, and the thread (a wake held for another thread is dropped); once it starts, the cursor moves there, and if it ends without starting, the next pass sends them, or for a
-    wake already sent again, the pass 1, 2, 4 ... hours after that, at most a day (False until then: the thread hasn't got them). A send
-    whose run T3's database doesn't show moves the cursor. While the user has the
-    thread stopped (steward.stopped), nothing is sent, the cursor stays and the watcher doesn't retire (False): once they write in it
-    again, the next pass sends every event since in one wake. While the thread is settled, by hand or by T3, or archived
-    (steward.settled), which any message ends, nothing is sent and the cursor stays unless an unsent line is one a person caused
-    (PERSON): that wake carries the waiting lines too. The watcher may retire meanwhile (True): events.log keeps them for the session's next start. A MAINTAINER REVIEW
-    still unsorted 30 minutes after its time (steward.unsorted) goes again while the thread is idle and not settled, an hour after the
-    last such send (t3-wake.resent), the gap doubling to a day."""
-    tid, _, t3 = first_line(os.path.join(HERE, 't3-thread')).partition('\n')
-    cursor, held, resent = (os.path.join(HERE, f't3-wake.{x}') for x in ('cursor', 'held', 'resent'))
-    if not tid:
-        return True
+    """One delivery pass (hooks/t3_wake.py), reported as it goes: False while the thread is still owed an event, so the watcher doesn't retire."""
+    tid, _, t3 = read_stripped(os.path.join(HERE, 't3-thread')).partition('\n')
     if os.path.exists(t3):
         _t3_missing[0] = None
-    elif _t3_missing[0] is None:
+    elif tid and _t3_missing[0] is None:
         _t3_missing[0] = _ticks[0]
-    def hold(run, upto):
-        with open(held + '.tmp', 'w') as f:
-            f.write(f"{run} {upto} {resends} {resent_at} {tid}\n")
-        os.replace(held + '.tmp', held)
-        return False
-    def waits(at, n):  # the nth send in a row went at `at`: the next goes 1, 2, 4 ... hours later, at most a day
-        return time.time() - int(at) < min(3600 << int(n) - 1, 86400)
-    start, data = unsent()
-    fields = first_line(held).split() or ['']
-    run, upto, resends, resent_at, owner = fields + ['0', '0', '0', tid][len(fields) - 1:]  # a hold written before the last three fields keeps working
-    if owner != tid:  # held for a thread this folder was bound to before
-        run, resends, resent_at = '', 0, 0
-    resends, backoff = int(resends), False
-    if run:
-        began = steward.started(run)
-        if began is False:
-            return hold(run, start + len(data))
-        backoff = not began and resends > 0 and waits(resent_at, resends)
-        if not backoff:
-            os.remove(held)
-        if began:  # the session read events.log up to upto when that run started
-            with open(cursor, 'w') as f:
-                f.write(f"{max(start, int(upto))}\n")
-            start, data = unsent()
-            worked(f"t3 wake {tid}")
-            resends = 0
-        elif not backoff:
-            fail(f"t3 wake {tid}", f"run {run} ended without starting")
-            resends, resent_at = resends + 1, int(time.time())
-    lines = [l for l in data.decode(errors='replace').splitlines() if (WAKES if steward.quiet(HERE) else EVENT).match(l)]
-    head = f"Watcher events in {HERE}/events.log (mergeworthy:reply):\n"
-    late = [] if steward.quiet(HERE) else [l for l, _, at in steward.unsorted(HERE, 1800) if time.time() - at < 60 * 86400]
-    t, _, n = first_line(resent).partition(' ')
-    if not late:
-        with contextlib.suppress(FileNotFoundError): os.remove(resent)
-    elif t and waits(t, n) or steward.active(tid):  # a thread at work meets stop-lint at its stop
-        late = []
-    late = [l for l in late if l not in lines]
-    if lines and (run := steward.queued(tid, head)):  # that wake reads every event past the session's cursor when it runs
-        return hold(run, start + len(data))
-    if (lines or late) and not any(PERSON.match(l) for l in lines) and steward.settled(tid):  # what the watcher noticed by itself waits in events.log, which any message to a settled thread would end
-        return True
-    if (lines or late) and (backoff or steward.stopped(tid)):  # until the next resend is due, or once the user stopped the thread, until they write in it again, its events wait in events.log
-        return False
-    if lines or late:
-        msg = head + '\n'.join(lines + (['Unsorted after 30 minutes (mergeworthy:rules step 6):'] + late if late else []))
-        since = time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime(time.time() - 5))  # T3's created_at, UTC, a little before the send
-        try:
-            p = subprocess.Popen([t3, 'thread', 'send', tid, '-'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-            try:
-                _, out = p.communicate(msg, timeout=SEND_TIMEOUT)
-                err = p.returncode and (out.strip().splitlines() or [f"exit {p.returncode}"])[-1]
-            except subprocess.TimeoutExpired:  # SIGTERM, on which the CLI revokes the auth session it opened; a SIGKILL leaves it active (pingdotgg/t3code#36050)
-                p.terminate()
-                try: p.communicate(timeout=30)
-                except subprocess.TimeoutExpired: p.kill(); p.communicate()
-                err = '' if steward.received(tid, msg, since) else f"no answer in {SEND_TIMEOUT} s, and the thread doesn't hold the message"
-            gone = deleted = err == f"Thread {tid} was not found."  # t3's answer for a deleted thread, exit 1
-        except (OSError, subprocess.SubprocessError) as e:
-            err, deleted, gone = str(e), False, isinstance(e, FileNotFoundError) and _t3_missing[0] is not None and _t3_missing[0] < _ticks[0]
-        if gone:
-            emit(f"WATCH ERROR t3 thread send {tid}: {err[:200]}; the watcher no longer sends to T3, events.log keeps every event")
-            if deleted:  # steward.bind_watcher doesn't bind it again
-                with open(os.path.join(HERE, 't3-gone'), 'w') as f:
-                    f.write(tid + '\n')
-            for f in ('t3-thread', 't3-wake.cursor')[:1 + deleted]:  # a kept cursor: once t3 is back, the rebound thread gets what it missed
-                with contextlib.suppress(FileNotFoundError):
-                    os.remove(os.path.join(HERE, f))
-            _t3_missing[0] = None
-            return True
-        if err:
-            fail(f"t3 thread send {tid}", err[:200])
-            return False
-        worked(f"t3 thread send {tid}")
-        if late:
-            with open(resent + '.tmp', 'w') as f:
-                f.write(f"{int(time.time())} {int(n or 0) + 1}\n")
-            os.replace(resent + '.tmp', resent)
-        if run := steward.sent(tid, msg, since):  # a run can still fail before it starts, and the session reads nothing then
-            return hold(run, start + len(data))
-    if first_line(cursor) != str(start + len(data)):
-        with open(cursor + '.tmp', 'w') as f:
-            f.write(f"{start + len(data)}\n")
-        os.replace(cursor + '.tmp', cursor)
-    return True
+    def unbound(line):
+        emit(line)
+        _t3_missing[0] = None
+    return not t3_wake.deliver(HERE, tid, t3, _t3_missing[0] is not None and _t3_missing[0] < _ticks[0], worked, fail, unbound)
 
 
 def waiting_keys(d=None):
@@ -1519,13 +1399,6 @@ THREAD_REF = re.compile(r'(?<![\w/.-])([\w.-]+/[\w.-]+)#(\d+)|github\.com/([\w.-
 AGENT_CLAIMS = os.path.expanduser('~/.mergeworthy/agent-commands.seen')  # shared by every daemon: each command is emitted once
 
 
-def first_line(path):
-    try:
-        return open(path).read().strip()
-    except OSError:
-        return ''
-
-
 def live_dirs():
     """The watch dirs whose daemon runs, then a --round's own dir: it has no daemon, but its round is the one reading."""
     return [d for d in dict.fromkeys(watch_dirs()) if live(d) and not (ROUND and d == HERE)] + ([HERE] if ROUND else [])
@@ -1883,7 +1756,7 @@ def retire_if_done():
                 return  # unknown: keep watching
         if not done:
             return
-    if not re.search(rb'^WATCHER RETIRED ', unsent()[1], re.M):  # once, however many sends fail
+    if not re.search(rb'^WATCHER RETIRED ', t3_wake.unsent(HERE)[1], re.M):  # once, however many sends fail
         print(f"WATCHER RETIRED at {datetime.datetime.now(datetime.timezone.utc):%Y-%m-%dT%H:%M:%SZ}: every watched thread is merged or closed", flush=True)
     if not wake_thread():
         return  # the thread didn't get the last events: the next pass sends them, then retires
@@ -2046,7 +1919,7 @@ def agent_jobs_pass():
     for f, j, done in ready:
         if f not in _routed:
             wf = job_folder(j)
-            home = [d for d in dirs if wf and work_folder.task_of(d) == wf and j.get('session') and first_line(os.path.join(d, 'session')) == j['session']]
+            home = [d for d in dirs if wf and work_folder.task_of(d) == wf and j.get('session') and read_stripped(os.path.join(d, 'session')) == j['session']]
             if home:
                 _routed[f] = HERE in home
         if f not in _routed:
@@ -2058,7 +1931,7 @@ def agent_jobs_pass():
             named = [os.path.expanduser(w.decode()) for w in re.findall(rb'(?<![\w.-])([~/][\w./-]*)/events\.log', log)]
             # A launcher another live watch dir declares as its session is that dir's alone: its transcript may name this
             # dir's events.log more often (the steward reads the orchestrator's on every tick)
-            owner = [d for d in live_dirs() if d != HERE and j.get('session') and first_line(os.path.join(d, 'session')) == j['session']]
+            owner = [d for d in live_dirs() if d != HERE and j.get('session') and read_stripped(os.path.join(d, 'session')) == j['session']]
             _routed[f] = bool(mine and j.get('session') == mine) or not owner and bool(named) and max(set(named), key=named.count) == HERE
         if _routed[f] and agent_jobs.claim(f, done[1]) and not agent_jobs.noticed(j.get('transcript') or found.get(f), done[0]):
             k = shlex.quote(j['key'])

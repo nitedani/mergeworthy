@@ -3,7 +3,7 @@
 tasks as the session's transcript reports them: its tool calls and results (delegate_task, task_status, t3_thread_send) and T3's
 notices. A thread is all its tasks: the first, each message sent
 to it, each turn T3 continues on its own (provider-continuation)."""
-import functools, json, os, pathlib, re, sqlite3, time
+import contextlib, functools, json, os, pathlib, re, sqlite3, time
 import session_catalog
 
 # T3's notice is `Delegated task <id>[ (<title>)][ in child thread <thread id>] [<status>]:` with its result, or
@@ -62,17 +62,30 @@ def state_uri():
     return pathlib.Path(userdata('statev2.sqlite')).absolute().as_uri() + '?mode=ro'
 
 
-def _db(ask, default):
-    """ask(read-only connection to T3 Code's state), or default on an error. The connection is closed after: an unclosed one stays
+@contextlib.contextmanager
+def _state():
+    """A read-only connection to T3 Code's state, or None when it can't be opened. It is closed after: an unclosed one stays
     open until the cycle collector runs, so a watcher that asks for days runs out of file handles."""
     try: c = sqlite3.connect(state_uri(), uri=True, timeout=2)
-    except sqlite3.Error: return default
+    except sqlite3.Error: c = None
     try:
-        return ask(c)
+        yield c
+    finally:
+        if c: c.close()
+
+
+def _answer(c, ask, default):
+    """ask(connection c), or default without one or on an error."""
+    try:
+        return ask(c) if c else default
     except sqlite3.Error:
         return default
-    finally:
-        c.close()
+
+
+def _db(ask, default):
+    """ask(read-only connection to T3 Code's state), or default on an error."""
+    with _state() as c:
+        return _answer(c, ask, default)
 
 
 # T3's session list: one row per session with its instance, driver, native session id and start time; every column it names is here
