@@ -106,6 +106,17 @@ False t3-wake.cursor='71\n' t3-wake.held='r1 71 2 1800003600 thr\n' t3-wake.rese
 note: t3 wake thr failed: run old ended without starting" "$got"
 
 got=$(py <<'EOF'
+put('t3', f'#!/bin/sh\ncp {m.HERE}/events.log {m.HERE}/at-send; exec {T3} "$@"\n'); os.chmod(f'{m.HERE}/t3', 0o755); put('t3-thread', f'thr\n{m.HERE}/t3\n')
+run('old', 'failed'); log('### e1\n'); put('t3-wake.held', 'old 7 0 0 thr\n')
+with open(f'{m.HERE}/events.log', 'a') as out: wake()  # as the daemon's stdout
+print(open(f'{m.HERE}/at-send').read(), end='')
+EOF
+)
+check "a wake whose run ended without starting is reported before it is sent again, so the run that reads events.log sees why" \
+"### e1
+note: t3 wake thr failed: run old ended without starting" "$got"
+
+got=$(py <<'EOF'
 settle(); run('old', 'failed'); log('### closed\n'); put('t3-wake.held', f'old 11 1 {NOW} thr\n'); print(wake(), files(), len(sent()))
 log('### o/r#5 comment 1 by bob\n'); print(wake(), files(), len(sent()))
 EOF

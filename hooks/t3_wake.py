@@ -149,11 +149,6 @@ def waits(at, n):
     return time.time() - int(at) < min(3600 << int(n) - 1, 86400)
 
 
-# owed: delivery will still do something by itself, so the watcher must not retire; notes, for the watcher to report: ('worked', call),
-# ('failed', call, error) and ('unbound', its WATCH ERROR line)
-Result = collections.namedtuple('Result', 'owed notes')
-
-
 def unsent(wd):
     """(offset, bytes): the whole lines of events.log past t3-wake.cursor, which deliver() hasn't sent yet; none outside T3 Code."""
     if not steward.first_line(os.path.join(wd, 't3-thread')):
@@ -191,8 +186,11 @@ def unbind(wd, tid, deleted):
             os.remove(os.path.join(wd, f))
 
 
-def deliver(wd, missing_twice):
-    """Under T3 Code (steward.bind_watcher wrote the main session's thread, then t3's path, to <wd>/t3-thread) the event lines events.log got
+def deliver(wd, missing_twice, worked, fail, unbound):
+    """One pass: True while it still owes the thread something, so the watcher must not retire. It calls worked(call), fail(call, error) and
+    unbound(its WATCH ERROR line) as each happens: the run of a resend reads in events.log why it was sent again.
+
+    Under T3 Code (steward.bind_watcher wrote the main session's thread, then t3's path, to <wd>/t3-thread) the event lines events.log got
     since the last pass, from any writer, go to that thread as one message; t3-wake.cursor holds the byte offset sent up to.
     - A failed send is retried, except when the thread is gone, or the t3 binary on two passes in a row (missing_twice; a `t3 update`
       relinks it for an instant): then t3-thread goes, and events.log alone keeps the events, as outside T3 Code.
@@ -209,8 +207,8 @@ def deliver(wd, missing_twice):
     tid, _, t3 = steward.first_line(os.path.join(wd, 't3-thread')).partition('\n')
     cursor, held, resent = (os.path.join(wd, f't3-wake.{x}') for x in ('cursor', 'held', 'resent'))
     if not tid:
-        return Result(False, [])
-    notes, backoff = [], False
+        return False
+    backoff = False
     start, data = unsent(wd)
     hold = read_hold(held, tid)
     head = f"Watcher events in {wd}/events.log (mergeworthy:reply):\n"
@@ -218,7 +216,7 @@ def deliver(wd, missing_twice):
         if hold.run:
             if view.started is False:
                 write_hold(held, hold._replace(upto=start + len(data)))
-                return Result(True, notes)
+                return True
             backoff = not view.started and hold.resends > 0 and waits(hold.resent_at, hold.resends)
             if not backoff:
                 os.remove(held)
@@ -226,10 +224,10 @@ def deliver(wd, missing_twice):
                 with open(cursor, 'w') as f:
                     f.write(f"{max(start, int(hold.upto))}\n")
                 start, data = unsent(wd)
-                notes.append(('worked', f"t3 wake {tid}"))
+                worked(f"t3 wake {tid}")
                 hold = hold._replace(resends=0)
             elif not backoff:
-                notes.append(('failed', f"t3 wake {tid}", f"run {hold.run} ended without starting"))
+                fail(f"t3 wake {tid}", f"run {hold.run} ended without starting")
                 hold = hold._replace(resends=hold.resends + 1, resent_at=int(time.time()))
         end = start + len(data)
         lines = [l for l in data.decode(errors='replace').splitlines() if (WAKES if steward.quiet(wd) else EVENT).match(l)]
@@ -238,25 +236,27 @@ def deliver(wd, missing_twice):
         if action == 'queued':
             write_hold(held, hold._replace(run=view.queued, upto=end))
     if action in ('queued', 'wait'):
-        return Result(True, notes)
+        return True
     if action == 'park':
-        return Result(False, notes)
+        return False
     if action == 'send':
         msg = head + '\n'.join(lines + (['Unsorted after 30 minutes (mergeworthy:rules step 6):'] + late if late else []))
         outcome, detail = send(t3, tid, msg)
         deleted, call = outcome == 'deleted', f"t3 thread send {tid}"
         if deleted or outcome == 'no tool' and missing_twice:
+            unbound(f"WATCH ERROR {call}: {detail[:200]}; the watcher no longer sends to T3, events.log keeps every event")
             unbind(wd, tid, deleted)
-            return Result(False, notes + [('unbound', f"WATCH ERROR {call}: {detail[:200]}; the watcher no longer sends to T3, events.log keeps every event")])
+            return False
         if outcome not in ('sent', 'accepted'):
-            return Result(True, notes + [('failed', call, detail[:200])])
-        notes.append(('worked', call))
+            fail(call, detail[:200])
+            return True
+        worked(call)
         if late:
             _, _, n = steward.first_line(resent).partition(' ')
             write(resent, f"{int(time.time())} {int(n or 0) + 1}")
         if outcome == 'sent':  # a run can still fail before it starts, and the session reads nothing then
             write_hold(held, hold._replace(run=detail, upto=end))
-            return Result(True, notes)
+            return True
     if steward.first_line(cursor) != str(end):
         write(cursor, str(end))
-    return Result(False, notes)
+    return False

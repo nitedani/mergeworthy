@@ -759,7 +759,7 @@ _ticks, _t3_missing = [0], [None]  # tick() counts its passes; the pass in which
 
 
 def wake_thread():
-    """One delivery pass (hooks/t3_wake.py), its notes reported: False while the thread is still owed an event, so the watcher doesn't retire."""
+    """One delivery pass (hooks/t3_wake.py), reported as it goes: False while the thread is still owed an event, so the watcher doesn't retire."""
     tid, _, t3 = first_line(os.path.join(HERE, 't3-thread')).partition('\n')
     if os.path.exists(t3):
         _t3_missing[0] = None
@@ -768,10 +768,7 @@ def wake_thread():
     def unbound(line):
         emit(line)
         _t3_missing[0] = None
-    owed, notes = t3_wake.deliver(HERE, _t3_missing[0] is not None and _t3_missing[0] < _ticks[0])
-    for kind, *about in notes:
-        {'worked': worked, 'failed': fail, 'unbound': unbound}[kind](*about)
-    return not owed
+    return not t3_wake.deliver(HERE, _t3_missing[0] is not None and _t3_missing[0] < _ticks[0], worked, fail, unbound)
 
 
 def waiting_keys(d=None):
