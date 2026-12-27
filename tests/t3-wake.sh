@@ -11,13 +11,14 @@ check() { echo "$1: $3 (want $2)"; [ "$2" = "$3" ] || fails=$((fails+1)); }
 
 cat > "$T/t3" <<'EOF'
 #!/usr/bin/env python3
-# stub t3: `t3 thread send <thread> -` adds the message and its run, r1, r2 ..., still starting; <here>/refuse holds the error it fails with
-import json, os, sqlite3, sys
+# stub t3: `t3 thread send <thread> -` adds the message and its run, r1, r2 ..., still starting, at the case's time ($NOW); <here>/refuse holds the error it fails with
+import json, os, sqlite3, sys, time
 refuse = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'refuse')
 if os.path.exists(refuse): sys.exit(open(refuse).read())
 c = sqlite3.connect(os.path.expanduser('~/.t3/userdata/statev2.sqlite'))
 n = c.execute("select count(*) from orchestration_v2_projection_messages where message_id like 'm%'").fetchone()[0] + 1
-c.execute('insert into orchestration_v2_projection_messages values (?, ?, ?, ?, ?)', (f'm{n}', sys.argv[3], 'user', f'2099-01-01T00:00:{n:02}Z', json.dumps({'text': sys.stdin.read(), 'createdBy': 'agent'})))
+at = time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime(int(os.environ['NOW']))) + f'.{n:03}Z'  # sends in one second keep their order
+c.execute('insert into orchestration_v2_projection_messages values (?, ?, ?, ?, ?)', (f'm{n}', sys.argv[3], 'user', at, json.dumps({'text': sys.stdin.read(), 'createdBy': 'agent'})))
 c.execute('insert into orchestration_v2_projection_runs values (?, ?, ?, ?)', (f'r{n}', sys.argv[3], 'starting', json.dumps({'ordinal': 100 + n, 'userMessageId': f'm{n}'}))); c.commit()
 EOF
 chmod +x "$T/t3"
@@ -27,7 +28,7 @@ import contextlib, importlib.util, io, json, os, sqlite3, sys, tempfile, time
 spec = importlib.util.spec_from_file_location('ghw', sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
 T = sys.argv[2]; T3, REFUSE, DB = f'{T}/t3', f'{T}/refuse', os.path.expanduser('~/.t3/userdata/statev2.sqlite')
 m.HERE = tempfile.mkdtemp(dir=T); m.STATE, m.THREADS = os.path.join(m.HERE, 'gh-watch-state.json'), os.path.join(m.HERE, 'threads.txt')
-NOW = 1800000000; clock = [NOW]; time.time = lambda: clock[0]
+NOW = 1800000000; os.environ['NOW'] = str(NOW); time.time = lambda: int(os.environ['NOW'])  # the stub reads it too
 with contextlib.suppress(FileNotFoundError): os.remove(DB)
 c = sqlite3.connect(DB, isolation_level=None)
 for table, columns in {'runs': 'run_id, thread_id, status, payload_json', 'messages': 'message_id, thread_id, role, created_at, payload_json', 'threads': 'thread_id, archived_at, deleted_at, payload_json',
@@ -41,6 +42,7 @@ def log(text): open(os.path.join(m.HERE, 'events.log'), 'a').write(text)
 def run(rid, status, ordinal=1, **payload): c.execute('insert into orchestration_v2_projection_runs values (?, ?, ?, ?)', (rid, 'thr', status, json.dumps({'ordinal': ordinal, **payload})))
 def became(rid, status, **payload): c.execute('update orchestration_v2_projection_runs set status = ?, payload_json = json_patch(payload_json, ?) where run_id = ?', (status, json.dumps(payload), rid))
 def settle(): c.execute("update orchestration_v2_projection_threads set payload_json = ?", (json.dumps({'settledOverride': 'settled'}),))
+def later(seconds): os.environ['NOW'] = str(time.time() + seconds)
 def wake():
     with contextlib.redirect_stdout(out): return m.wake_thread()
 def sent(): return [json.loads(p)['text'].replace(m.HERE, '<wd>') for p, in c.execute("select payload_json from orchestration_v2_projection_messages where message_id like 'm%' order by created_at")]
@@ -96,8 +98,8 @@ False t3-wake.cursor='0\n' 0" "$got"
 got=$(py <<'EOF'
 log(f'### MAINTAINER REVIEW o/r#5: abcdef1 by carol  at {m.iso(NOW - 2400)}\n'); end = os.path.getsize(os.path.join(m.HERE, 'events.log')); put('t3-wake.cursor', f'{end}\n')
 run('old', 'failed'); put('t3-wake.held', f'old {end} 1 {NOW} thr\n')
-clock[0] += 3599; print(wake(), files(), len(sent()), failing())
-clock[0] += 1; print(wake(), files(), sent(), failing()); print(out.getvalue(), end='')
+later(3599); print(wake(), files(), len(sent()), failing())
+later(1); print(wake(), files(), sent(), failing()); print(out.getvalue(), end='')
 EOF
 )
 check "an unsorted review waits while the last wake's back-off runs, then goes alone, under its own line" \
