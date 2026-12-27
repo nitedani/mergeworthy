@@ -2,9 +2,9 @@
 # Tests for the watcher's T3 delivery (gh-watch.py's wake_thread). Usage: tests/t3-wake.sh [repo root]
 # Temp HOME; T3 is a scratch database and a stub `t3` that records each send in it, as T3 does. Every case has a watch dir and a database
 # of its own. Prints "case: <got> (want <want>)"; exits 0 only when every case matches.
-set -u
+set -eu
 R=$(readlink -f "${1:-$(dirname "$0")/..}")
-T=$(mktemp -d -p /tmp); export HOME="$T/home"; mkdir -p "$HOME/.t3/userdata"; export GH_WATCH_ME=me
+T=$(mktemp -d -p /tmp); trap 'rm -rf "$T"' EXIT; export HOME="$T/home"; mkdir -p "$HOME/.t3/userdata"; export GH_WATCH_ME=me
 unset T3CODE_HOME  # T3 Code's data directory, which a run under T3 inherits; the cases use $HOME/.t3
 fails=0
 check() { echo "$1: $3 (want $2)"; [ "$2" = "$3" ] || fails=$((fails+1)); }
@@ -49,7 +49,7 @@ def failing(): return sorted(json.load(open(os.path.join(m.HERE, 'gh-watch-faili
 
 put('events.log', ''); put('t3-wake.cursor', '0\n'); put('t3-thread', f'thr\n{T3}\n')
 EOF
-py() { { cat "$T/cases.py"; cat; } | python3 - "$R/watcher/gh-watch.py" "$T"; rm -f "$T/refuse"; }
+py() { rm -f "$T/refuse"; { cat "$T/cases.py"; cat; } | python3 - "$R/watcher/gh-watch.py" "$T"; }
 
 got=$(py <<'EOF'
 log('### e1\n'); print(wake(), files())
@@ -181,5 +181,4 @@ EOF
 check "decide: nothing to send; a queued wake before all else; a settled thread parks what no person caused, back-off or not; a person's line passes settled but not stopped or a back-off; what is left goes" \
 "idle queued park park send wait wait wait wait send " "$got"
 
-rm -rf "$T"
 echo "failures: $fails"; [ "$fails" = 0 ]
