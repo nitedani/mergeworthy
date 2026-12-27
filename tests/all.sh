@@ -21,6 +21,7 @@ SUITES=(
   'bash tests/word-budget .'
   'python3 tests/pointers.py .'
   'bash tests/watcher.sh .'
+  'bash tests/t3-wake.sh .'
   'bash tests/update.sh .'
   'bash tests/steward.sh .'
   'bash tests/project-learn.sh .'
