@@ -2902,12 +2902,15 @@ python3 -c 'import json; print(json.dumps({"tool_name": "mcp__t3-code__delegate_
   | T3CODE_THREAD_ID=th python3 "$R/hooks/pre-agent-dedupe.py" register
 usrun() { python3 -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute(sys.argv[2]); c.commit()' "$HOME/.t3/userdata/statev2.sqlite" "$1"; }
 usaged() { python3 -c 'import glob, json, os, sys, time; [json.dump({**j, "launched": time.time() - int(sys.argv[1])}, open(f, "w")) for f in glob.glob(os.path.expanduser("~/.claude/agent-jobs/*")) for j in [json.load(open(f))] if j["key"] == "us-review"]' "$1"; }
-usstop() { echo "$(SID=us stop "$T") $(grep -c 'wait until it starts' "$T/err") $(grep -c 'cancel it (task_cancel), .agent-job done us-review., then relaunch it on the fallback seat' "$T/err")"; }
+usstop() { echo "$(SID=us stop "$T") $(grep -c 'wait until it starts' "$T/err") $(grep -c 'cancel it (task_cancel), .agent-job done us-review., then relaunch it on the fallback seat (mergeworthy:delegate §Reviewers) with a new clientRequestId' "$T/err")"; }
 tr_file 'The review is running.'
 check "BLOCK: ending a turn on a delegated run T3 hasn't started: under 2 minutes it waits, past them it cancels and relaunches; another session's stop passes" "2 1 0, 2 0 1, 0" \
   "$(usstop), $(usaged 180; usstop), $(SID=us-other stop "$T")"
 usrun "update orchestration_v2_projection_runs set status = 'interrupted'"; usaged 5
 check "BLOCK: a delegated run that ended without starting is relaunched, not waited for, however young" "2 0 1" "$(usstop)"
+sed -i 's/"role": "review"/"role": "implementation"/' $(grep -l '"us-review"' "$HOME"/.claude/agent-jobs/*)
+check "BLOCK: an implementer's run that never started is relaunched with a new clientRequestId, with no word of the reviewers' fallback seat" "2 1 0" \
+  "$(SID=us stop "$T") $(grep -c 'then relaunch it with a new clientRequestId' "$T/err") $(grep -c 'fallback seat' "$T/err")"
 r="$(usrun "update orchestration_v2_projection_runs set status = 'running', payload_json = '{\"startedAt\":\"now\"}'"; usstop)"
 r="$r, $(usrun 'delete from orchestration_v2_projection_runs'; usstop)"; echo 'not a database' > "$HOME/.t3/userdata/statev2.sqlite"
 check "a delegated run that started, one T3 holds no record of and an unreadable database refuse no stop" "0 0 0, 0 0 0, 0 0 0" "$r, $(usstop)"

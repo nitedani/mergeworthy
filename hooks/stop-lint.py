@@ -485,8 +485,9 @@ if not child and d.get('session_id'):
             if steward.started(j['run']) is False and time.time() - agent_jobs.launched(j) < steward.START_WITHIN:
                 print(f"T3 hasn't started the agent for {j['key'][:200]} yet: wait until it starts (`sleep 30`, then end the turn again; mergeworthy:delegate step 5).", file=sys.stderr)
             else:
+                seat = ' on the fallback seat (mergeworthy:delegate §Reviewers)' if j.get('role') == 'review' else ''
                 print(f"T3 never started the agent for {j['key'][:200]}, so nothing will wake this session for it: cancel it (task_cancel), {release}, "
-                      "then relaunch it on the fallback seat (mergeworthy:delegate §Reviewers).", file=sys.stderr)
+                      f"then relaunch it{seat} with a new clientRequestId: T3 answers a used one with the old task.", file=sys.stderr)
             sys.exit(2)
 # Hook scripts run from ~/.mergeworthy/current (hooks/run), but the hook list is the one this session started with: when a newer
 # version changed hooks.json, say so once per session
