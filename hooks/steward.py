@@ -152,6 +152,7 @@ def started(run_id):
     return _db(ask, None)
 
 START_WITHIN = 120  # seconds within which T3 starts a run it can start (mergeworthy:delegate step 5)
+HOLD = 1800  # seconds an unstarted Codex run holds Codex: the next review then goes there as a probe
 
 def unstarted(run_id):
     """True while T3 holds the run and never started it, whether it can still start or ended first."""
@@ -160,13 +161,15 @@ def unstarted(run_id):
 
 def codex_held():
     """When (UTC, ISO) this machine's T3 was asked for its latest Codex run older than START_WITHIN, if it started neither that run nor any
-    Codex run since; else None. Only a thread's first run counts: a later one may wait for the run before it."""
-    cutoff = time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime(time.time() - START_WITHIN))
+    Codex run since and that was under HOLD ago; else None. Only a thread's first run counts: a later one may wait for the run before it."""
+    iso = lambda t: time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime(t))
+    now = time.time()
     r = _db(lambda c: c.execute(
         "with codex as (select requested_at, ordinal, json_extract(payload_json, '$.startedAt') started_at from orchestration_v2_projection_runs where provider_instance_id in "
         "(select provider_instance_id from orchestration_v2_projection_provider_threads where driver = 'codex')), "
         "latest as (select * from codex where ordinal = 1 and requested_at < ? order by requested_at desc limit 1) "
-        "select requested_at from latest where started_at is null and not exists (select 1 from codex where codex.started_at > latest.requested_at)", (cutoff,)).fetchone(), None)
+        "select requested_at from latest where requested_at > ? and started_at is null and not exists (select 1 from codex where codex.started_at > latest.requested_at)",
+        (iso(now - START_WITHIN), iso(now - HOLD))).fetchone(), None)
     return r and r[0]
 
 def _in(values):

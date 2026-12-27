@@ -1857,9 +1857,9 @@ check "BLOCK: a review on codex while T3's latest Codex run, asked for 10 minute
   "$(rev '{"providerInstanceId":"codex"}' 'Review it') $(grep -c 'T3 has not started a Codex run since .*Launch the review on Claude (target.providerInstanceId claudeAgent)' "$T/err") $(rev '{"providerInstanceId":"claudeAgent"}' 'Review it') $(rev '{"environmentId":"env-other","providerInstanceId":"codex"}' 'Review it')"
 cxruns 'codex 1 600 -' 'codex 1 30 -'; r="$(revs)"
 check "BLOCK: a newer Codex run still under 2 minutes old, not started either, leaves Codex held" "2 0" "$r"
-r=; for rows in 'codex 1 600 -|codex 2 300 299' 'codex 1 60 -' 'codex 1 900 899|codex 2 600 -' 'claudeAgent 1 600 -'; do IFS='|' read -ra row <<< "$rows"; cxruns "${row[@]}"; r="$r$(revs), "; done
+r=; for rows in 'codex 1 600 -|codex 2 300 299' 'codex 1 60 -' 'codex 1 1860 -' 'codex 1 900 899|codex 2 600 -' 'claudeAgent 1 600 -'; do IFS='|' read -ra row <<< "$rows"; cxruns "${row[@]}"; r="$r$(revs), "; done
 echo 'not a database' > "$HOME/.t3/userdata/statev2.sqlite"; r="$r$(revs)"
-check "Codex isn't held once a Codex run started after the unstarted one, by a run under 2 minutes old, by a message queued behind its thread's run, by another driver's run, or by an unreadable database" "0 2, 0 2, 0 2, 0 2, 0 2" "$r"
+check "Codex isn't held once a Codex run started after the unstarted one, by a run 1 minute old, by one 31 minutes old (the next review is the probe), by a message queued behind its thread's run, by another driver's run, or by an unreadable database" "0 2, 0 2, 0 2, 0 2, 0 2, 0 2" "$r"
 rm "$HOME/.t3/userdata/statev2.sqlite"
 agent_rnd() { # description prompt
   local j; j=$(python3 -c 'import json,sys; print(json.dumps({"tool_name":"Agent","tool_input":{"description":sys.argv[1],"prompt":sys.argv[2]}}))' "$1" "$2")
