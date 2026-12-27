@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """How the watcher's events reach the T3 thread its watch dir is bound to (steward.bind_watcher)."""
-import contextlib, functools, subprocess, time
+import collections, contextlib, functools, os, subprocess, time
 import steward
 from t3_tasks import _answer, _db, _state
 
@@ -97,3 +97,35 @@ def send(t3, tid, msg):
         return 'no tool' if isinstance(e, FileNotFoundError) else 'refused', str(e)
     run = sent(tid, msg, since)
     return ('sent', run) if run else ('accepted', None)
+
+
+# <wd>/t3-wake.held: the wake whose run hasn't been seen to start, how far the events it will read go, how many times in a row a wake was
+# sent again and when last, and the thread
+Hold = collections.namedtuple('Hold', 'run upto resends resent_at tid')
+
+
+def read_hold(path, tid):
+    """The Hold at path for thread tid; its run is '' without one or when it is held for a thread the folder was bound to before."""
+    fields = steward.first_line(path).split() or ['']
+    run, upto, resends, resent_at, owner = fields + ['0', '0', '0', tid][len(fields) - 1:]  # a hold written before the last three fields keeps working
+    return Hold(run, upto, int(resends), resent_at, tid) if owner == tid else Hold('', 0, 0, 0, tid)
+
+
+def write(path, text):
+    with open(path + '.tmp', 'w') as f:
+        f.write(text + '\n')
+    os.replace(path + '.tmp', path)
+
+
+def write_hold(path, hold):
+    write(path, ' '.join(map(str, hold)))
+
+
+def waits(at, n):
+    """Whether the next send still waits, the nth in a row having gone at `at`: it goes 1, 2, 4 ... hours later, at most a day."""
+    return time.time() - int(at) < min(3600 << int(n) - 1, 86400)
+
+
+# owed: delivery will still do something by itself, so the watcher must not retire; notes, for the watcher to report: ('worked', call),
+# ('failed', call, error) and ('unbound', its WATCH ERROR line)
+Result = collections.namedtuple('Result', 'owed notes')

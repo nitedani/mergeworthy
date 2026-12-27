@@ -195,6 +195,13 @@ def first(path):
     try: return open(path).read().split()[0]
     except (OSError, IndexError): return ''
 
+def first_line(path):
+    """The whole of a small file, stripped; '' when it can't be read."""
+    try:
+        return open(path).read().strip()
+    except OSError:
+        return ''
+
 def is_steward(session_id, cwd):
     """True for the steward's session and the agents it delegated: a cwd in its folder, the session gh-watch-start recorded
     there, or, with a declared steward, its T3 thread."""
