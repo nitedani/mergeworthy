@@ -35,7 +35,7 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # a watch dir r
 sys.path.insert(1, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), 'hooks'))
 import gl_watch
 from gh_common import BADGE, own_accounts
-import agent_jobs, own_actions, records, shlex, steward, testpaths, threads_file, work_folder
+import agent_jobs, own_actions, records, shlex, steward, t3_wake, testpaths, threads_file, work_folder
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATE = os.path.join(HERE, 'gh-watch-state.json')
@@ -790,9 +790,9 @@ def wake_thread():
     sent again and when last, and the thread (a wake held for another thread is dropped); once it starts, the cursor moves there, and if it ends without starting, the next pass sends them, or for a
     wake already sent again, the pass 1, 2, 4 ... hours after that, at most a day (False until then: the thread hasn't got them). A send
     whose run T3's database doesn't show moves the cursor. While the user has the
-    thread stopped (steward.stopped), nothing is sent, the cursor stays and the watcher doesn't retire (False): once they write in it
+    thread stopped (t3_wake.View.stopped), nothing is sent, the cursor stays and the watcher doesn't retire (False): once they write in it
     again, the next pass sends every event since in one wake. While the thread is settled, by hand or by T3, or archived
-    (steward.settled), which any message ends, nothing is sent and the cursor stays unless an unsent line is one a person caused
+    (t3_wake.View.settled), which any message ends, nothing is sent and the cursor stays unless an unsent line is one a person caused
     (PERSON): that wake carries the waiting lines too. The watcher may retire meanwhile (True): events.log keeps them for the session's next start. A MAINTAINER REVIEW
     still unsorted 30 minutes after its time (steward.unsorted) goes again while the thread is idle and not settled, an hour after the
     last such send (t3-wake.resent), the gap doubling to a day."""
@@ -817,37 +817,38 @@ def wake_thread():
     if owner != tid:  # held for a thread this folder was bound to before
         run, resends, resent_at = '', 0, 0
     resends, backoff = int(resends), False
-    if run:
-        began = steward.started(run)
-        if began is False:
-            return hold(run, start + len(data))
-        backoff = not began and resends > 0 and waits(resent_at, resends)
-        if not backoff:
-            os.remove(held)
-        if began:  # the session read events.log up to upto when that run started
-            with open(cursor, 'w') as f:
-                f.write(f"{max(start, int(upto))}\n")
-            start, data = unsent()
-            worked(f"t3 wake {tid}")
-            resends = 0
-        elif not backoff:
-            fail(f"t3 wake {tid}", f"run {run} ended without starting")
-            resends, resent_at = resends + 1, int(time.time())
-    lines = [l for l in data.decode(errors='replace').splitlines() if (WAKES if steward.quiet(HERE) else EVENT).match(l)]
     head = f"Watcher events in {HERE}/events.log (mergeworthy:reply):\n"
-    late = [] if steward.quiet(HERE) else [l for l, _, at in steward.unsorted(HERE, 1800) if time.time() - at < 60 * 86400]
-    t, _, n = first_line(resent).partition(' ')
-    if not late:
-        with contextlib.suppress(FileNotFoundError): os.remove(resent)
-    elif t and waits(t, n) or steward.active(tid):  # a thread at work meets stop-lint at its stop
-        late = []
-    late = [l for l in late if l not in lines]
-    if lines and (run := steward.queued(tid, head)):  # that wake reads every event past the session's cursor when it runs
-        return hold(run, start + len(data))
-    if (lines or late) and not any(PERSON.match(l) for l in lines) and steward.settled(tid):  # what the watcher noticed by itself waits in events.log, which any message to a settled thread would end
-        return True
-    if (lines or late) and (backoff or steward.stopped(tid)):  # until the next resend is due, or once the user stopped the thread, until they write in it again, its events wait in events.log
-        return False
+    with t3_wake.thread_view(tid, run, head) as view:
+        if run:
+            began = view.started
+            if began is False:
+                return hold(run, start + len(data))
+            backoff = not began and resends > 0 and waits(resent_at, resends)
+            if not backoff:
+                os.remove(held)
+            if began:  # the session read events.log up to upto when that run started
+                with open(cursor, 'w') as f:
+                    f.write(f"{max(start, int(upto))}\n")
+                start, data = unsent()
+                worked(f"t3 wake {tid}")
+                resends = 0
+            elif not backoff:
+                fail(f"t3 wake {tid}", f"run {run} ended without starting")
+                resends, resent_at = resends + 1, int(time.time())
+        lines = [l for l in data.decode(errors='replace').splitlines() if (WAKES if steward.quiet(HERE) else EVENT).match(l)]
+        late = [] if steward.quiet(HERE) else [l for l, _, at in steward.unsorted(HERE, 1800) if time.time() - at < 60 * 86400]
+        t, _, n = first_line(resent).partition(' ')
+        if not late:
+            with contextlib.suppress(FileNotFoundError): os.remove(resent)
+        elif t and waits(t, n) or view.active:  # a thread at work meets stop-lint at its stop
+            late = []
+        late = [l for l in late if l not in lines]
+        if lines and view.queued:  # that wake reads every event past the session's cursor when it runs
+            return hold(view.queued, start + len(data))
+        if (lines or late) and not any(PERSON.match(l) for l in lines) and view.settled:  # what the watcher noticed by itself waits in events.log, which any message to a settled thread would end
+            return True
+        if (lines or late) and (backoff or view.stopped):  # until the next resend is due, or once the user stopped the thread, until they write in it again, its events wait in events.log
+            return False
     if lines or late:
         msg = head + '\n'.join(lines + (['Unsorted after 30 minutes (mergeworthy:rules step 6):'] + late if late else []))
         since = time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime(time.time() - 5))  # T3's created_at, UTC, a little before the send

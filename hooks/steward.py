@@ -78,13 +78,6 @@ def _ask(session_id, ask, default):
         return ask(c, r[0]) if r else default
     return _db(run, default)
 
-def queued(tid, text):
-    """The run on T3 thread tid still queued for a message starting with text, or None."""
-    r = _db(lambda c: c.execute(
-        "select r.run_id from orchestration_v2_projection_runs r join orchestration_v2_projection_messages m on m.message_id = json_extract(r.payload_json, '$.userMessageId') "
-        "where r.thread_id = ? and r.status = 'queued' and substr(json_extract(m.payload_json, '$.text'), 1, ?) = ?", (tid, len(text), text)).fetchone(), None)
-    return r and r[0]
-
 def received(tid, text, since):
     """True when T3 thread tid holds a message with exactly this text, created at or after since (UTC, ISO)."""
     return bool(_db(lambda c: c.execute("select 1 from orchestration_v2_projection_messages where thread_id = ? and created_at >= ? "
@@ -108,48 +101,23 @@ STOP = re.compile(r"^\W*(?:(?:please|pls|ok(?:ay)?|hey|(?:can|could|would) you)[
 def asks_stop(text):
     return bool(STOP.search(text or ''))
 
-def stopped(tid):
-    """True while the user has T3 thread tid stopped: its latest run is one someone stopped (status interrupted: the stop button or
-    t3_thread_interrupt; a T3 restart leaves none), or the latest message a person wrote in it asks to stop. A wake would restart work
-    the user stopped; their next message ends it."""
-    def ask(c):
-        r = c.execute("select status from orchestration_v2_projection_runs where thread_id = ? "
-                      "order by json_extract(payload_json, '$.ordinal') desc limit 1", (tid,)).fetchone()
-        m = c.execute("select json_extract(payload_json, '$.text') from orchestration_v2_projection_messages where thread_id = ? and role = 'user' "
-                      "and coalesce(json_extract(payload_json, '$.createdBy'), 'user') = 'user' order by created_at desc limit 1", (tid,)).fetchone()
-        return bool(r) and r[0] == 'interrupted' or bool(m) and asks_stop(m[0])
-    return _db(ask, False)
-
-def settled(tid):
-    """True while T3 thread tid is settled, by the user or by T3 after a week idle, or archived (thread_state): any message it receives
-    brings it back."""
-    return thread_state(tid) == 'settled'
-
 def thread_of(wd):
     """The T3 thread a watch dir is bound to: its t3-thread, else the t3-gone T3 once reported not found; '' without either."""
     return first(os.path.join(wd, 't3-thread')) or first(os.path.join(wd, 't3-gone'))
+
+def _thread_state(c, tid):
+    r = c.execute("select deleted_at, archived_at, json_extract(payload_json, '$.settledOverride'), json_extract(payload_json, '$.settledAt')"
+                  " from orchestration_v2_projection_threads where thread_id = ?", (tid,)).fetchone()
+    if r is None or r[0] is not None:
+        return 'deleted'
+    _, archived, override, settled_at = r
+    return 'settled' if archived is not None or override == 'settled' or settled_at is not None else 'live'
 
 def thread_state(tid):
     """What T3's database says of thread tid, the one reader of it for the watcher's tick and disk-sweep's w-done: 'deleted' once its
     row holds a deleted_at or T3 has no row for it, 'settled' while it is settled as T3 counts it (settledOverride 'settled' or a
     settledAt, ThreadPullRequestService) or archived (archived_at), else 'live'; None without a thread or when the database can't be read."""
-    if not tid:
-        return None
-    row = _db(lambda c: [c.execute("select deleted_at, archived_at, json_extract(payload_json, '$.settledOverride'), json_extract(payload_json, '$.settledAt')"
-                                   " from orchestration_v2_projection_threads where thread_id = ?", (tid,)).fetchone()], None)
-    if row is None:
-        return None
-    if row[0] is None or row[0][0] is not None:
-        return 'deleted'
-    _, archived, override, settled_at = row[0]
-    return 'settled' if archived is not None or override == 'settled' or settled_at is not None else 'live'
-
-def started(run_id):
-    """True once T3 started the run, False while it can still start, None when it ended without starting, is gone or can't be read."""
-    def ask(c):
-        r = c.execute("select status, json_extract(payload_json, '$.startedAt') from orchestration_v2_projection_runs where run_id = ?", (run_id,)).fetchone()
-        return None if not r else True if r[1] else False if r[0] in ACTIVE_RUNS else None
-    return _db(ask, None)
+    return _db(lambda c: _thread_state(c, tid), None) if tid else None
 
 def _in(values):
     return f"({','.join('?' * len(values))})"
@@ -226,10 +194,6 @@ def busy(session_id):
 def pending(session_id):
     """What busy() counts but the thread's runs: a Stop hook runs inside the session's own run, so busy() is true at every stop."""
     return _ask(session_id, _pending, False)
-
-def active(tid):
-    """True while T3 thread tid has what busy() counts as active; without T3's database, False: nothing can be waited for."""
-    return _db(lambda c: _busy(c, tid), False)
 
 def delegators(tid):
     """T3 thread tid, then the threads that delegated it, read from T3 Code's state."""
