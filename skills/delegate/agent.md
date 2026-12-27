@@ -7,7 +7,7 @@ Pasted into every brief, after the role's template.
 - **Search before theorizing:** for an error, an API's behavior or how others solved it, search the web and read the sources first, and whenever you're circling.
 - **Never say a step ran when it couldn't:** stop and say what blocked it.
 - **End your turn only with your result.** A process you find later is your own leftover: kill it by PID, never wait on it. Long installs skip postinstall downloads (`--ignore-scripts`) when the browsers or binaries are already cached.
-- **Label each review finding,** a blocker or should naming who hits it:
+- **Label each review finding;** `blocker`/`should` cite the use hitting it (issue/log URL, path:line, test/docs path):
   - `blocker`: the case the change exists for behaves wrongly (a post: a false claim, an unanswered question);
   - `should`: a bug or regression ordinary use hits, a 1-line usage error where caller API misuse silently corrupts (never layers, registries or proxies; code §Earn every line), an unneeded mechanism, or another brief finding outside the nit list;
   - `nit`: an equal alternative, a contrived case or harmless caller API misuse, a rare mild failure, a non-regression cost, extra compat, wording, naming, phrasing, style, each outside code §Checklist #11.
