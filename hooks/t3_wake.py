@@ -21,10 +21,7 @@ class View:
     @functools.cached_property
     def started(self):
         """True once T3 started the held run, False while it can still start, None when it ended without starting, is gone or can't be read."""
-        def ask(c):
-            r = c.execute("select status, json_extract(payload_json, '$.startedAt') from orchestration_v2_projection_runs where run_id = ?", (self._run,)).fetchone()
-            return None if not r else True if r[1] else False if r[0] in steward.ACTIVE_RUNS else None
-        return _answer(self._c, ask, None)
+        return _answer(self._c, lambda c: steward._started(c, self._run), None)
 
     @functools.cached_property
     def queued(self):

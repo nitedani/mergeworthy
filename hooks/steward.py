@@ -109,6 +109,14 @@ def thread_state(tid):
     settledAt, ThreadPullRequestService) or archived (archived_at), else 'live'; None without a thread or when the database can't be read."""
     return _db(lambda c: _thread_state(c, tid), None) if tid else None
 
+def _started(c, run_id):
+    r = c.execute("select status, json_extract(payload_json, '$.startedAt') from orchestration_v2_projection_runs where run_id = ?", (run_id,)).fetchone()
+    return None if not r else True if r[1] else False if r[0] in ACTIVE_RUNS else None
+
+def started(run_id):
+    """True once T3 started the run, False while it can still start, None when it ended without starting, is gone or can't be read."""
+    return _db(lambda c: _started(c, run_id), None)
+
 START_WITHIN = 120  # seconds within which T3 starts a run it can start (mergeworthy:delegate step 5)
 HOLD = 1800  # seconds an unstarted Codex run holds Codex: the next review then goes there as a probe
 
