@@ -186,10 +186,10 @@ def unbind(wd, tid, deleted):
             os.remove(os.path.join(wd, f))
 
 
-def deliver(wd, missing_twice, worked, fail, unbound):
-    """One pass: True while it still owes the thread something, so the watcher must not retire. It calls worked(call), fail(call, error) and
-    unbound(its WATCH ERROR line) as each happens: the run of a resend reads in events.log why it was sent again."""
-    tid, _, t3 = steward.read_stripped(os.path.join(wd, 't3-thread')).partition('\n')
+def deliver(wd, tid, t3, missing_twice, worked, fail, unbound):
+    """One pass to T3 thread tid ('' for none), with t3 the path of its command line: True while it still owes the thread something, so the
+    watcher must not retire. It calls worked(call), fail(call, error) and unbound(its WATCH ERROR line) as each happens: the run of a resend
+    reads in events.log why it was sent again."""
     cursor, held, resent = (os.path.join(wd, f't3-wake.{x}') for x in ('cursor', 'held', 'resent'))
     if not tid:
         return False
