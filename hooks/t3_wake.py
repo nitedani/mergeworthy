@@ -13,8 +13,8 @@ SEND_TIMEOUT = 60  # seconds a `t3 thread send` gets before it is stopped and T3
 
 
 class View:
-    """What T3's database says of the thread now, over one connection: each question is asked when it is first read, and once.
-    One it can't answer gives the default beside it."""
+    """What T3's database says of the thread now, over one connection: a question is asked when it is read, started and queued,
+    which a pass reads again, only the first time. One it can't answer gives the default beside it."""
     def __init__(self, c, tid, run, head):
         self._c, self._tid, self._run, self._head = c, tid, run, head
 
@@ -34,13 +34,13 @@ class View:
             "where r.thread_id = ? and r.status = 'queued' and substr(json_extract(m.payload_json, '$.text'), 1, ?) = ?", (self._tid, len(self._head), self._head)).fetchone(), None)
         return r and r[0]
 
-    @functools.cached_property
+    @property
     def settled(self):
         """True while the thread is settled, by the user or by T3 after a week idle, or archived (steward.thread_state): any message it
         receives brings it back."""
         return _answer(self._c, lambda c: steward._thread_state(c, self._tid) == 'settled', False)
 
-    @functools.cached_property
+    @property
     def stopped(self):
         """True while the user has the thread stopped: its latest run is one someone stopped (status interrupted: the stop button or
         t3_thread_interrupt; a T3 restart leaves none), or the latest message a person wrote in it asks to stop. A wake would restart work
@@ -53,7 +53,7 @@ class View:
             return bool(r) and r[0] == 'interrupted' or bool(m) and steward.asks_stop(m[0])
         return _answer(self._c, ask, False)
 
-    @functools.cached_property
+    @property
     def active(self):
         """True while the thread has what steward.busy counts as active; without T3's database, False: nothing can be waited for."""
         return _answer(self._c, lambda c: steward._busy(c, self._tid), False)
