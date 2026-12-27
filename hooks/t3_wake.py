@@ -188,22 +188,7 @@ def unbind(wd, tid, deleted):
 
 def deliver(wd, missing_twice, worked, fail, unbound):
     """One pass: True while it still owes the thread something, so the watcher must not retire. It calls worked(call), fail(call, error) and
-    unbound(its WATCH ERROR line) as each happens: the run of a resend reads in events.log why it was sent again.
-
-    Under T3 Code (steward.bind_watcher wrote the main session's thread, then t3's path, to <wd>/t3-thread) the event lines events.log got
-    since the last pass, from any writer, go to that thread as one message; t3-wake.cursor holds the byte offset sent up to.
-    - A failed send is retried, except when the thread is gone, or the t3 binary on two passes in a row (missing_twice; a `t3 update`
-      relinks it for an instant): then t3-thread goes, and events.log alone keeps the events, as outside T3 Code.
-    - While the run of a wake of ours hasn't started, nothing is sent (t3-wake.held; a wake held for another thread is dropped). Once it
-      starts, the cursor moves to where it read; if it ends without starting, the next pass sends its events, or for a wake already
-      sent again, the pass 1, 2, 4 ... hours after that, at most a day. A send whose run T3's database doesn't show moves the cursor.
-    - While the user has the thread stopped (View.stopped), nothing is sent and the cursor stays: once they write in it again, the next
-      pass sends every event since in one wake.
-    - While the thread is settled, by hand or by T3, or archived (View.settled), which any message ends, nothing is sent and the cursor
-      stays unless an unsent line is one a person caused (PERSON): that wake carries the waiting lines too. Nothing is owed meanwhile:
-      events.log keeps them for the session's next start.
-    - A MAINTAINER REVIEW still unsorted 30 minutes after its time (steward.unsorted) goes again while the thread is idle and not
-      settled, an hour after the last such send (t3-wake.resent), the gap doubling to a day."""
+    unbound(its WATCH ERROR line) as each happens: the run of a resend reads in events.log why it was sent again."""
     tid, _, t3 = steward.first_line(os.path.join(wd, 't3-thread')).partition('\n')
     cursor, held, resent = (os.path.join(wd, f't3-wake.{x}') for x in ('cursor', 'held', 'resent'))
     if not tid:
