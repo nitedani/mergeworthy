@@ -5,6 +5,8 @@ steward's, found by its folder, ~/.mergeworthy/work/steward."""
 import contextlib, datetime, os, re, shutil, sqlite3, time
 from t3_tasks import _db
 
+STEWARD_REPO = 'nitedani/mergeworthy'
+
 def read():
     """(watch dir, T3 thread id), or None."""
     try: wd, tid = open(os.path.expanduser('~/.mergeworthy/steward')).read().split()[:2]
@@ -27,7 +29,7 @@ def live():
 
 def quiet(d):
     """True for the steward's folder and the watch dirs inside it but live(): their watcher reacts to nothing, owes no reply and wakes
-    its thread only for a new mergeworthy issue (gh-watch.py's WAKES); the rest of their events.log waits for the next pass."""
+    its thread only for a new mergeworthy issue (t3_wake.WAKES); the rest of their events.log waits for the next pass."""
     s, d = os.path.realpath(folder()), os.path.realpath(d)
     return (d == s or d.startswith(s + '/')) and d != os.path.realpath(live())
 

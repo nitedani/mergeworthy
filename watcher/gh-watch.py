@@ -21,7 +21,7 @@
 - Under T3 Code each pass's event lines also go to the session's thread (wake_thread), so it needs no Monitor; none while its last
   such message is still queued in T3, whose run reads events.log past the session's cursor.
 - The steward's folder and the dirs inside it but its live dir (steward.quiet) watch nitedani/mergeworthy whole and only log: no :eyes:, no owed reply, and only
-  a new issue there wakes the steward (WAKES); its next pass reads the rest of events.log.
+  a new issue there wakes the steward (t3_wake.WAKES); its next pass reads the rest of events.log.
 - Every request is counted, 304 answers too (tally; `gh-watch.py --stats` prints the rate, and once an hour a line goes to gh-watch-stats.log).
 - On Linux, main_dir's daemon starts bin/disk-sweep --delete at most once an hour, in the background (sweep_disk).
 State lives in gh-watch-state.json: every seen comment's updated_at and body hash, so nothing is skipped or repeated,
@@ -35,7 +35,7 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # a watch dir r
 sys.path.insert(1, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), 'hooks'))
 import gl_watch
 from gh_common import BADGE, own_accounts
-from steward import first_line
+from steward import STEWARD_REPO, first_line
 import agent_jobs, own_actions, records, shlex, steward, t3_wake, testpaths, threads_file, work_folder
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -755,113 +755,11 @@ def emit(line):
     print(line, flush=True)  # into events.log, where wake_thread or the session's Monitor delivers it (mergeworthy:reply)
 
 
-EVENT = re.compile(r'###|WATCH ERROR')  # the lines gh-watch-start's Monitor delivers
-STEWARD_REPO = 'nitedani/mergeworthy'
-WAKES = re.compile(rf'### NEW ISSUE {STEWARD_REPO}#')  # the one event a steward's dir delivers (rules step 2: a session's report of a mergeworthy fault)
-
-
-def unsent():
-    """(offset, bytes): the whole lines of events.log past t3-wake.cursor, which wake_thread hasn't sent yet; none outside T3 Code."""
-    if not first_line(os.path.join(HERE, 't3-thread')):
-        return 0, b''
-    with open(os.path.join(HERE, 'events.log'), 'rb') as f:
-        size = os.fstat(f.fileno()).st_size
-        try:
-            start = int(first_line(os.path.join(HERE, 't3-wake.cursor')))
-        except ValueError:  # gh-watch-start writes it with the thread; without it, nothing before now is sent
-            start = size
-        start = start if start <= size else 0  # the log was cut
-        f.seek(start)
-        data = f.read(size - start)
-    return start, data[:data.rfind(b'\n') + 1]  # a line still being written goes with the next pass
-
-
 _ticks, _t3_missing = [0], [None]  # tick() counts its passes; the pass in which the recorded t3 was first found missing
 
 
-def deliver(missing_twice):
-    """Under T3 Code (steward.bind_watcher wrote the main session's thread, then t3's path, to HERE/t3-thread) the event lines events.log got
-    since the last pass, from any writer, go to that thread as one message; t3-wake.cursor holds the byte offset sent up to.
-    - A failed send is retried, except when the thread is gone, or the t3 binary on two passes in a row (missing_twice; a `t3 update`
-      relinks it for an instant): then t3-thread goes, and events.log alone keeps the events, as outside T3 Code.
-    - While the run of a wake of ours hasn't started, nothing is sent (t3-wake.held; a wake held for another thread is dropped). Once it
-      starts, the cursor moves to where it read; if it ends without starting, the next pass sends its events, or for a wake already
-      sent again, the pass 1, 2, 4 ... hours after that, at most a day. A send whose run T3's database doesn't show moves the cursor.
-    - While the user has the thread stopped (View.stopped), nothing is sent and the cursor stays: once they write in it again, the next
-      pass sends every event since in one wake.
-    - While the thread is settled, by hand or by T3, or archived (View.settled), which any message ends, nothing is sent and the cursor
-      stays unless an unsent line is one a person caused (t3_wake.PERSON): that wake carries the waiting lines too. Nothing is owed meanwhile:
-      events.log keeps them for the session's next start.
-    - A MAINTAINER REVIEW still unsorted 30 minutes after its time (steward.unsorted) goes again while the thread is idle and not
-      settled, an hour after the last such send (t3-wake.resent), the gap doubling to a day."""
-    tid, _, t3 = first_line(os.path.join(HERE, 't3-thread')).partition('\n')
-    cursor, held, resent = (os.path.join(HERE, f't3-wake.{x}') for x in ('cursor', 'held', 'resent'))
-    if not tid:
-        return t3_wake.Result(False, [])
-    notes, backoff = [], False
-    start, data = unsent()
-    hold = t3_wake.read_hold(held, tid)
-    head = f"Watcher events in {HERE}/events.log (mergeworthy:reply):\n"
-    with t3_wake.thread_view(tid, hold.run, head) as view:
-        if hold.run:
-            if view.started is False:
-                t3_wake.write_hold(held, hold._replace(upto=start + len(data)))
-                return t3_wake.Result(True, notes)
-            backoff = not view.started and hold.resends > 0 and t3_wake.waits(hold.resent_at, hold.resends)
-            if not backoff:
-                os.remove(held)
-            if view.started:  # the session read events.log up to upto when that run started
-                with open(cursor, 'w') as f:
-                    f.write(f"{max(start, int(hold.upto))}\n")
-                start, data = unsent()
-                notes.append(('worked', f"t3 wake {tid}"))
-                hold = hold._replace(resends=0)
-            elif not backoff:
-                notes.append(('failed', f"t3 wake {tid}", f"run {hold.run} ended without starting"))
-                hold = hold._replace(resends=hold.resends + 1, resent_at=int(time.time()))
-        end = start + len(data)
-        lines = [l for l in data.decode(errors='replace').splitlines() if (WAKES if steward.quiet(HERE) else EVENT).match(l)]
-        late = [] if steward.quiet(HERE) else [l for l, _, at in steward.unsorted(HERE, 1800) if time.time() - at < 60 * 86400]
-        t, _, n = first_line(resent).partition(' ')
-        if not late:
-            with contextlib.suppress(FileNotFoundError): os.remove(resent)
-        elif t and t3_wake.waits(t, n) or view.active:  # a thread at work meets stop-lint at its stop
-            late = []
-        late = [l for l in late if l not in lines]
-        action = t3_wake.decide(view, lines, late, backoff)
-        if action == 'queued':
-            t3_wake.write_hold(held, hold._replace(run=view.queued, upto=end))
-    if action in ('queued', 'wait'):
-        return t3_wake.Result(True, notes)
-    if action == 'park':
-        return t3_wake.Result(False, notes)
-    if action == 'send':
-        msg = head + '\n'.join(lines + (['Unsorted after 30 minutes (mergeworthy:rules step 6):'] + late if late else []))
-        outcome, detail = t3_wake.send(t3, tid, msg)
-        deleted, call = outcome == 'deleted', f"t3 thread send {tid}"
-        if deleted or outcome == 'no tool' and missing_twice:
-            if deleted:  # steward.bind_watcher doesn't bind it again
-                with open(os.path.join(HERE, 't3-gone'), 'w') as f:
-                    f.write(tid + '\n')
-            for f in ('t3-thread', 't3-wake.cursor')[:1 + deleted]:  # a kept cursor: once t3 is back, the rebound thread gets what it missed
-                with contextlib.suppress(FileNotFoundError):
-                    os.remove(os.path.join(HERE, f))
-            return t3_wake.Result(False, notes + [('unbound', f"WATCH ERROR {call}: {detail[:200]}; the watcher no longer sends to T3, events.log keeps every event")])
-        if outcome not in ('sent', 'accepted'):
-            return t3_wake.Result(True, notes + [('failed', call, detail[:200])])
-        notes.append(('worked', call))
-        if late:
-            t3_wake.write(resent, f"{int(time.time())} {int(n or 0) + 1}")
-        if outcome == 'sent':  # a run can still fail before it starts, and the session reads nothing then
-            t3_wake.write_hold(held, hold._replace(run=detail, upto=end))
-            return t3_wake.Result(True, notes)
-    if first_line(cursor) != str(end):
-        t3_wake.write(cursor, str(end))
-    return t3_wake.Result(False, notes)
-
-
 def wake_thread():
-    """One pass of deliver(), its notes reported: False while the thread is still owed an event, so the watcher doesn't retire."""
+    """One delivery pass (hooks/t3_wake.py), its notes reported: False while the thread is still owed an event, so the watcher doesn't retire."""
     tid, _, t3 = first_line(os.path.join(HERE, 't3-thread')).partition('\n')
     if os.path.exists(t3):
         _t3_missing[0] = None
@@ -870,7 +768,7 @@ def wake_thread():
     def unbound(line):
         emit(line)
         _t3_missing[0] = None
-    owed, notes = deliver(_t3_missing[0] is not None and _t3_missing[0] < _ticks[0])
+    owed, notes = t3_wake.deliver(HERE, _t3_missing[0] is not None and _t3_missing[0] < _ticks[0])
     for kind, *about in notes:
         {'worked': worked, 'failed': fail, 'unbound': unbound}[kind](*about)
     return not owed
@@ -1861,7 +1759,7 @@ def retire_if_done():
                 return  # unknown: keep watching
         if not done:
             return
-    if not re.search(rb'^WATCHER RETIRED ', unsent()[1], re.M):  # once, however many sends fail
+    if not re.search(rb'^WATCHER RETIRED ', t3_wake.unsent(HERE)[1], re.M):  # once, however many sends fail
         print(f"WATCHER RETIRED at {datetime.datetime.now(datetime.timezone.utc):%Y-%m-%dT%H:%M:%SZ}: every watched thread is merged or closed", flush=True)
     if not wake_thread():
         return  # the thread didn't get the last events: the next pass sends them, then retires

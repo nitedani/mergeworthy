@@ -149,7 +149,7 @@ fi
 rm -f "$dir/agent" "$dir/wake.pid" "$dir/wake.launch"  # from the watcher that started a headless agent per event
 events="'###'*|'WATCH ERROR'*"  # the lines that start an event
 if python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import steward; sys.exit(not steward.quiet(sys.argv[2]))' "$root/hooks" "$dir"; then
-  events="'### NEW ISSUE nitedani/mergeworthy#'*"  # the one event a steward's dir delivers (gh-watch.py's WAKES)
+  events="'### NEW ISSUE nitedani/mergeworthy#'*"  # the one event a steward's dir delivers (hooks/t3_wake.py's WAKES)
   echo "The steward's watcher delivers only a new nitedani/mergeworthy issue; its next pass reads the rest of $dir/events.log."
 fi
 if [ -s "$dir/t3-thread" ]; then echo "The watcher sends each event to this session's T3 thread $(head -n1 "$dir/t3-thread") itself: arm no Monitor."; exit 0; fi

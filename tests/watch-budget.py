@@ -206,7 +206,7 @@ def pause_case(secondary, length=1800):
         sim.now = until + 1  # the pause is over
         gh.limited_until = 0
         a2.tick()
-        woke = sum(1 for d in ('d1', 'd2') for l in open(f'{dirs[d]}/events.log') if a.EVENT.search(l))
+        woke = sum(1 for d in ('d1', 'd2') for l in open(f'{dirs[d]}/events.log') if a.t3_wake.EVENT.search(l))
         return refused, int(until - ws.T0), [len(x) for x in shown], shown[0][0] if shown[0] else '', len(lines(dirs['d1'], 'note: API budget')), woke, len(gh.log) > refused
 
 

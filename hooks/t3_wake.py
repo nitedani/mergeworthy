@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""How the watcher's events reach the T3 thread its watch dir is bound to (steward.bind_watcher)."""
+"""How a watch dir's events reach the T3 thread it is bound to (steward.bind_watcher): deliver() is one pass, which gh-watch.py's
+wake_thread runs and reports. What depends on T3's database and command line is in View and send(); decide() orders the reasons not to send."""
 import collections, contextlib, functools, os, re, subprocess, time
 import steward
 from t3_tasks import _answer, _db, _state
 
+EVENT = re.compile(r'###|WATCH ERROR')  # the lines gh-watch-start's Monitor delivers
+WAKES = re.compile(rf'### NEW ISSUE {steward.STEWARD_REPO}#')  # the one event a steward's dir delivers (rules step 2: a session's report of a mergeworthy fault)
 # the events a person caused by addressing the agent: a comment to answer (its line starts with the thread), and the kinds named here
 PERSON = re.compile(r'### (?:\S+[#!]\d+ |ACK |AGENT COMMAND |UNROUTED /agent |NEW (?:ISSUE|PR) |THUMBS (?:UP|DOWN) |MAINTAINER COMMITS )')
 SEND_TIMEOUT = 60  # seconds a `t3 thread send` gets before it is stopped and T3's record decides whether it arrived
@@ -149,3 +152,111 @@ def waits(at, n):
 # owed: delivery will still do something by itself, so the watcher must not retire; notes, for the watcher to report: ('worked', call),
 # ('failed', call, error) and ('unbound', its WATCH ERROR line)
 Result = collections.namedtuple('Result', 'owed notes')
+
+
+def unsent(wd):
+    """(offset, bytes): the whole lines of events.log past t3-wake.cursor, which deliver() hasn't sent yet; none outside T3 Code."""
+    if not steward.first_line(os.path.join(wd, 't3-thread')):
+        return 0, b''
+    with open(os.path.join(wd, 'events.log'), 'rb') as f:
+        size = os.fstat(f.fileno()).st_size
+        try:
+            start = int(steward.first_line(os.path.join(wd, 't3-wake.cursor')))
+        except ValueError:  # gh-watch-start writes it with the thread; without it, nothing before now is sent
+            start = size
+        start = start if start <= size else 0  # the log was cut
+        f.seek(start)
+        data = f.read(size - start)
+    return start, data[:data.rfind(b'\n') + 1]  # a line still being written goes with the next pass
+
+
+def reviews_due(wd, view):
+    """The MAINTAINER REVIEW lines still unsorted 30 minutes after their time, once they are due again (t3-wake.resent); none in a steward's dir."""
+    late = [] if steward.quiet(wd) else [l for l, _, at in steward.unsorted(wd, 1800) if time.time() - at < 60 * 86400]
+    resent = os.path.join(wd, 't3-wake.resent')
+    if not late:
+        with contextlib.suppress(FileNotFoundError): os.remove(resent)
+        return []
+    at, _, n = steward.first_line(resent).partition(' ')
+    return [] if at and waits(at, n) or view.active else late  # a thread at work meets stop-lint at its stop
+
+
+def unbind(wd, tid, deleted):
+    """The watch dir goes on as outside T3 Code."""
+    if deleted:  # steward.bind_watcher doesn't bind it again
+        with open(os.path.join(wd, 't3-gone'), 'w') as f:
+            f.write(tid + '\n')
+    for f in ('t3-thread', 't3-wake.cursor')[:1 + deleted]:  # a kept cursor: once t3 is back, the rebound thread gets what it missed
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(os.path.join(wd, f))
+
+
+def deliver(wd, missing_twice):
+    """Under T3 Code (steward.bind_watcher wrote the main session's thread, then t3's path, to <wd>/t3-thread) the event lines events.log got
+    since the last pass, from any writer, go to that thread as one message; t3-wake.cursor holds the byte offset sent up to.
+    - A failed send is retried, except when the thread is gone, or the t3 binary on two passes in a row (missing_twice; a `t3 update`
+      relinks it for an instant): then t3-thread goes, and events.log alone keeps the events, as outside T3 Code.
+    - While the run of a wake of ours hasn't started, nothing is sent (t3-wake.held; a wake held for another thread is dropped). Once it
+      starts, the cursor moves to where it read; if it ends without starting, the next pass sends its events, or for a wake already
+      sent again, the pass 1, 2, 4 ... hours after that, at most a day. A send whose run T3's database doesn't show moves the cursor.
+    - While the user has the thread stopped (View.stopped), nothing is sent and the cursor stays: once they write in it again, the next
+      pass sends every event since in one wake.
+    - While the thread is settled, by hand or by T3, or archived (View.settled), which any message ends, nothing is sent and the cursor
+      stays unless an unsent line is one a person caused (PERSON): that wake carries the waiting lines too. Nothing is owed meanwhile:
+      events.log keeps them for the session's next start.
+    - A MAINTAINER REVIEW still unsorted 30 minutes after its time (steward.unsorted) goes again while the thread is idle and not
+      settled, an hour after the last such send (t3-wake.resent), the gap doubling to a day."""
+    tid, _, t3 = steward.first_line(os.path.join(wd, 't3-thread')).partition('\n')
+    cursor, held, resent = (os.path.join(wd, f't3-wake.{x}') for x in ('cursor', 'held', 'resent'))
+    if not tid:
+        return Result(False, [])
+    notes, backoff = [], False
+    start, data = unsent(wd)
+    hold = read_hold(held, tid)
+    head = f"Watcher events in {wd}/events.log (mergeworthy:reply):\n"
+    with thread_view(tid, hold.run, head) as view:
+        if hold.run:
+            if view.started is False:
+                write_hold(held, hold._replace(upto=start + len(data)))
+                return Result(True, notes)
+            backoff = not view.started and hold.resends > 0 and waits(hold.resent_at, hold.resends)
+            if not backoff:
+                os.remove(held)
+            if view.started:  # the session read events.log up to upto when that run started
+                with open(cursor, 'w') as f:
+                    f.write(f"{max(start, int(hold.upto))}\n")
+                start, data = unsent(wd)
+                notes.append(('worked', f"t3 wake {tid}"))
+                hold = hold._replace(resends=0)
+            elif not backoff:
+                notes.append(('failed', f"t3 wake {tid}", f"run {hold.run} ended without starting"))
+                hold = hold._replace(resends=hold.resends + 1, resent_at=int(time.time()))
+        end = start + len(data)
+        lines = [l for l in data.decode(errors='replace').splitlines() if (WAKES if steward.quiet(wd) else EVENT).match(l)]
+        late = [l for l in reviews_due(wd, view) if l not in lines]
+        action = decide(view, lines, late, backoff)
+        if action == 'queued':
+            write_hold(held, hold._replace(run=view.queued, upto=end))
+    if action in ('queued', 'wait'):
+        return Result(True, notes)
+    if action == 'park':
+        return Result(False, notes)
+    if action == 'send':
+        msg = head + '\n'.join(lines + (['Unsorted after 30 minutes (mergeworthy:rules step 6):'] + late if late else []))
+        outcome, detail = send(t3, tid, msg)
+        deleted, call = outcome == 'deleted', f"t3 thread send {tid}"
+        if deleted or outcome == 'no tool' and missing_twice:
+            unbind(wd, tid, deleted)
+            return Result(False, notes + [('unbound', f"WATCH ERROR {call}: {detail[:200]}; the watcher no longer sends to T3, events.log keeps every event")])
+        if outcome not in ('sent', 'accepted'):
+            return Result(True, notes + [('failed', call, detail[:200])])
+        notes.append(('worked', call))
+        if late:
+            _, _, n = steward.first_line(resent).partition(' ')
+            write(resent, f"{int(time.time())} {int(n or 0) + 1}")
+        if outcome == 'sent':  # a run can still fail before it starts, and the session reads nothing then
+            write_hold(held, hold._replace(run=detail, upto=end))
+            return Result(True, notes)
+    if steward.first_line(cursor) != str(end):
+        write(cursor, str(end))
+    return Result(False, notes)
