@@ -6,9 +6,11 @@ verdict wasn't clean — or, without --post, a round 1 where every finding is `d
 is listed or open; a row whose id (a word starting with a letter, with a digit) isn't R<round>.<n> stands too. With --post
 (gate-pass) `fixed in r<N>`, a later round up to the completed one that confirmed the fix, closes a finding too. Without it,
 `fixed in <draft>.md` (ledger-relative) closes a finding while <draft>.md.gate's first line is its current sha256.
-`fixed in`'s word, less trailing `.,;:)`, is one form: .md, else sha, else r<N>. Used by pr-steps and gate-pass (`--ledger`);
+`fixed in`'s word, less trailing `.,;:)`, is one form: .md, else sha, else r<N>. A blocker or should `fixed in <sha>` also carries
+`hit-by: <source>` (code §Earn every line): a URL, an absolute or ~ path with :line, or a test or docs path of the repo. Used by pr-steps and gate-pass (`--ledger`);
 else it prints what stands and exits 1."""
 import hashlib, os, re, subprocess, sys
+import testpaths
 
 LINE = re.compile(r'^[\s>*-]*`?(?:R(\d+)\.\d+|[a-z][^\s`]*\d[^\s`]*)`?\s+`?(blocker|should|nit)`?:?(?=\s|$)\s*(.*?)\s*$', re.I)
 ROUND = re.compile(r'^[\s>*-]*`?Round:\s*(\d+)', re.I | re.M)
@@ -17,6 +19,14 @@ ROUND = re.compile(r'^[\s>*-]*`?Round:\s*(\d+)', re.I | re.M)
 def gated(draft):
     try: return hashlib.sha256(open(draft, 'rb').read()).hexdigest() == open(draft + '.gate').read().split('\n')[0].strip()
     except OSError: return False
+
+
+def sourced(outcome):
+    m = re.search(r'\bhit-by:\s*`?([^\s`]+)', outcome)
+    if not m: return False
+    path, line = re.fullmatch(r'(.*?)(:\d+\S*)?', m[1].rstrip('.,;:)')).groups()
+    if path.startswith(('/', '~')): return bool(line)
+    return bool(re.match(r'https?://\S', m[1]) or re.search(testpaths.NOT_CODE, path))
 
 
 def problems(path, checkout='.', post=False, head='HEAD'):
@@ -45,6 +55,8 @@ def problems(path, checkout='.', post=False, head='HEAD'):
             out.append(f'{m[0].strip()}  <- an open blocker keeps the PR in draft')
         elif not closed and not re.match(r'(declined|listed):\s*\S', m[3]):
             out.append(f'{m[0].strip()}  <- not {fix}, declined: <why> or listed: <where>')
+        elif fixed and m[2].lower() != 'nit' and not sourced(m[3]):
+            out.append(f'{m[0].strip()}  <- no `hit-by: <source>` saying who hits it (a URL, an absolute or ~ path with :line, or the test or docs path of the use it breaks): add it, or relabel the finding nit and write `declined: contrived`')
     return out
 
 
