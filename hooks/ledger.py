@@ -6,7 +6,7 @@ verdict wasn't clean — or, without --post, a round 1 where every finding is `d
 is listed or open; a row whose id (a word starting with a letter, with a digit) isn't R<round>.<n> stands too. With --post
 (gate-pass) `fixed in r<N>`, a later round up to the completed one that confirmed the fix, closes a finding too. Without it,
 `fixed in <draft>.md` (ledger-relative) closes a finding while <draft>.md.gate's first line is its current sha256.
-`fixed in`'s word, less trailing `.,;:)`, is one form: .md, else sha, else r<N>. A blocker or should fixed in any form also carries
+`fixed in`'s word, less trailing `.,;:)`, is one form: .md, else sha, else r<N>. A blocker or should `fixed in <sha>` also carries
 `hit-by: <source>` (code §Earn every line): a URL, an absolute or ~ path with :line, or a test or docs path of the repo. Used by pr-steps and gate-pass (`--ledger`);
 else it prints what stands and exits 1."""
 import hashlib, os, re, subprocess, sys
@@ -55,7 +55,7 @@ def problems(path, checkout='.', post=False, head='HEAD'):
             out.append(f'{m[0].strip()}  <- an open blocker keeps the PR in draft')
         elif not closed and not re.match(r'(declined|listed):\s*\S', m[3]):
             out.append(f'{m[0].strip()}  <- not {fix}, declined: <why> or listed: <where>')
-        elif closed and m[2].lower() != 'nit' and not sourced(m[3]):
+        elif fixed and m[2].lower() != 'nit' and not sourced(m[3]):
             out.append(f'{m[0].strip()}  <- no `hit-by: <source>` saying who hits it (a URL, an absolute or ~ path with :line, or the test or docs path of the use it breaks): add it, or relabel the finding nit and write `declined: contrived`')
     return out
 
