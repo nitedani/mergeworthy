@@ -1836,6 +1836,31 @@ rm "$CX/profiles/limited.json"
 check "BLOCK: a review on claude_p with codex free is told cdx, the Codex instance with the newest session, which passes" "2 1 1 0" "$(rev '{"providerInstanceId":"claude_p"}' 'Review it') $(one 'set target.providerInstanceId to cdx\. Only when that call failed, launch on Claude (claude_x)') $(revagain)"
 rm "$HOME/.t3/userdata/statev2.sqlite"; (cd "$HOME/.mergeworthy/sessions" && rm s-c s-a s-mw s-cx s-y s-m s-pa2 s-h s-lmw s-x s-am s-fy)
 unset CODEX_HOME
+# T3's Codex runs: `instance ordinal requested-age started-age|-` rows, ages in seconds, in a state database of their own
+cxruns() {
+  mkdir -p "$HOME/.t3/userdata"; rm -f "$HOME/.t3/userdata/statev2.sqlite"; python3 - "$HOME/.t3/userdata/statev2.sqlite" "$@" <<'EOF2'
+import json, sqlite3, sys, time
+at = lambda age: time.strftime('%Y-%m-%dT%H:%M:%S.000Z', time.gmtime(time.time() - float(age)))
+c = sqlite3.connect(sys.argv[1])
+c.execute('create table orchestration_v2_projection_provider_threads (provider_thread_id text, thread_id text, driver text, provider_instance_id text, payload_json text)')
+c.executemany("insert into orchestration_v2_projection_provider_threads values (?, ?, ?, ?, '{}')", [('p1', 't1', 'codex', 'codex'), ('p2', 't2', 'claudeAgent', 'claudeAgent')])
+c.execute('create table orchestration_v2_projection_runs (run_id text, ordinal integer, requested_at text, provider_instance_id text, payload_json text)')
+for n, row in enumerate(sys.argv[2:]):
+    i, ordinal, asked, began = row.split()
+    c.execute('insert into orchestration_v2_projection_runs values (?, ?, ?, ?, ?)', (f'r{n}', int(ordinal), at(asked), i, json.dumps({} if began == '-' else {'startedAt': at(began)})))
+c.commit()
+EOF2
+}
+revs() { echo "$(rev '{"providerInstanceId":"codex"}' 'Review it') $(rev '{"providerInstanceId":"claudeAgent"}' 'Review it')"; }  # a review on codex, then on claudeAgent with no Fallback line
+cxruns 'codex 1 900 899' 'codex 1 600 -'
+check "BLOCK: a review on codex while T3's latest Codex run, asked for 10 minutes ago, never started, naming the Claude seat, which passes without a Fallback line; one in another environment passes" "2 1 0 0" \
+  "$(rev '{"providerInstanceId":"codex"}' 'Review it') $(grep -c 'T3 has not started a Codex run since .*Launch the review on Claude (target.providerInstanceId claudeAgent)' "$T/err") $(rev '{"providerInstanceId":"claudeAgent"}' 'Review it') $(rev '{"environmentId":"env-other","providerInstanceId":"codex"}' 'Review it')"
+cxruns 'codex 1 600 -' 'codex 1 30 -'; r="$(revs)"
+check "BLOCK: a newer Codex run still under 2 minutes old, not started either, leaves Codex held" "2 0" "$r"
+r=; for rows in 'codex 1 600 -|codex 2 300 299' 'codex 1 60 -' 'codex 1 900 899|codex 2 600 -' 'claudeAgent 1 600 -'; do IFS='|' read -ra row <<< "$rows"; cxruns "${row[@]}"; r="$r$(revs), "; done
+echo 'not a database' > "$HOME/.t3/userdata/statev2.sqlite"; r="$r$(revs)"
+check "Codex isn't held once a Codex run started after the unstarted one, by a run under 2 minutes old, by a message queued behind its thread's run, by another driver's run, or by an unreadable database" "0 2, 0 2, 0 2, 0 2, 0 2" "$r"
+rm "$HOME/.t3/userdata/statev2.sqlite"
 agent_rnd() { # description prompt
   local j; j=$(python3 -c 'import json,sys; print(json.dumps({"tool_name":"Agent","tool_input":{"description":sys.argv[1],"prompt":sys.argv[2]}}))' "$1" "$2")
   printf '%s' "$j" | python3 "$R/hooks/pre-agent-dedupe.py" 2>/dev/null; local r=$?; [ $r = 0 ] && printf '%s' "$j" | python3 "$R/hooks/pre-agent-dedupe.py" register; echo $r; }

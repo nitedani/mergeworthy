@@ -13,7 +13,7 @@ child wakes again when its background commands end."""
 import datetime, fcntl, functools, glob, hashlib, itertools, json, os, re, shlex, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import failclosed
-import agent_jobs, change, launch, memory_file, project_file, review_launch, t3_tasks, testpaths
+import agent_jobs, change, launch, memory_file, project_file, review_launch, steward, t3_tasks, testpaths
 from post_words import fence_spans
 from shellcmd import segments, prog, git_argv, rlines, Where
 from work_folder import decisions, git_top, task_of
@@ -191,6 +191,14 @@ def codex_reset():
     except (OSError, ValueError, AttributeError, TypeError):
         return None
     return min(until) if until and min(until) > time.time() else None
+def codex_out():
+    """Why a review launched on Codex now would not run, or None."""
+    if reset := codex_reset():
+        at = time.localtime(reset)
+        return f"claude-swap reads every saved Codex account as used up until {time.strftime('%H:%M' if at[:3] == time.localtime()[:3] else '%a %H:%M', at)}, so this launch would fail"
+    if req.here and (held := steward.codex_held()):
+        return f"T3 has not started a Codex run since {held}, when one was requested, so this launch would not start either"
+    return None
 # Reviews start on Codex, and Antigravity never runs Claude models (mergeworthy:delegate §Model class, §Reviewers), whichever host the session runs
 # on: a delegate_task with no target runs on the launching session's provider, Antigravity's under hooks/agy.py (MERGEWORTHY_HOST);
 # an Antigravity seat names its target, so a launch without one is refused there too. Each refusal names one instance of the driver
@@ -209,13 +217,12 @@ elif delegated and 'antigravity' in drivers and re.search(r'claude', req.model, 
     sys.stderr.write(f"BLOCKED: run Claude models on first-party Claude (set target.providerInstanceId to {targets('claudeAgent')}), "
                      "not Antigravity's third-party Claude quota (mergeworthy:delegate §Model class).\n")
     refused()
-elif req.role == 'review' and req.t3 and (reset := codex_reset()) and 'codex' in req.providers:
-    at = time.localtime(reset)
-    sys.stderr.write(f"BLOCKED: claude-swap reads every saved Codex account as used up until {time.strftime('%H:%M' if at[:3] == time.localtime()[:3] else '%a %H:%M', at)}, so this launch would fail. "
+elif req.role == 'review' and req.t3 and (out := codex_out()) and 'codex' in req.providers:
+    sys.stderr.write(f"BLOCKED: {out}. "
                      f"Launch the review on Claude (target.providerInstanceId {targets('claudeAgent')}); it needs no Fallback line while that holds.\n")
     refused()
 # the fallback keeps the first review's prompt, so its claim may sit in the brief file the task names; `<what failed>` is the form, no claim
-elif req.role == 'review' and req.t3 and not reset and 'claudeAgent' in drivers and not re.search(r'\bFallback:[ \t]*[^\s<]', launch.Brief(req.task).brief):
+elif req.role == 'review' and req.t3 and not out and 'claudeAgent' in drivers and not re.search(r'\bFallback:[ \t]*[^\s<]', launch.Brief(req.task).brief):
     sys.stderr.write(f"BLOCKED: an independent check starts on another company's model (mergeworthy:delegate §Reviewers): set target.providerInstanceId to {targets('codex')}. "
                      f"Only when that call failed, launch on Claude ({targets('claudeAgent')}) with `Fallback: <what failed>` in the task or the brief file it names.\n")
     refused()
