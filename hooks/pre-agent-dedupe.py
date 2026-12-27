@@ -148,6 +148,7 @@ def register_launch():
             # TODO: remove on 2027-01-22: a launch admitted before changes had ids holds the path of its record, approach.<old_id>
             if approach: approach = [os.path.basename(approach[0]).removeprefix('approach.'), approach[1]]
             json.dump({'key': key, 'started': time.time(), 'launched': launched, 'brief': req.task, 'role': req.role, 'worktrees': L.worktrees, 'refresh': bool(ran_memory),
+                       'run': (t3_tasks.result(req.response) or {}).get('childRunId'),
                        'driver': cur_drv, 'session': req.session, 'transcript': req.transcript, 'handle': agent_jobs.handle(req.response),
                        'approach': approach and approach[0]}, open(job_file, 'w'))
     if req.client_id: agent_jobs.locked_update(agent_jobs.CIDS, lambda seen: [seen.setdefault(c, time.time()) for c in (req.client_id, req.replay)])

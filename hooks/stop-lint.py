@@ -468,15 +468,25 @@ if not child:
             open(stamp, 'w').close()
             print(mf.order(root, live=True), file=sys.stderr)
             sys.exit(2)
-# An agent this session launched has finished (its transcript went quiet) and its job is still open: its result is unread
+# An agent this session launched has finished (its transcript went quiet) and its job is still open: its result is unread; or T3
+# hasn't started its run, and no completion wakes the session for one that never starts
 if not child and d.get('session_id'):
     sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
     import agent_jobs, shlex
     for f, j in agent_jobs.jobs():
-        done = j.get('session') == d['session_id'] and agent_jobs.finished(j)
+        if j.get('session') != d['session_id']: continue
+        release = f"`agent-job done {shlex.quote(j['key'][:200])}`"
+        done = agent_jobs.finished(j)
         if done:
             print(f"The agent for {j['key'][:200]} has finished (its transcript {done[0]} went quiet) and its job is open: read its "
-                  f"result (task_status / its report), act on it, then `agent-job done {shlex.quote(j['key'][:200])}` (mergeworthy:delegate step 6).", file=sys.stderr)
+                  f"result (task_status / its report), act on it, then {release} (mergeworthy:delegate step 6).", file=sys.stderr)
+            sys.exit(2)
+        if j.get('run') and steward.unstarted(j['run']):
+            if steward.started(j['run']) is False and time.time() - agent_jobs.launched(j) < steward.START_WITHIN:
+                print(f"T3 hasn't started the agent for {j['key'][:200]} yet: wait until it starts (`sleep 30`, then end the turn again; mergeworthy:delegate step 5).", file=sys.stderr)
+            else:
+                print(f"T3 never started the agent for {j['key'][:200]}, so nothing will wake this session for it: cancel it (task_cancel), {release}, "
+                      "then relaunch it on the fallback seat (mergeworthy:delegate §Reviewers).", file=sys.stderr)
             sys.exit(2)
 # Hook scripts run from ~/.mergeworthy/current (hooks/run), but the hook list is the one this session started with: when a newer
 # version changed hooks.json, say so once per session

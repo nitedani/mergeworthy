@@ -2891,6 +2891,25 @@ t3db "update orchestration_v2_projection_runs set status = 'completed' where run
 check "once its run ended: AGENT DONE, stop-lint names it, agent-job done releases it" "1 2 1 0" \
   "$(grep -c "AGENT DONE $T/jobs/cx-ticket.md" "$T/ev11") $(sj orch) $(grep -c cx-ticket "$T/err") $(python3 "$R/bin/agent-job" done "$T/jobs/cx-ticket.md" >/dev/null; echo $?)"
 rm -f "$HOME/.t3/userdata/statev2.sqlite"
+# a delegated run T3 hasn't started: no completion wakes the session for it (docpress#206's review sat unstarted for 11 hours)
+mkdir -p "$HOME/.t3/userdata"; python3 -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1])
+c.execute("create table orchestration_v2_projection_runs (run_id text, thread_id text, status text, payload_json text)")
+c.execute("insert into orchestration_v2_projection_runs values (?, ?, ?, ?)", ("run-us", "thr-us", "starting", "{}")); c.commit()' "$HOME/.t3/userdata/statev2.sqlite"
+python3 -c 'import json; print(json.dumps({"tool_name": "mcp__t3-code__delegate_task", "session_id": "us", "tool_input": {"task": "Review the unstarted one", "title": "us-review", "role": "review"},
+  "tool_response": [{"type": "text", "text": json.dumps({"taskId": "task-us", "childThreadId": "thr-us", "childRunId": "run-us", "status": "starting"})}]}))' \
+  | T3CODE_THREAD_ID=th python3 "$R/hooks/pre-agent-dedupe.py" register
+usrun() { python3 -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute(sys.argv[2]); c.commit()' "$HOME/.t3/userdata/statev2.sqlite" "$1"; }
+usaged() { python3 -c 'import glob, json, os, sys, time; [json.dump({**j, "launched": time.time() - int(sys.argv[1])}, open(f, "w")) for f in glob.glob(os.path.expanduser("~/.claude/agent-jobs/*")) for j in [json.load(open(f))] if j["key"] == "us-review"]' "$1"; }
+usstop() { echo "$(SID=us stop "$T") $(grep -c 'wait until it starts' "$T/err") $(grep -c 'cancel it (task_cancel), .agent-job done us-review., then relaunch it on the fallback seat' "$T/err")"; }
+tr_file 'The review is running.'
+check "BLOCK: ending a turn on a delegated run T3 hasn't started: under 2 minutes it waits, past them it cancels and relaunches; another session's stop passes" "2 1 0, 2 0 1, 0" \
+  "$(usstop), $(usaged 180; usstop), $(SID=us-other stop "$T")"
+usrun "update orchestration_v2_projection_runs set status = 'interrupted'"; usaged 5
+check "BLOCK: a delegated run that ended without starting is relaunched, not waited for, however young" "2 0 1" "$(usstop)"
+r="$(usrun "update orchestration_v2_projection_runs set status = 'running', payload_json = '{\"startedAt\":\"now\"}'"; usstop)"
+r="$r, $(usrun 'delete from orchestration_v2_projection_runs'; usstop)"; echo 'not a database' > "$HOME/.t3/userdata/statev2.sqlite"
+check "a delegated run that started, one T3 holds no record of and an unreadable database refuse no stop" "0 0 0, 0 0 0, 0 0 0" "$r, $(usstop)"
+python3 "$R/bin/agent-job" done us-review >/dev/null; rm "$HOME/.t3/userdata/statev2.sqlite"
 # two jobs of one prompt (a round released, the next launched): each finds its own agent's transcript by the handle the platform
 # returned for its launch, though the second's agent started first: a Claude Code subagent under its launcher's session, a T3
 # task's thread by its provider session (a Claude transcript, a Codex rollout)

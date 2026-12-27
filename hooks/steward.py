@@ -153,6 +153,11 @@ def started(run_id):
 
 START_WITHIN = 120  # seconds within which T3 starts a run it can start (mergeworthy:delegate step 5)
 
+def unstarted(run_id):
+    """True while T3 holds the run and never started it, whether it can still start or ended first."""
+    return bool(_db(lambda c: c.execute("select 1 from orchestration_v2_projection_runs where run_id = ? and json_extract(payload_json, '$.startedAt') is null",
+                                        (run_id,)).fetchone(), None))
+
 def codex_held():
     """When (UTC, ISO) this machine's T3 was asked for its latest Codex run older than START_WITHIN, if it started neither that run nor any
     Codex run since; else None. Only a thread's first run counts: a later one may wait for the run before it."""
