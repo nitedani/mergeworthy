@@ -129,7 +129,7 @@ Hold = collections.namedtuple('Hold', 'run upto resends resent_at tid')
 
 def read_hold(path, tid):
     """The Hold at path for thread tid; its run is '' without one or when it is held for a thread the folder was bound to before."""
-    fields = steward.first_line(path).split() or ['']
+    fields = steward.read_stripped(path).split() or ['']
     run, upto, resends, resent_at, owner = fields + ['0', '0', '0', tid][len(fields) - 1:]  # a hold written before the last three fields keeps working
     return Hold(run, upto, int(resends), resent_at, tid) if owner == tid else Hold('', 0, 0, 0, tid)
 
@@ -151,12 +151,12 @@ def waits(at, n):
 
 def unsent(wd):
     """(offset, bytes): the whole lines of events.log past t3-wake.cursor, which deliver() hasn't sent yet; none outside T3 Code."""
-    if not steward.first_line(os.path.join(wd, 't3-thread')):
+    if not steward.read_stripped(os.path.join(wd, 't3-thread')):
         return 0, b''
     with open(os.path.join(wd, 'events.log'), 'rb') as f:
         size = os.fstat(f.fileno()).st_size
         try:
-            start = int(steward.first_line(os.path.join(wd, 't3-wake.cursor')))
+            start = int(steward.read_stripped(os.path.join(wd, 't3-wake.cursor')))
         except ValueError:  # gh-watch-start writes it with the thread; without it, nothing before now is sent
             start = size
         start = start if start <= size else 0  # the log was cut
@@ -172,7 +172,7 @@ def reviews_due(wd, view):
     if not late:
         with contextlib.suppress(FileNotFoundError): os.remove(resent)
         return []
-    at, _, n = steward.first_line(resent).partition(' ')
+    at, _, n = steward.read_stripped(resent).partition(' ')
     return [] if at and waits(at, n) or view.active else late  # a thread at work meets stop-lint at its stop
 
 
@@ -189,7 +189,7 @@ def unbind(wd, tid, deleted):
 def deliver(wd, missing_twice, worked, fail, unbound):
     """One pass: True while it still owes the thread something, so the watcher must not retire. It calls worked(call), fail(call, error) and
     unbound(its WATCH ERROR line) as each happens: the run of a resend reads in events.log why it was sent again."""
-    tid, _, t3 = steward.first_line(os.path.join(wd, 't3-thread')).partition('\n')
+    tid, _, t3 = steward.read_stripped(os.path.join(wd, 't3-thread')).partition('\n')
     cursor, held, resent = (os.path.join(wd, f't3-wake.{x}') for x in ('cursor', 'held', 'resent'))
     if not tid:
         return False
@@ -237,11 +237,11 @@ def deliver(wd, missing_twice, worked, fail, unbound):
             return True
         worked(call)
         if late:
-            _, _, n = steward.first_line(resent).partition(' ')
+            _, _, n = steward.read_stripped(resent).partition(' ')
             write(resent, f"{int(time.time())} {int(n or 0) + 1}")
         if outcome == 'sent':  # a run can still fail before it starts, and the session reads nothing then
             write_hold(held, hold._replace(run=detail, upto=end))
             return True
-    if steward.first_line(cursor) != str(end):
+    if steward.read_stripped(cursor) != str(end):
         write(cursor, str(end))
     return False

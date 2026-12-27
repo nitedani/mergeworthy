@@ -197,7 +197,7 @@ def first(path):
     try: return open(path).read().split()[0]
     except (OSError, IndexError): return ''
 
-def first_line(path):
+def read_stripped(path):
     """The whole of a small file, stripped; '' when it can't be read."""
     try:
         return open(path).read().strip()

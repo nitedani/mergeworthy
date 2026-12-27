@@ -35,7 +35,7 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # a watch dir r
 sys.path.insert(1, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), 'hooks'))
 import gl_watch
 from gh_common import BADGE, own_accounts
-from steward import STEWARD_REPO, first_line
+from steward import STEWARD_REPO, read_stripped
 import agent_jobs, own_actions, records, shlex, steward, t3_wake, testpaths, threads_file, work_folder
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -760,7 +760,7 @@ _ticks, _t3_missing = [0], [None]  # tick() counts its passes; the pass in which
 
 def wake_thread():
     """One delivery pass (hooks/t3_wake.py), reported as it goes: False while the thread is still owed an event, so the watcher doesn't retire."""
-    tid, _, t3 = first_line(os.path.join(HERE, 't3-thread')).partition('\n')
+    tid, _, t3 = read_stripped(os.path.join(HERE, 't3-thread')).partition('\n')
     if os.path.exists(t3):
         _t3_missing[0] = None
     elif tid and _t3_missing[0] is None:
@@ -1919,7 +1919,7 @@ def agent_jobs_pass():
     for f, j, done in ready:
         if f not in _routed:
             wf = job_folder(j)
-            home = [d for d in dirs if wf and work_folder.task_of(d) == wf and j.get('session') and first_line(os.path.join(d, 'session')) == j['session']]
+            home = [d for d in dirs if wf and work_folder.task_of(d) == wf and j.get('session') and read_stripped(os.path.join(d, 'session')) == j['session']]
             if home:
                 _routed[f] = HERE in home
         if f not in _routed:
@@ -1931,7 +1931,7 @@ def agent_jobs_pass():
             named = [os.path.expanduser(w.decode()) for w in re.findall(rb'(?<![\w.-])([~/][\w./-]*)/events\.log', log)]
             # A launcher another live watch dir declares as its session is that dir's alone: its transcript may name this
             # dir's events.log more often (the steward reads the orchestrator's on every tick)
-            owner = [d for d in live_dirs() if d != HERE and j.get('session') and first_line(os.path.join(d, 'session')) == j['session']]
+            owner = [d for d in live_dirs() if d != HERE and j.get('session') and read_stripped(os.path.join(d, 'session')) == j['session']]
             _routed[f] = bool(mine and j.get('session') == mine) or not owner and bool(named) and max(set(named), key=named.count) == HERE
         if _routed[f] and agent_jobs.claim(f, done[1]) and not agent_jobs.noticed(j.get('transcript') or found.get(f), done[0]):
             k = shlex.quote(j['key'])

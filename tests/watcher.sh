@@ -1024,7 +1024,7 @@ say("2026-11-11T08:10:00.000Z", "agent", "Watcher events in /w/events.log (merge
 log = os.path.join(m.HERE, "events.log"); open(log, "w").close()
 open(os.path.join(m.HERE, "t3-thread"), "w").write("thr-t\n'"$T"'/bin/t3\n"); open(os.path.join(m.HERE, "t3-wake.cursor"), "w").write("0")
 sends = lambda: open("'"$T"'/t3.log").read().count("t3 thread send")
-open(log, "a").write("### closed 1\n"); counts = [m.wake_thread(), sends(), m.first_line(os.path.join(m.HERE, "t3-wake.cursor"))]
+open(log, "a").write("### closed 1\n"); counts = [m.wake_thread(), sends(), m.read_stripped(os.path.join(m.HERE, "t3-wake.cursor"))]
 say("2026-11-11T09:00:00.000Z", "user", "ok go on"); m.wake_thread(); counts.append(sends())
 os.remove(os.path.join(m.HERE, "t3-thread")); os.remove(db)
 print(*counts)
@@ -1045,7 +1045,7 @@ def settle(how): c.execute("update orchestration_v2_projection_threads set paylo
 log = os.path.join(m.HERE, "events.log"); open(log, "w").close(); add = lambda t: open(log, "a").write(t)
 open(os.path.join(m.HERE, "t3-thread"), "w").write("thr-v\n'"$T"'/bin/t3\n"); open(os.path.join(m.HERE, "t3-wake.cursor"), "w").write("0")
 sends = lambda: open("'"$T"'/t3.log").read().count("t3 thread send")
-settle("settled"); add("### PR CHANGED o/r#5: open -> merged\n"); counts = [m.wake_thread(), sends(), m.first_line(os.path.join(m.HERE, "t3-wake.cursor"))]
+settle("settled"); add("### PR CHANGED o/r#5: open -> merged\n"); counts = [m.wake_thread(), sends(), m.read_stripped(os.path.join(m.HERE, "t3-wake.cursor"))]
 add("### o/r#5 comment 1 by bob\n    thanks\n"); m.wake_thread(); counts.append(sends())
 settle(None); add("### PR CHANGED o/r#6: open -> closed\n"); m.wake_thread(); counts.append(sends())
 settle("settled"); add("### MAINTAINER COMMITS o/r#7: abc1234\n"); m.wake_thread(); counts.append(sends())
@@ -1418,7 +1418,7 @@ for name in ("follow_update", "steward_line", "agent_jobs_pass", "announce"):
     setattr(m, name, lambda *a, **k: None)
 m.scan_gitlab = lambda: os.environ.get("TEV") and open(os.path.join(m.HERE, "events.log"), "a").write(os.environ["TEV"] + chr(10))  # an event the pass finds
 m.level = lambda: m.PAUSED; [m.tick() for _ in range(int(os.environ.get("TPASSES") or 1))]
-print(m.first_line(os.path.join(m.HERE, "t3-thread")).replace(chr(10), " ") or "unbound", m.first_line(os.path.join(m.HERE, "t3-wake.cursor")))
+print(m.read_stripped(os.path.join(m.HERE, "t3-thread")).replace(chr(10), " ") or "unbound", m.read_stripped(os.path.join(m.HERE, "t3-wake.cursor")))
 '; }
 mkdir -p "$T/t3daemon"; printf '### old\n' > "$T/t3daemon/events.log"; echo sess-child > "$T/t3daemon/session"; : > "$T/t3.log"
 a=$(tpass); printf '### new\n' >> "$T/t3daemon/events.log"; b=$(tpass)
@@ -1431,7 +1431,7 @@ for name in ("follow_update", "steward_line", "agent_jobs_pass", "announce"):
     setattr(m, name, lambda *a, **k: None)
 m.scan_gitlab = lambda: open(os.path.join(m.HERE, "events.log"), "a").write("### o/r#5 comment 9 by bob\n### NEW ISSUE nitedani/mergeworthy#7 by eve\n### NEW PR nitedani/mergeworthy#8 by eve\n")
 m.level = lambda: m.PAUSED; m.tick()
-print(m.first_line(os.path.join(m.HERE, "t3-thread")).split()[0])
+print(m.read_stripped(os.path.join(m.HERE, "t3-thread")).split()[0])
 '; echo "|$(tr '\n' ';' < "$T/t3.log")"; }
 SD="$T/t3daemon/live"; echo "$SD tid" > "$HOME/.mergeworthy/steward"; mkdir -p "$SD/live"
 for d in "$SD" "$SD/live"; do cp "$T/t3daemon/events.log" "$d/"; echo sess-child > "$d/session"; done
