@@ -355,12 +355,13 @@ def gated_file(p, has_cd, create=False):
 def unseen_models(text):
     """(missing, ran) for Claude/Gemini models named in text against this session's transcript; ([], None) without models or transcript."""
     named = {(f"claude-{f.lower()}", f"claude-{f.lower()}-{v.replace('.', '-')}") for f, v in re.findall(r'\bClaude ([A-Z][a-z]+) (\d+(?:\.\d+)*)\b', text)}
-    named |= {(None, f"gemini-{v}-{f.lower()}") for v, f in gh_common.GEMINI.findall(text)}
+    named |= {(None, "-".join(filter(None, ("gemini", v, f.lower())))) for v, f in gh_common.GEMINI.findall(text)}
     if not named or not (path := shellcmd.transcript(d)): return [], None
     try: ran = transcript_facts.read(path).recent_models()
     except OSError: return [], None
+    ids = ran | {re.sub(r'^gemini-[\d.]+-', 'gemini-', r) for r in ran}  # a name without a version, "Gemini Helium", is its family at any version
     # claude-sonnet: an agent launched on the alias, any version; claude-haiku-4-5-20251001: a dated snapshot of claude-haiku-4-5; gemini-4-neon-high: gemini-4-neon at an effort
-    return sorted(m for f, m in named if not any(r == f or re.fullmatch(re.escape(m) + r'(-\d{8}|-[a-z]+)?', r) for r in ran)), ran
+    return sorted(m for f, m in named if not any(r == f or re.fullmatch(re.escape(m) + r'(-\d{8}|-[a-z]+)?', r) for r in ids)), ran
 
 def check_badge_models(p):
     """The Claude models p's badge names (`Claude Opus 5.5`) are ones this session ran on or launched an agent on in the last day, and the Gemini ones (`Gemini 4 Neon`) ones it ran on or a delegate_task's result named, as its transcript says."""
