@@ -8,6 +8,8 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; export HOME="$T/home"; P="$HOME/.mergew
 mkdir -p "$P/vikejs" "$P/o" "$HOME/.mergeworthy/work/a" "$T/bin"
 fails=0
 check() { echo "$1: $3 (want $2)"; [ "$2" = "$3" ] || fails=$((fails+1)); }
+NOW=1793534400  # 2026-11-01T12:00:00Z, just after the fixtures' dates: the clock learn() and flaky() run at, so their cases hold on any day
+learn() { python3 -c 'import runpy, sys, time; time.time = lambda: '"$NOW"'; del sys.argv[0]; runpy.run_path(sys.argv[0], run_name="__main__")' "$R/bin/project-learn" "$@"; }
 
 # the project file cites our PR whole and our comment 333 for older lessons: new reactions on them are still unsorted
 printf '%s\n' '# vikejs/vike' '## Who decides' 'brillout merges. Study: vike.study.md' '## What worked' \
@@ -148,7 +150,7 @@ EOF
 chmod +x "$T/bin/"*; export PATH="$T/bin:/usr/bin:/bin"  # no real t3 or gh is ever reachable
 
 # ---------- list: each kind a maintainer leaves on our work, and their reviews on others' PRs, after the mark, not yet sorted ----------
-out=$(python3 "$R/bin/project-learn" list vikejs/vike); echo "$out" > "$T/list1"
+out=$(learn list vikejs/vike); echo "$out" > "$T/list1"
 check "list: the maintainer's PR conversation comment that reached no project file, in their own words (the quote left out)" 1 \
   "$(grep -cF $'2026-10-30T17:28:25Z\tcomment\tbrillout\thttps://github.com/vikejs/vike/pull/3636#issuecomment-6529075994\tI love these kind of refactors' "$T/list1")"
 check "list: a review's approval, an inline comment, their commit on our PR, a follow-up" "1 1 1 1" \
@@ -172,14 +174,14 @@ check "list: their issue holding our badged comment is our work (found by readin
   "$(grep -c $'\tcomment\tbrillout\t.*/issues/1707#issuecomment-1707002\tNothing' "$T/list1") $(grep -c 3700001 "$T/list1") $(grep -c 'in:comments' "$T/gh-calls")"
 until=$(tail -n1 "$T/list1" | awk '{print $7}'); vmark=$(tail -n1 "$T/list1" | cut -d' ' -f6-)  # <repo> <until> <sha7>@<time>...
 check "list: our merged PR's squash commit, on a PR stacked on it, is not the maintainer's commit" 0 "$(grep -c $'\tcommit\t.*/pull/3636/commits/4444444' "$T/list1")"
-cp "$T/gh.json" "$T/gh.full"; old=$(date -u -d '-90 days' +%FT%TZ)
+cp "$T/gh.json" "$T/gh.full"; old=$(date -u -d "@$((NOW - 90 * 86400))" +%FT%TZ)
 python3 - "$T/gh.json" "$old" <<'PY'
 import json, sys
 m = json.load(open(sys.argv[1]))
 m['search:vikejs/vike:merged']['items'][0]['merged_at'] = m['repos/vikejs/vike/pulls/3648']['merged_at'] = sys.argv[2]
 json.dump(m, open(sys.argv[1], 'w'))
 PY
-python3 "$R/bin/project-learn" list vikejs/vike --since "$(date -u -d '-1 year' +%F)" > "$T/year" 2>&1; rc=$?; cp "$T/gh.full" "$T/gh.json"
+learn list vikejs/vike --since "$(date -u -d "@$((NOW - 365 * 86400))" +%F)" > "$T/year" 2>&1; rc=$?; cp "$T/gh.full" "$T/gh.json"
 check "list a year back: our PR merged 90 days ago (outside the 60-day follow-ups), its squash on a PR stacked on it is not the maintainer's commit" "0 0 1" \
   "$rc $(grep -c $'\tcommit\t.*/pull/3636/commits/4444444' "$T/year") $(grep -c $'\tcommit\tbrillout\t.*/pull/3636/commits/808c79d' "$T/year")"
 check "list: 17 items, oldest first, ending with the mark that covers them and carries their commits" "17 2026-10-29T16:16:50Z 1" \
@@ -187,35 +189,35 @@ check "list: 17 items, oldest first, ending with the mark that covers them and c
 check "list: GET calls and GraphQL queries only" "0 0" "$(grep -v '^api graphql ' "$T/gh-calls" | grep -vEc '^api (--paginate --slurp )?[^-]') $(grep '^api graphql ' "$T/gh-calls" | grep -c 'mutation')"
 cp "$P/vikejs/vike.md" "$T/vike.md"; printf '%s\n' '# vikejs/vike' '## Who decides' 'nobody named' > "$P/vikejs/vike.md"
 check "list: with ## Who decides naming nobody, GitHub's member association makes them a maintainer: their comment and their reaction" "1 1" \
-  "$(python3 "$R/bin/project-learn" list vikejs/vike > "$T/l"; grep -c 'issuecomment-6529075994' "$T/l") $(grep -c $'\treaction\tbrillout\t.*\theart on our post' "$T/l")"
+  "$(learn list vikejs/vike > "$T/l"; grep -c 'issuecomment-6529075994' "$T/l") $(grep -c $'\treaction\tbrillout\t.*\theart on our post' "$T/l")"
 cp "$T/vike.md" "$P/vikejs/vike.md"
 
-check "list <GitHub URL>: the same 17 items as <owner/repo>" "17 1" "$(python3 "$R/bin/project-learn" list https://github.com/vikejs/vike | grep -vc '^#') $(cmp -s <(python3 "$R/bin/project-learn" list https://github.com/vikejs/vike | grep -v '^#') <(python3 "$R/bin/project-learn" list vikejs/vike | grep -v '^#') && echo 1 || echo 0)"
+check "list <GitHub URL>: the same 17 items as <owner/repo>" "17 1" "$(learn list https://github.com/vikejs/vike | grep -vc '^#') $(cmp -s <(learn list https://github.com/vikejs/vike | grep -v '^#') <(learn list vikejs/vike | grep -v '^#') && echo 1 || echo 0)"
 # a project-file line cites its evidence short, in the repo's scope; the study holds the full link, or nothing
 cp "$P/vikejs/vike.study.md" "$T/vike.study.md"
 printf '%s\n' '- a comment #3636/c6529075994, an inline one #3636/r4414894877, one in full scope vikejs/vike#3651/c3651001' \
   '- one with its full link in the study #1707/c1707002, a review #3636/v1; another repo'"'"'s number other/repo#3659/c3659001' >> "$P/vikejs/vike.md"
 echo '- "postpone": https://github.com/vikejs/vike/issues/1707#issuecomment-1707002' >> "$P/vikejs/vike.study.md"
-python3 "$R/bin/project-learn" list vikejs/vike > "$T/l"
+learn list vikejs/vike > "$T/l"
 check "list: left out: what the project file cites by short ref alone (a comment, an inline comment, a review, one with its repo), or short with the full link in the study; another repo's same number listed" "0 0 0 0 0 1 12" \
   "$(grep -c 6529075994 "$T/l") $(grep -c discussion_r4414894877 "$T/l") $(grep -c $'pullrequestreview-1\t' "$T/l") $(grep -c 3651001 "$T/l") $(grep -c 1707002 "$T/l") $(grep -c 3659001 "$T/l") $(grep -vc '^#' "$T/l")"
 cp "$T/vike.md" "$P/vikejs/vike.md"; cp "$T/vike.study.md" "$P/vikejs/vike.study.md"
 
 # ---------- mark: its own Learned line in the study, forward only, up to what a list covered, never over the cap ----------
 check "mark: refuses a time before the mark, and one in the future; the study untouched" "1 1 Studied: 2026-10-29|# vike study" \
-  "$(python3 "$R/bin/project-learn" mark vikejs/vike 2026-10-28T00:00:00Z >/dev/null 2>&1; echo $?) $(python3 "$R/bin/project-learn" mark vikejs/vike 2099-01-01T00:00:00Z >/dev/null 2>&1; echo $?) $(head -n2 "$P/vikejs/vike.study.md" | paste -sd'|')"
+  "$(learn mark vikejs/vike 2026-10-28T00:00:00Z >/dev/null 2>&1; echo $?) $(learn mark vikejs/vike 2099-01-01T00:00:00Z >/dev/null 2>&1; echo $?) $(head -n2 "$P/vikejs/vike.study.md" | paste -sd'|')"
 yes word | head -n 2501 >> "$P/vikejs/vike.md"
 check "mark: refuses while the project file is over 2500 words, saying so" "1 1" \
-  "$(python3 "$R/bin/project-learn" mark vikejs/vike "$until" 2>"$T/err" >/dev/null; echo $?) $(grep -c 'over the 2500-word cap' "$T/err")"
+  "$(learn mark vikejs/vike "$until" 2>"$T/err" >/dev/null; echo $?) $(grep -c 'over the 2500-word cap' "$T/err")"
 cp "$T/vike.md" "$P/vikejs/vike.md"
-python3 "$R/bin/project-learn" mark $vmark >/dev/null
+learn mark $vmark >/dev/null
 check "mark: a Learned line under Studied, which keeps the full study's date (its 30-day re-study still due)" "Studied: 2026-10-29|Learned: $until|# vike study|- a quote" "$(grep -v '^Commits read: ' "$P/vikejs/vike.study.md" | paste -sd'|')"
-check "list after the mark: nothing new" 0 "$(python3 "$R/bin/project-learn" list vikejs/vike | grep -vc '^#')"
-python3 "$R/bin/project-learn" mark $vmark >/dev/null
+check "list after the mark: nothing new" 0 "$(learn list vikejs/vike | grep -vc '^#')"
+learn mark $vmark >/dev/null
 check "mark again: one Learned line, moved in place" "1 2" "$(grep -c '^Learned:' "$P/vikejs/vike.study.md") $(grep -n '^Learned:' "$P/vikejs/vike.study.md" | cut -d: -f1)"
-check "mark: refuses a time before the Learned line, though after Studied" 1 "$(python3 "$R/bin/project-learn" mark vikejs/vike 2026-10-29T12:00:00Z >/dev/null 2>&1; echo $?)"
+check "mark: refuses a time before the Learned line, though after Studied" 1 "$(learn mark vikejs/vike 2026-10-29T12:00:00Z >/dev/null 2>&1; echo $?)"
 printf 'Studied: 2026-10-29\n' > "$P/vikejs/vike.study.md"
-check "with no Learned line, a full study's date is the mark, at that day's start" "after 2026-10-29T00:00:00Z" "$(TZ=Etc/GMT-1 python3 "$R/bin/project-learn" list vikejs/vike | head -n1 | grep -o 'after [^ ]*')"
+check "with no Learned line, a full study's date is the mark, at that day's start" "after 2026-10-29T00:00:00Z" "$(TZ=Etc/GMT-1 learn list vikejs/vike | head -n1 | grep -o 'after [^ ]*')"
 
 # ---------- GitLab: the project file names the repo's GitLab URL, so glab reads it; invented answers in the shapes glab gives ----------
 # (the award emoji are made up in the shape of the empty answers glab gives)
@@ -268,13 +270,13 @@ cat > "$T/glab.json" <<EOF
   {"id": "aaaa111111000000000000000000000000000000", "parent_ids": ["a"], "author_name": "nitedani-agent", "committed_date": "2026-10-28T20:58:41.000+01:00", "title": "#7: a fix", "message": "#7: a fix\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n", "web_url": "$W/-/commit/aaaa111111000000000000000000000000000000"},
   {"id": "bbbb222222000000000000000000000000000000", "parent_ids": ["a", "b"], "author_name": "Boss Person", "committed_date": "2026-10-28T18:59:07.000+01:00", "title": "Merge remote-tracking branch 'origin/master'", "message": "Merge remote-tracking branch 'origin/master'", "web_url": "$W/-/commit/bbbb222222000000000000000000000000000000"},
   {"id": "c0ffee0000000000000000000000000000000000", "parent_ids": ["a"], "author_name": "Boss Person", "committed_date": "2026-10-28T21:10:00.000+01:00", "title": "rename", "message": "rename\n", "web_url": "$W/-/commit/c0ffee0000000000000000000000000000000000"}],
-"$GP/merge_requests:merged": [{"iid": 26, "merged_at": "$(date -u -d '-3 days' +%FT%T.000Z)", "merge_commit_sha": null, "squash_commit_sha": "5afe5afe00000000000000000000000000000000", "description": "$GB"}],
+"$GP/merge_requests:merged": [{"iid": 26, "merged_at": "$(date -u -d "@$((NOW - 3 * 86400))" +%FT%T.000Z)", "merge_commit_sha": null, "squash_commit_sha": "5afe5afe00000000000000000000000000000000", "description": "$GB"}],
 "$GP/merge_requests/26/diffs": [{"new_path": "$CF", "old_path": "$CF"}],
 "$GP/repository/commits": [
   {"id": "5afe5afe00000000000000000000000000000000", "parent_ids": ["a"], "author_name": "Boss Person", "committed_date": "2026-10-28T23:44:04.000+00:00", "title": "#7: our MR's squash", "message": "#7: our MR's squash", "web_url": "$W/-/commit/5afe5afe00000000000000000000000000000000"},
-  {"id": "a70f00d000000000000000000000000000000000", "parent_ids": ["a"], "author_name": "carol", "committed_date": "$(date -u -d '-1 days' +%FT%T.000+00:00)", "title": "flow: CI fix", "message": "flow: CI fix", "web_url": "$W/-/commit/a70f00d000000000000000000000000000000000"},
-  {"id": "a70f00e000000000000000000000000000000000", "parent_ids": ["a"], "author_name": "carol", "committed_date": "$(date -u -d '-1 days' +%FT%T.000+00:00)", "title": "flow: lint", "message": "flow: lint", "web_url": "$W/-/commit/a70f00e000000000000000000000000000000000"},
-  {"id": "b0b0000000000000000000000000000000000000", "parent_ids": ["a"], "author_name": "carol", "committed_date": "$(date -u -d '-1 days' +%FT%T.000+00:00)", "title": "elsewhere", "message": "elsewhere", "web_url": "$W/-/commit/b0b0000000000000000000000000000000000000"}],
+  {"id": "a70f00d000000000000000000000000000000000", "parent_ids": ["a"], "author_name": "carol", "committed_date": "$(date -u -d "@$((NOW - 86400))" +%FT%T.000+00:00)", "title": "flow: CI fix", "message": "flow: CI fix", "web_url": "$W/-/commit/a70f00d000000000000000000000000000000000"},
+  {"id": "a70f00e000000000000000000000000000000000", "parent_ids": ["a"], "author_name": "carol", "committed_date": "$(date -u -d "@$((NOW - 86400))" +%FT%T.000+00:00)", "title": "flow: lint", "message": "flow: lint", "web_url": "$W/-/commit/a70f00e000000000000000000000000000000000"},
+  {"id": "b0b0000000000000000000000000000000000000", "parent_ids": ["a"], "author_name": "carol", "committed_date": "$(date -u -d "@$((NOW - 86400))" +%FT%T.000+00:00)", "title": "elsewhere", "message": "elsewhere", "web_url": "$W/-/commit/b0b0000000000000000000000000000000000000"}],
 "$GP/repository/commits/a70f00d000000000000000000000000000000000/diff": [{"new_path": "$CF"}],
 "$GP/repository/commits/a70f00e000000000000000000000000000000000/diff": [{"new_path": "$CF"}],
 "$GP/repository/commits/b0b0000000000000000000000000000000000000/diff": [{"new_path": "README.md"}],
@@ -298,7 +300,7 @@ EOF
 # MR 32's awards fill a first page, so the maintainer's is on the second
 python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); k="projects/g%2Fr/merge_requests/32/award_emoji"; m[k+":page2"]=m[k]; m[k]=[{"name":"eyes","user":{"username":"eve"},"created_at":"2026-10-30T18:00:00.000Z"}]*100; json.dump(m,open(sys.argv[1],"w"))' "$T/glab.json"
 chmod +x "$T/bin/glab"; : > "$T/gh-calls"
-python3 "$R/bin/project-learn" list g/r > "$T/gl"; rc=$?; cp "$T/glab-calls" "$T/glab-calls.list"
+learn list g/r > "$T/gl"; rc=$?; cp "$T/glab-calls" "$T/glab-calls.list"
 check "GitLab: read through glab, never gh; GET calls and GraphQL queries only; award emoji read only for the two posts that have one (MR 32's on two pages), and for our issue (GraphQL has no awardEmoji on an issue)" "0 0 0 0 4" \
   "$rc $(wc -l < "$T/gh-calls") $(grep -v '^api --hostname gitlab.com graphql ' "$T/glab-calls" | grep -vc '^api --hostname gitlab.com projects/[^ ]*page=[0-9]*$') $(grep '^api --hostname gitlab.com graphql ' "$T/glab-calls" | grep -c mutation) $(grep -c award_emoji "$T/glab-calls")"
 check "GitLab: the maintainer's note and threaded note on our MR, their inline note, their note on our issue" "1 1 1 1" \
@@ -308,32 +310,33 @@ check "GitLab: award emoji on our MR and on our note; the maintainer's commit on
 check "GitLab: left out: our badged notes, system notes, our commit, a merge, our MR's squash on master, another file, a conversation note on their MR, an issue not ours" "0 0 0 0 0 0 0 0" \
   "$(grep 'note_9001' "$T/gl" | grep -vc $'\treaction\t') $(grep -c 'note_9002\|note_9008' "$T/gl") $(grep -c aaaa111 "$T/gl") $(grep -c bbbb222 "$T/gl") $(grep -c 5afe5af "$T/gl") $(grep -c b0b0000 "$T/gl") $(grep -c note_502 "$T/gl") $(grep -c 'work_items/5' "$T/gl")"
 cp "$P/g/r.md" "$T/gr.md"; echo '- an MR note !32/n9004, an issue note #7/n9007, one with its repo g/r!26/n9006; another repo'"'"'s x/y!50/n501' >> "$P/g/r.md"
-python3 "$R/bin/project-learn" list g/r > "$T/gl2"; cp "$T/gr.md" "$P/g/r.md"
+learn list g/r > "$T/gl2"; cp "$T/gr.md" "$P/g/r.md"
 check "GitLab: left out: what the project file cites by short ref alone (an MR note, an issue note, one with its repo); another repo's same number listed" "0 0 0 1" \
   "$(grep -c note_9004 "$T/gl2") $(grep -c note_9007 "$T/gl2") $(grep -c note_9006 "$T/gl2") $(grep -c note_501 "$T/gl2")"
 
 # a first study: no project file or study yet names the forge, so the repo's URL does
 mkdir "$T/first"; mv "$P/g/r.md" "$P/g/r.study.md" "$T/first/"; : > "$T/gh-calls"; : > "$T/glab-calls"
-python3 "$R/bin/project-learn" list https://gitlab.com/g/r.git --since 2026-10-28T00:00:00Z > "$T/first/out" 2>&1; rc=$?
+learn list https://gitlab.com/g/r.git --since 2026-10-28T00:00:00Z > "$T/first/out" 2>&1; rc=$?
 check "list <GitLab URL> with no project file or study (a first study): read through glab, never gh, ending with the mark" "0 0 1 1" \
   "$rc $(wc -l < "$T/gh-calls") $(grep -c "^api --hostname gitlab.com graphql .*p=g/r " "$T/glab-calls" | sed 's/^[1-9][0-9]*$/1/') $(tail -n1 "$T/first/out" | grep -c '^# read whole: project-learn mark g/r ')"
 check "a first GitLab study, no ## Who decides: a member at access level 30 (Developer, the lowest that can push) is a maintainer (their note and their commit listed), one at 20 isn't" "1 1 0" \
   "$(grep -c $'\tcomment\tboss\t.*#note_9004' "$T/first/out") $(grep -c $'\tcommit\tBoss Person\t.*/commit/c0ffee0' "$T/first/out") $(grep -c $'\tcarol\t' "$T/first/out")"
 mv "$T/first/r.md" "$T/first/r.study.md" "$P/g/"
 check "GitLab: GitLab returning fewer MRs than it counts fails the list, saying so" "1 1" \
-  "$(cp "$T/glab.json" "$T/glab.full"; python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); m["graphql:mergeRequests"]["data"]["project"]["mergeRequests"]["count"]=5; json.dump(m,open(sys.argv[1],"w"))' "$T/glab.json"; python3 "$R/bin/project-learn" list g/r >/dev/null 2>"$T/err"; echo $?; cp "$T/glab.full" "$T/glab.json") $(grep -c 'GitLab returned 3 of the 5 mergeRequests of g/r' "$T/err")"
+  "$(cp "$T/glab.json" "$T/glab.full"; python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); m["graphql:mergeRequests"]["data"]["project"]["mergeRequests"]["count"]=5; json.dump(m,open(sys.argv[1],"w"))' "$T/glab.json"; learn list g/r >/dev/null 2>"$T/err"; echo $?; cp "$T/glab.full" "$T/glab.json") $(grep -c 'GitLab returned 3 of the 5 mergeRequests of g/r' "$T/err")"
 check "GitLab: our merged MR's squash commit, on an MR stacked on it, is not the maintainer's commit" 0 "$(grep -c $'\tcommit\t.*/commit/5afe5af' "$T/gl")"
 cp "$T/glab.json" "$T/glab.full"
-python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); m["projects/g%2Fr/merge_requests:merged"][0]["merged_at"]=sys.argv[2]; json.dump(m,open(sys.argv[1],"w"))' "$T/glab.json" "$(date -u -d '-90 days' +%FT%T.000Z)"
-python3 "$R/bin/project-learn" list g/r --since "$(date -u -d '-1 year' +%F)" > "$T/gl-year" 2>&1; rc=$?; cp "$T/glab.full" "$T/glab.json"
+python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); m["projects/g%2Fr/merge_requests:merged"][0]["merged_at"]=sys.argv[2]; json.dump(m,open(sys.argv[1],"w"))' "$T/glab.json" "$(date -u -d "@$((NOW - 90 * 86400))" +%FT%T.000Z)"
+learn list g/r --since "$(date -u -d "@$((NOW - 365 * 86400))" +%F)" > "$T/gl-year" 2>&1; rc=$?; cp "$T/glab.full" "$T/glab.json"
 check "GitLab, a year back: our MR merged 90 days ago (outside the 60-day follow-ups), its squash on an MR stacked on it is not the maintainer's commit" "0 0 1" \
   "$rc $(grep -c $'\tcommit\t.*/commit/5afe5af' "$T/gl-year") $(grep -c $'\tcommit\tBoss Person\t.*/commit/c0ffee0' "$T/gl-year")"
 check "GitLab: their issue holding our badged note is our work: their reply there listed" 1 "$(grep -c $'\tcomment\tboss\t.*work_items/8#note_9011\tLet' "$T/gl")"
 check "GitLab: an MR with over 100 comments fails the list, naming it, rather than reading part of it" "1 1" \
-  "$(python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); m["graphql:mergeRequests"]["data"]["project"]["mergeRequests"]["nodes"][0]["notes"]["pageInfo"]["hasNextPage"]=True; json.dump(m,open(sys.argv[1],"w"))' "$T/glab.json"; python3 "$R/bin/project-learn" list g/r >/dev/null 2>"$T/err"; echo $?) $(grep -c 'merge_requests/32 has over 100 comments' "$T/err")"
+  "$(python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); m["graphql:mergeRequests"]["data"]["project"]["mergeRequests"]["nodes"][0]["notes"]["pageInfo"]["hasNextPage"]=True; json.dump(m,open(sys.argv[1],"w"))' "$T/glab.json"; learn list g/r >/dev/null 2>"$T/err"; echo $?) $(grep -c 'merge_requests/32 has over 100 comments' "$T/err")"
 # the pacing measured in-process, from the start times pace() records: a stub's own start-up time never moves them
-cp "$T/glab.full" "$T/glab.json"; paced=$(python3 - "$R/bin/project-learn" <<'PY'
-import contextlib, importlib.machinery, importlib.util, io, sys
+cp "$T/glab.full" "$T/glab.json"; paced=$(python3 - "$R/bin/project-learn" "$NOW" <<'PY'
+import contextlib, importlib.machinery, importlib.util, io, sys, time
+time.time = lambda: int(sys.argv[2])
 loader = importlib.machinery.SourceFileLoader('project_learn', sys.argv[1])
 pl = importlib.util.module_from_spec(importlib.util.spec_from_loader('project_learn', loader)); loader.exec_module(pl)
 starts, real = [], pl.pace
@@ -352,11 +355,11 @@ check "GitLab: 11 items, ending with the mark that covers them" "11 1" "$(grep -
 # a GitLab repo glab can't read (not logged in, no access, moved: GraphQL answers a null project, exit 0), or no glab at all:
 # that repo is FAILED in runs.txt with why, and every other repo is still listed and sent to the thread or marked
 python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); m["graphql:mergeRequests"]=m["graphql:issues"]={"data":{"project":None}}; json.dump(m,open(sys.argv[1],"w"))' "$T/glab.json"
-python3 "$R/bin/project-learn" list g/r >/dev/null 2>"$T/err"; rc=$?
+learn list g/r >/dev/null 2>"$T/err"; rc=$?
 check "GitLab: a null project fails the list naming the repo and why, no traceback" "1 1 0" "$rc $(grep -c "glab on gitlab.com can't read g/r (not logged in" "$T/err") $(grep -c Traceback "$T/err")"
 # a maintainer's commit made before the mark and pushed after it: listed once (its date is when it was made, not pushed)
-printf '# o/late\n## Who decides\nboss merges.\n' > "$P/o/late.md"; lm=$(date -u -d '-1 hour' +%FT%TZ); printf 'Studied: 2026-10-01\nLearned: %s\n' "$lm" > "$P/o/late.study.md"
-python3 - "$T/gh.json" "$(date -u -d '-30 min' +%FT%TZ)" "$(date -u -d '-3 hours' +%FT%TZ)" "$(date -u -d '-2 days' +%FT%TZ)" "$(date -u -d '-5 days' +%FT%TZ)" <<'PY'
+printf '# o/late\n## Who decides\nboss merges.\n' > "$P/o/late.md"; lm=$(date -u -d "@$((NOW - 3600))" +%FT%TZ); printf 'Studied: 2026-10-01\nLearned: %s\n' "$lm" > "$P/o/late.study.md"
+python3 - "$T/gh.json" "$(date -u -d "@$((NOW - 1800))" +%FT%TZ)" "$(date -u -d "@$((NOW - 3 * 3600))" +%FT%TZ)" "$(date -u -d "@$((NOW - 2 * 86400))" +%FT%TZ)" "$(date -u -d "@$((NOW - 5 * 86400))" +%FT%TZ)" <<'PY'
 import json, sys
 m = json.load(open(sys.argv[1])); B = '<img src="x" alt="Claude"> *Claude wrote this*'
 m['search:o/late'] = {'items': [{'number': 5, 'pull_request': {}, 'user': {'login': 'nitedani-agent'}, 'updated_at': sys.argv[2], 'body': B,
@@ -378,12 +381,12 @@ m['repos/o/late/commits/f00d' + '0' * 36] = {'files': [{'filename': 'src/a.ts'}]
 m['repos/o/late/commits/a1d0' + '0' * 36] = {'files': [{'filename': 'src/a.ts'}]}
 json.dump(m, open(sys.argv[1], 'w'))
 PY
-printf 'Commits read: 1111111@%s fffffff@%s\n' "$(date -u -d '-9 days' +%FT%TZ)" "$(date -u -d '-2 days' +%FT%TZ)" >> "$P/o/late.study.md"; : > "$T/gh-calls"; touch "$T/late.t0"
-first=$(python3 "$R/bin/project-learn" list o/late); python3 "$R/bin/project-learn" mark $(echo "$first" | tail -n1 | cut -d' ' -f6-) >/dev/null
+printf 'Commits read: 1111111@%s fffffff@%s\n' "$(date -u -d "@$((NOW - 9 * 86400))" +%FT%TZ)" "$(date -u -d "@$((NOW - 2 * 86400))" +%FT%TZ)" >> "$P/o/late.study.md"; : > "$T/gh-calls"; touch "$T/late.t0"
+first=$(learn list o/late); learn mark $(echo "$first" | tail -n1 | cut -d' ' -f6-) >/dev/null
 check "list: a maintainer's commit on our PR made before the mark and pushed after it is listed; once marked, it isn't listed again, the study recording it" "1 0 1" \
-  "$(echo "$first" | grep -c $'\tcommit\tboss\thttps://github.com/o/late/pull/5/commits/cafe0') $(python3 "$R/bin/project-learn" list o/late | grep -c $'\tcommit\t') $(grep -c '^Commits read: cafe000@' "$P/o/late.study.md")"
+  "$(echo "$first" | grep -c $'\tcommit\tboss\thttps://github.com/o/late/pull/5/commits/cafe0') $(learn list o/late | grep -c $'\tcommit\t') $(grep -c '^Commits read: cafe000@' "$P/o/late.study.md")"
 check "list: a maintainer's follow-up on the default branch made before the mark and pushed after it is listed; once marked, it isn't listed again, the study recording it" "1 0 1" \
-  "$(echo "$first" | grep -c $'\tfollow-up\tboss\thttps://github.com/o/late/commit/f00d0.*changes src/a.ts from #6') $(python3 "$R/bin/project-learn" list o/late | grep -c $'\tfollow-up\t') $(grep -c '^Commits read: .*f00d000@' "$P/o/late.study.md")"
+  "$(echo "$first" | grep -c $'\tfollow-up\tboss\thttps://github.com/o/late/commit/f00d0.*changes src/a.ts from #6') $(learn list o/late | grep -c $'\tfollow-up\t') $(grep -c '^Commits read: .*f00d000@' "$P/o/late.study.md")"
 s=$(grep -o 'repos/o/late/commits?since=[^&]*' "$T/gh-calls" | head -n1 | cut -d= -f2); lag=$(( $(date -d "$lm" +%s) - $(date -d "$s" +%s) >= 7 * 86400 ))
 check "list: the default branch's commits are asked for from at least 7 days before the mark, on GitHub and GitLab" "1 1" "$lag $(grep -c 'repository/commits?since=2026-10-21T00:00:00Z&' "$T/glab-calls.list")"
 check "list: a follow-up touching files of two merged PRs of ours is one item naming both, and one sha on the mark line" "1 1 1" \
@@ -397,14 +400,14 @@ rm "$P/o/late.md" "$P/o/late.study.md"
 # a trial run on copies: the projects folder through the environment, relative, from another directory; mark moves the copy's study
 C="$T/cwd"; mkdir -p "$C/rel/projects/vikejs"; cp "$T/vike.md" "$C/rel/projects/vikejs/vike.md"; printf 'Studied: 2026-10-29\n' > "$C/rel/projects/vikejs/vike.study.md"
 cp "$P/vikejs/vike.study.md" "$T/vike.study.real"
-(cd "$C" && MERGEWORTHY_PROJECTS=rel/projects python3 "$R/bin/project-learn" mark vikejs/vike "$(date -u +%FT%TZ)" >/dev/null 2>&1)
+(cd "$C" && MERGEWORTHY_PROJECTS=rel/projects learn mark vikejs/vike "$(date -u -d "@$NOW" +%FT%TZ)" >/dev/null 2>&1)
 check "mark from another directory with a relative MERGEWORTHY_PROJECTS moves the copy's study, not the real one" "1 1" \
   "$(grep -c '^Learned: ' "$C/rel/projects/vikejs/vike.study.md") $(cmp -s "$P/vikejs/vike.study.md" "$T/vike.study.real" && echo 1)"
 
 # a search that matched more than GitHub returns (it stops at 1000): the list fails rather than treat the rest as nothing
 printf '# o/big\n## Who decides\nboss merges.\n' > "$P/o/big.md"; printf 'Studied: 2026-10-29\n' > "$P/o/big.study.md"
 python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); m["search:o/big"]={"total_count":1500,"items":[]}; m["search:o/big:merged"]={"items":[]}; json.dump(m,open(sys.argv[1],"w"))' "$T/gh.json"
-python3 "$R/bin/project-learn" list o/big >/dev/null 2>"$T/err"; rc=$?
+learn list o/big >/dev/null 2>"$T/err"; rc=$?
 check "list: a search GitHub cuts short (0 of 1500) in every part down to one second fails, saying so, and leaves the mark" "1 1 0" \
   "$rc $(grep -c "counts 1500 items, all updated in one second (GitHub's search stops at 1000)" "$T/err") $(grep -c '^Learned:' "$P/o/big.study.md")"
 rm "$P/o/big.md" "$P/o/big.study.md"
@@ -465,7 +468,6 @@ flaky() { # <path> <answer>...: gh_pages(<path>)'s first page and the waits it s
   PATH="$F:$PATH" PYTHONPATH="$R/hooks" python3 -c 'import math, sys, gh_common; waits = []; gh_common.time.sleep = waits.append; gh_common.time.time = lambda: '"$NOW"'
 try: print(gh_common.gh_pages(sys.argv[1], paginate=False), end=" ")
 finally: print([math.ceil(w) for w in waits], end="")' "$1" 2>"$F/err"; }
-NOW=1800000000 # the clock flaky() freezes, so the resets limits() writes are the same distance away however slowly the process starts
 limits() { echo "{\"resources\": {\"core\": {\"remaining\": $1, \"reset\": $(( NOW + $2 ))}, \"search\": {\"remaining\": $3, \"reset\": $(( NOW + $4 ))}, \"graphql\": {\"remaining\": 5000, \"reset\": 0}}}" > "$F/limits"; }
 limits 5000 3600 30 60
 OK=$'0\t{"n": 1}'
