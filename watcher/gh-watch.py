@@ -1922,11 +1922,12 @@ def agent_jobs_pass():
     except OSError:
         mine = ''
     ready = [(f, j, done) for f, j in agent_jobs.jobs() for done in [agent_jobs.finished(j)] if done and not agent_jobs.reported(f, done[1])]
-    found = agent_jobs.launchers([(f, j, done[0]) for f, j, done in ready if f not in _routed and not j.get('transcript')])
+    # a job another dir's folder holds is never sent here, so its launcher isn't searched for
+    found = agent_jobs.launchers([(f, j, done[0]) for f, j, done in ready
+                                  if not j.get('transcript') and comes_here(j) is not False and agent_jobs.job_id(j) not in _routed])
     for f, j, done in ready:
-        if f not in _routed:
-            _routed[f] = comes_here(j)
-        if _routed[f] is None:
+        here, launch = comes_here(j), agent_jobs.job_id(j)  # a released job's file name comes back with its title
+        if here is None and launch not in _routed:
             try:
                 tr = j.get('transcript') or found.get(f)
                 log = open(tr or '', 'rb').read() if not (mine and j.get('session') == mine) else b''
@@ -1936,8 +1937,9 @@ def agent_jobs_pass():
             # A launcher another live watch dir declares as its session is that dir's alone: its transcript may name this
             # dir's events.log more often (the steward reads the orchestrator's on every tick)
             owner = [d for d in live_dirs() if d != HERE and j.get('session') and read_stripped(os.path.join(d, 'session')) == j['session']]
-            _routed[f] = bool(mine and j.get('session') == mine) or not owner and bool(named) and max(set(named), key=named.count) == HERE
-        if _routed[f] and agent_jobs.claim(f, done[1]) and not agent_jobs.noticed(j.get('transcript') or found.get(f), done[0]):
+            _routed[launch] = bool(mine and j.get('session') == mine) or not owner and bool(named) and max(set(named), key=named.count) == HERE
+        if here is None: here = _routed[launch]
+        if here and agent_jobs.claim(f, done[1]) and not agent_jobs.noticed(j.get('transcript') or found.get(f), done[0]):
             k = shlex.quote(j['key'])
             emit(f"### AGENT DONE {j['key']}: read its result (task_status / its report), then agent-job done {k}")
 

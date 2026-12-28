@@ -848,16 +848,21 @@ task, now = f"Follow {own}/c.brief.md", time.time(); at = time.strftime("%Y-%m-%
 open(agent, "w").write("".join(json.dumps(o) + "\n" for o in ({"type": "user", "timestamp": at, "message": {"role": "user", "content": task}},
                                                               {"type": "assistant", "message": {"content": [{"type": "text", "text": "Done."}]}})))
 os.utime(agent, (now - 300, now - 300))
-def run(here, **serves):  # the pass of a watcher started in here
+def run(here, **serves):  # a pass of the watcher in here
     json.dump({"key": "ad converge", "started": now - 900, "launched": now - 900, "brief": task, "session": "launcher", "transcript": launcher, **serves}, open(job, "w"))
-    m.HERE, m._jobs_at[0], buf = here, 0, io.StringIO(); m._routed.clear()
+    m.HERE, m._jobs_at[0], buf = here, 0, io.StringIO()
     with contextlib.redirect_stdout(buf): m.agent_jobs_pass()
     return buf.getvalue().count("### AGENT DONE ad converge")
 out = [run(other, folder=own), run(other), run(own, folder=own), run(own, folder=own)]
-for f in os.listdir(m.agent_jobs.REPORTED): os.remove(os.path.join(m.agent_jobs.REPORTED, f))
-print(*out, run(other, folder=None)); os.remove(job)
+def relaunched(here, ago, **serves):  # once agent-job done released the job, its title launched again
+    for f in os.listdir(m.agent_jobs.REPORTED): os.remove(os.path.join(m.agent_jobs.REPORTED, f))
+    return run(here, launched=now - ago, **serves)
+out.append(relaunched(other, 890, folder=None))
+mine = os.path.join(logs, "mine.jsonl"); open(mine, "w").write(open(launcher).read().replace(other, own))
+print(*out, "|", *(relaunched(own, 880 - n, folder=wf) for n, wf in enumerate((own, other, own))),
+      "|", *(relaunched(own, 870 - n, folder=None, transcript=tr) for n, tr in enumerate((launcher, mine, launcher)))); os.remove(job)
 ')
-check "AGENT DONE: a job of a folder where no watcher runs gives no event in another task's log, nor does one registered before jobs recorded their folder; a watcher started there later sends it once; a job of no folder goes where its launcher's transcript points" "0 0 1 0 1" "$got"
+check "AGENT DONE: a job of a folder where no watcher runs gives no event in another task's log, nor does one registered before jobs recorded their folder; a watcher started there later sends it once; a job of no folder goes where its launcher's transcript points; in one watcher, each launch of a repeated title is routed by its own folder, or its own launcher" "0 0 1 0 1 | 1 0 1 | 0 1 0" "$got"
 got=$(py '
 s = os.path.expanduser("~/.mergeworthy/work/steward"); out = []
 for m.HERE in (os.path.join(s, "live"), s): out.append(m.comes_here({"folder": s}))
