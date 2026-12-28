@@ -1728,12 +1728,12 @@ def retire_if_done():
     it writes the time to HERE/retired and disables its service, so it doesn't come back after a reboot, or stops its daemon (tick() does
     the same for a HERE/retired that someone else wrote). A reply
     still owed in replies-owed.md keeps it: stop-lint holds a session's turn only for a live watcher's owed lines. So does an unsorted MAINTAINER REVIEW, for the 30 minutes stop-lint gives to sort it, and an open agent
-    job whose brief is in its work folder: its AGENT DONE comes here (agent_jobs_pass)."""
-    repos, wf = repo_lines(HERE), work_folder.task_of(HERE)
+    job that serves its work folder: its AGENT DONE comes here (agent_jobs_pass)."""
+    repos = repo_lines(HERE)
     if (any(repos.values()) or repos and time.time() - os.path.getmtime(os.path.join(HERE, 'repos.txt')) < 3600
             or work_folder.has_open_line(os.path.join(HERE, 'replies-owed.md'), 'done:')
             or any(time.time() - at < 1800 for *_, at in steward.unsorted(HERE))
-            or wf and any(job_folder(j) == wf for _, j in agent_jobs.jobs())):
+            or any(comes_here(j) for _, j in agent_jobs.jobs())):
         return
     threads, gl = read_threads(), gl_watch.threads(THREADS)
     if not threads and not gl:
@@ -1894,18 +1894,26 @@ _jobs_at, _routed = [0], {}
 
 
 def job_folder(j):
-    """The work folder of an agent job's brief: the first path its task names; a path it cites later is another task's."""
+    """The work folder an agent job serves, as pre-agent-dedupe recorded it, or None; for a job registered before it did, the one
+    holding the first path its task names."""
+    if 'folder' in j: return j['folder']
     brief = re.search(r'(?<![\w.~/-])(~?/[^\s`\'"]+)', j.get('brief') or j['key'])
     return brief and work_folder.task_of(os.path.expanduser(brief[1]))
 
 
+def comes_here(j):
+    """Whether HERE is the watch dir of the work folder job j serves; None when it serves none."""
+    wf = job_folder(j)
+    return os.path.realpath(steward.home(wf)) == os.path.realpath(HERE) if wf else None
+
+
 def agent_jobs_pass():
-    """Once a minute: `### AGENT DONE` for each job whose agent finished, once per finish, in the watch dir its work belongs
-    to: a launcher's watch dir in the work folder of the first file its task text names (the brief; the steward's watcher runs
-    in <folder>/live, its briefs sit beside it), else the one whose `session` file names the launcher (one session watches many
-    dirs, so this alone goes to whichever ticks first), else the one whose events.log the launcher's transcript names most (a
-    transcript also names other watchers, in a `ps` listing say). A job an older hook registered without them has its launcher
-    found by agent_jobs.launchers. A finish whose notice already reached the launcher (agent_jobs.noticed) is marked reported with no event."""
+    """Once a minute: `### AGENT DONE` for each job whose agent finished, once per finish, in the watch dir of the work
+    folder it serves (the steward's: <folder>/live) and no other, though no watcher runs there; for a job that serves none, in
+    the one whose `session` file names the launcher (one session watches many dirs, so this alone goes to whichever ticks
+    first), else the one whose events.log the launcher's transcript names most (a transcript also names other watchers, in a
+    `ps` listing say). A job an older hook registered without them has its launcher found by agent_jobs.launchers. A finish
+    whose notice already reached the launcher (agent_jobs.noticed) is marked reported with no event."""
     if time.time() - _jobs_at[0] < 60:
         return
     _jobs_at[0] = time.time()
@@ -1915,14 +1923,10 @@ def agent_jobs_pass():
         mine = ''
     ready = [(f, j, done) for f, j in agent_jobs.jobs() for done in [agent_jobs.finished(j)] if done and not agent_jobs.reported(f, done[1])]
     found = agent_jobs.launchers([(f, j, done[0]) for f, j, done in ready if f not in _routed and not j.get('transcript')])
-    dirs = list(dict.fromkeys(live_dirs() + [HERE]))
     for f, j, done in ready:
         if f not in _routed:
-            wf = job_folder(j)
-            home = [d for d in dirs if wf and work_folder.task_of(d) == wf and j.get('session') and read_stripped(os.path.join(d, 'session')) == j['session']]
-            if home:
-                _routed[f] = HERE in home
-        if f not in _routed:
+            _routed[f] = comes_here(j)
+        if _routed[f] is None:
             try:
                 tr = j.get('transcript') or found.get(f)
                 log = open(tr or '', 'rb').read() if not (mine and j.get('session') == mine) else b''

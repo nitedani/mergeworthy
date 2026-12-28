@@ -836,6 +836,35 @@ os.remove(os.path.join(m.agent_jobs.JOBS, "j1.json"))
 check "retire_if_done: an open agent job whose brief is in the watcher's work folder keeps it, so its AGENT DONE comes here; one whose brief is elsewhere doesn't" "0 1" "$got"
 rm -f "$W/retired"
 
+# AGENT DONE goes to the watch dir of the work folder its job serves; here the launcher's transcript names another task's events.log
+got=$(py '
+import time
+work = os.path.expanduser("~/.mergeworthy/work"); own, other = os.path.join(work, "ad-own"), os.path.join(work, "ad-other")
+logs = os.path.expanduser("~/.claude/projects/-ad")
+for d in (own, other, logs, m.agent_jobs.JOBS): os.makedirs(d, exist_ok=True)
+launcher, agent, job = os.path.join(logs, "launcher.jsonl"), os.path.join(logs, "agent.jsonl"), os.path.join(m.agent_jobs.JOBS, "ad1.json")
+open(launcher, "w").write(json.dumps({"type": "user", "message": {"content": f"tail {other}/events.log"}}) + "\n")
+task, now = f"Follow {own}/c.brief.md", time.time(); at = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(now - 600))
+open(agent, "w").write("".join(json.dumps(o) + "\n" for o in ({"type": "user", "timestamp": at, "message": {"role": "user", "content": task}},
+                                                              {"type": "assistant", "message": {"content": [{"type": "text", "text": "Done."}]}})))
+os.utime(agent, (now - 300, now - 300))
+def run(here, **serves):  # the pass of a watcher started in here
+    json.dump({"key": "ad converge", "started": now - 900, "launched": now - 900, "brief": task, "session": "launcher", "transcript": launcher, **serves}, open(job, "w"))
+    m.HERE, m._jobs_at[0], buf = here, 0, io.StringIO(); m._routed.clear()
+    with contextlib.redirect_stdout(buf): m.agent_jobs_pass()
+    return buf.getvalue().count("### AGENT DONE ad converge")
+out = [run(other, folder=own), run(other), run(own, folder=own), run(own, folder=own)]
+for f in os.listdir(m.agent_jobs.REPORTED): os.remove(os.path.join(m.agent_jobs.REPORTED, f))
+print(*out, run(other, folder=None)); os.remove(job)
+')
+check "AGENT DONE: a job of a folder where no watcher runs gives no event in another task's log, nor does one registered before jobs recorded their folder; a watcher started there later sends it once; a job of no folder goes where its launcher's transcript points" "0 0 1 0 1" "$got"
+got=$(py '
+s = os.path.expanduser("~/.mergeworthy/work/steward"); out = []
+for m.HERE in (os.path.join(s, "live"), s): out.append(m.comes_here({"folder": s}))
+print(*out, m.comes_here({"folder": None}))
+')
+check "the steward's jobs report in its live dir, not in its folder's own" "True False None" "$got"
+
 # Under T3 Code (gh-watch-start wrote t3-thread) a pass's event lines, from any writer, go to that thread as one message; a failed send is retried
 cat > "$T/bin/t3" <<EOF
 #!/bin/sh
