@@ -121,17 +121,17 @@ class Brief:
         named = sorted(md(text))
         self.files = [f for f in named if os.path.isfile(f) and not f.startswith(READ_ONLY)
                       and (f in said or re.search(r'brief|ticket|prompt', own_path(f)))]
-        # the work folder it serves: the one holding the brief it says to follow, else (none, or several) the launcher's, or None
-        followed = [f for f in self.files if f in said]
-        folders = {task_of(f) for f in followed} - {None}
+        # its brief: the files it says to follow, else the one brief it names other than as background
+        briefs = [f for f in self.files if f not in cited(text)]
+        told = [f for f in self.files if f in said] or (briefs if len(briefs) == 1 else [])
+        # the work folder it serves: the one holding its brief, else (none, or several) the launcher's, or None
+        folders = {task_of(f) for f in told} - {None}
         self.folder = folders.pop() if len(folders) == 1 else task_of(cwd or '/')
         # the job's key: the files it names outside ~/.mergeworthy (no project file, installed skill or work folder file is a ticket)
         self.tickets = [f for f in named if not f.startswith(MW)]
         body = {f: open(f, errors='replace').read() for f in self.files}
         self.brief = '\n'.join([text, *body.values()])
-        # what it is told to do: its text and the files it says to follow, else the one brief it names other than as background
-        briefs = [f for f in self.files if f not in cited(text)]
-        self.instructions = '\n'.join([text, *(body[f] for f in followed or (briefs if len(briefs) == 1 else []))])
+        self.instructions = '\n'.join([text, *(body[f] for f in told)])  # what it is told to do
         self.paths = path_set(self.brief)
         self.checkouts = checkouts(self.paths)
         # where the change goes (`work only in <p>`, `implement the fix in <p>`), not a checkout it names for reference

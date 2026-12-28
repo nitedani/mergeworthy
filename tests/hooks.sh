@@ -2964,7 +2964,7 @@ python3 "$R/bin/agent-job" done "$T/jobs/stew-ticket.md" >/dev/null
 # one session watches two work folders, the steward's from <folder>/live: its job goes to the watch dir of the work folder holding the
 # brief it follows, not to whichever dir ticks first nor to a dir a later path cites
 S="$HOME/.mergeworthy/work/stw"; O="$HOME/.mergeworthy/work/other"; mkdir -p "$S/live" "$S/drafts" "$O"; echo "$S th" > "$HOME/.mergeworthy/steward"
-echo 'Do it.' | tee "$S/drafts/stw-brief.md" > "$O/oth-brief.md"
+echo 'Do it.' | tee "$S/drafts/stw-brief.md" "$O/full-brief.md" > "$O/oth-brief.md"
 for d in "$S/live" "$O"; do echo orch > "$d/session"; echo $$ > "$d/gh-watch.pid"; printf '%s\n' "$d" >> "$HOME/.claude/gh-watch-dirs.txt"; done
 job() { reg "$1"; child_log "$JD/$2.jsonl" "$1" 5 text
   python3 -c 'import glob,json,os,sys,time; [json.dump({**json.load(open(f)), "started": time.time() - 3600, "launched": time.time() - 3600}, open(f + ".n", "w")) or os.replace(f + ".n", f) for f in glob.glob(os.path.expanduser("~/.claude/agent-jobs/*")) if sys.argv[1] in open(f).read()]' "$2"; }
@@ -2972,9 +2972,11 @@ job "stw-brief: follow $S/drafts/stw-brief.md exactly" stw-brief
 check "a job whose brief sits beside the steward's live watcher is reported there only, though another dir of its session ticks first" "0 1" "$(WJ="$O" done_events | grep -c stw-brief) $(WJ="$S/live" done_events | grep -c stw-brief)"
 job "oth-brief: follow $O/oth-brief.md, citing $S/live/events.log" oth-brief
 check "a path the task cites after its brief doesn't take the job from the brief's work folder" "0 1" "$(WJ="$S/live" done_events | grep -c oth-brief) $(WJ="$O" done_events | grep -c oth-brief)"
+job "Your full brief is the file $O/full-brief.md: read it first and follow it exactly" full-brief
+check "a job whose launch names its brief without a follow right before it is reported in that brief's work folder" "0 1" "$(WJ="$S/live" done_events | grep -c 'Your full brief') $(WJ="$O" done_events | grep -c 'Your full brief')"
 job "out-brief: follow $T/jobs/out-brief.md, citing $O/events.log" out-brief
 check "a brief outside every watched work folder leaves the job to the session rule, not to a dir a later path cites" "1 0" "$(WJ="$S/live" done_events | grep -c out-brief) $(WJ="$O" done_events | grep -c out-brief)"
-rm $(grep -l -e stw-brief -e oth-brief -e out-brief "$HOME"/.claude/agent-jobs/*) "$S/live/gh-watch.pid" "$O/gh-watch.pid" "$HOME/.mergeworthy/steward"
+rm $(grep -l -e stw-brief -e oth-brief -e full-brief -e out-brief "$HOME"/.claude/agent-jobs/*) "$S/live/gh-watch.pid" "$O/gh-watch.pid" "$HOME/.mergeworthy/steward"
 check "stop-lint passes once every finished job is released" 0 "$(sj orch)"
 reg "Execute $T/jobs/routed-ticket.md exactly"; child_log "$JD/routed.jsonl" "Execute $T/jobs/routed-ticket.md exactly" 5 text
 python3 -c 'import glob,json,os,time; [json.dump({**json.load(open(f)), "started": time.time() - 3600, "launched": time.time() - 3600}, open(f, "w")) for f in glob.glob(os.path.expanduser("~/.claude/agent-jobs/*")) if "routed-ticket" in open(f).read()]'
@@ -7320,8 +7322,8 @@ git -C "$T/ltr" worktree add -q -b lt3 "$LA/wt"; LAQ=$(own_approach); (cd "$LA/w
 printf 'You implement the frames in %s.\nApproach: %s (unchanged: a test fixture)\n' "$LA/wt" "$LAQ" > "$LA/build.prompt.md"
 printf '%s\n' "$LTB" > "$LB/build.prompt.md"; printf 'Read the patch.\n' > "$LA/read.prompt.md"
 check "an implementer builds the change of the prompt it follows, or of the one prompt it names, not that of a prompt it cites, whichever sorts first" \
-  "0 lt-b:lt-b/wt lt-b:lt-b/wt|0 lt-a:lt-a/wt lt-a:lt-a/wt|0 None:lt-b/wt None:lt-b/wt" \
-  "$(ltr "$T" "Follow $LB/build.prompt.md. Compare it with $LA/build.prompt.md" implementation)|$(ltr "$T" "Follow $LA/build.prompt.md. Do not follow $LB/build.prompt.md" implementation)|$(ltr "$T" "Topic: the room. Its file: $LB/build.prompt.md" implementation)"
+  "0 lt-b:lt-b/wt lt-b:lt-b/wt|0 lt-a:lt-a/wt lt-a:lt-a/wt|0 lt-b:lt-b/wt lt-b:lt-b/wt|0 lt-b:lt-b/wt lt-b:lt-b/wt" \
+  "$(ltr "$T" "Follow $LB/build.prompt.md. Compare it with $LA/build.prompt.md" implementation)|$(ltr "$T" "Follow $LA/build.prompt.md. Do not follow $LB/build.prompt.md" implementation)|$(ltr "$T" "Topic: the room. Its file: $LB/build.prompt.md" implementation)|$(ltr "$T" "Your full brief is the file $LB/build.prompt.md: read it first and follow it exactly" implementation)"
 r=$(lt "$T" "Follow $LB/build.prompt.md" implementation); mv "$LB/build.prompt.md" "$T/moved.md"
 check "a job keeps the folder and worktrees its launch was admitted with, though its brief is gone when it registers" "0 lt-b:lt-b/wt lt-b:lt-b/wt" "$(ltf "$r")"
 mv "$T/moved.md" "$LB/build.prompt.md"
@@ -7338,9 +7340,9 @@ check "a brief quoting its own task's decisions passes, though it names another 
   "$(lt "$T" "Follow $LA/quoted.md. Background: $LB/other.prompt.md") $(lt "$T" "Follow $LA/quoted.md. Change no repository; read $LB/wt" general) $(lt "$T" "Follow $LA/quoted.md. Read $LB/wt" review) $(lt "$T" "Follow $LA/quoted.md. Do not follow $LB/other.prompt.md") $(lt "$LB/wt" "Follow $LA/quoted.md" design)"
 check "BLOCK: one leaving out its own task's decision, printed whole, and none of the other task's; one that follows no brief owes its launcher's folder's" "2 1 0 2 1" \
   "$(lt "$T" "Follow $LA/own.md. Background: $LB/other.prompt.md" review) $(grep -cxF "$LONG" "$T/err") $(grep -c ternaries "$T/err") $(lt "$LB/wt" "Review the frames" review) $(grep -cx 'No ternaries in the room code' "$T/err")"
-printf '%s\n' "$LONG" > "$LB/quoted.prompt.md"
-check "BLOCK: a decision quoted only in a prompt the launch says not to follow, or cites as background, is missing; in the one prompt it names, it counts" "2 2 0" \
-  "$(lt "$T" "Follow $LA/own.md. Do not follow $LB/quoted.prompt.md" review) $(lt "$T" "Follow $LA/own.md. Background: $LB/quoted.prompt.md" review) $(lt "$LA" "Topic: the frames. Its file: $LB/quoted.prompt.md" review)"
+printf '%s\n' "$LONG" > "$LA/quoted.prompt.md"; printf 'Draw the frames.\n' > "$LA/bare.prompt.md"
+check "BLOCK: a decision quoted only in a prompt the launch says not to follow, or cites as background, is missing; in the one prompt it names, it counts, and that prompt owes it wherever the launch comes from" "2 2 0 2 1" \
+  "$(lt "$T" "Follow $LA/own.md. Do not follow $LA/quoted.prompt.md" review) $(lt "$T" "Follow $LA/own.md. Background: $LA/quoted.prompt.md" review) $(lt "$LB" "Topic: the frames. Its file: $LA/quoted.prompt.md" review) $(lt "$T" "Your full brief is the file $LA/bare.prompt.md: read it first and follow it exactly" review) $(grep -cxF "$LONG" "$T/err")"
 (cd "$LB/wt" && CLAUDE_CODE_SESSION_ID=other exec sleep 120) & LPID=$!; sleep 0.2
 printf 'No ternaries in the room code.\n' > "$LB/impl.md"
 check "BLOCK: an implementer into a worktree another session's process works in; one given a fresh copy passes, and so does a launch of any other role, or none, that only reads that worktree" "2 1 0 0 0 0" \
