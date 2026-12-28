@@ -3,7 +3,7 @@
 With the argument `register` it runs as the PostToolUse hook: only a launch that ran is registered, so one another hook blocked leaves no job.
 The PreToolUse call decides; the PostToolUse call only records what ran and makes no admission check (a failure writing its
 records still fails it). An admitted launch leaves its decision as a pending record in agent_jobs.LAUNCHED (when it was let
-through, its key, task, role, worktrees, tool_use_id, launcher transcript, session, `refresh` and the `memory` brief it
+through, its key, task, role, worktrees, `folder` and `writes` (launch.Brief), tool_use_id, launcher transcript, session, `refresh` and the `memory` brief it
 follows, an implementer's `approach` and a review round's `heads`), which the PostToolUse call turns into the job.
 One agent per job: a launch is registered under its job key (the ticket files its prompt names, and its title). A second launch
 of the same key is blocked until `agent-job done <key>` releases the job, or for OPEN (a day); a task that contains or is contained
@@ -37,7 +37,7 @@ if register and 'parent_not_active' in json.dumps(req.response or ''):
     sys.exit(0)
 if register and req.failed:  # a launch that failed for another reason started nothing to register
     sys.exit(0)
-L = launch.Brief(req.text)
+L = launch.Brief(req.text, req.cwd)
 brief = L.brief  # every rule below reads the brief; the files it only names (project notes, installed skills) are read, so their history SHAs pin nothing
 paths = L.paths
 # A gate review (names a review output `.out` and CLEAN) starts only with its output named after its draft and on drafts that passed post-lint in their current form, and once
@@ -69,12 +69,11 @@ def brief_approach(strict=True):
             refused()
         return None
     path = m[1] or m[2] or m[3] or m[4]
-    named = {top: c for top in L.checkouts if (c := change.bound_change(top))}
-    if id := change.change_of(path, named.values()):
+    if id := L.change:
         why = re.search(r'\(unchanged:\s*([^)]*\S)\s*\)', m[5])
         return id, change.newest(id, 'approach')[2], why[1] if why else ''
     if strict:
-        newest = [f'{top}: {row[1]}' for top, c in named.items() if (row := change.newest(c, 'approach'))]
+        newest = [f'{top}: {row[1]}' for top, c in L.changes.items() if (row := change.newest(c, 'approach'))]
         sys.stderr.write(f"BLOCKED: {path} is not the newest `pr-steps approach` record of a checkout this brief names "
                          + (f"(newest: {'; '.join(newest)})" if newest else "(no checkout this brief names has a record)")
                          + ": name the newest one, or record this one in the PR branch's checkout (mergeworthy:pull-request step 5)\n")
@@ -120,6 +119,7 @@ class Kinds:
         self.seat = bool(fan) and fan[1] not in ('finality step 2', 'converge §Running the agents')  # one opinion per provider
         self.writer = req.role not in READERS
 k = Kinds(req, brief)
+writes = L.writes if k.builds and k.writer and not req.fresh_copy else []  # the shared worktrees this launch may change
 drivers = req.drivers or {'antigravity' if os.environ.get('MERGEWORTHY_HOST') == 'antigravity' else 'claudeAgent'}
 cur_drv = next(iter(sorted(drivers)), '')
 def is_refresh(r):
@@ -147,7 +147,8 @@ def register_launch():
             approach = (rec['approach'] if 'approach' in rec else brief_approach(strict=False)) if k.builds else None
             # TODO: remove on 2027-01-22: a launch admitted before changes had ids holds the path of its record, approach.<old_id>
             if approach: approach = [os.path.basename(approach[0]).removeprefix('approach.'), approach[1]]
-            json.dump({'key': key, 'started': time.time(), 'launched': launched, 'brief': req.task, 'role': req.role, 'worktrees': L.worktrees, 'refresh': bool(ran_memory),
+            json.dump({'key': key, 'started': time.time(), 'launched': launched, 'brief': req.task, 'role': req.role, 'worktrees': L.worktrees,
+                       'folder': rec.get('folder', L.folder), 'writes': rec.get('writes', writes), 'refresh': bool(ran_memory),
                        'run': (t3_tasks.result(req.response) or {}).get('childRunId'),
                        'driver': cur_drv, 'session': req.session, 'transcript': req.transcript, 'handle': agent_jobs.handle(req.response),
                        'approach': approach and approach[0]}, open(job_file, 'w'))
@@ -641,7 +642,7 @@ if k.fanout_kind == 'finality step 3' and req.t3 and cur_drv and re.search(r'\bb
                 break
 admit()
 if not blocked:
-    os.makedirs(agent_jobs.LAUNCHED, exist_ok=True); json.dump({'launched': time.time(), 'key': key, 'task': req.task, 'role': req.role, 'driver': cur_drv, 'worktrees': L.worktrees, 'tool_use_id': req.tool_use_id,
+    os.makedirs(agent_jobs.LAUNCHED, exist_ok=True); json.dump({'launched': time.time(), 'key': key, 'task': req.task, 'role': req.role, 'driver': cur_drv, 'worktrees': L.worktrees, 'folder': L.folder, 'writes': writes, 'tool_use_id': req.tool_use_id,
                                                            'transcript': req.transcript, 'session': req.session, 'refresh': bool(k.refresh), 'memory': k.refresh,
                                                            **({'approach': list(approach[:2])} if approach else {}),
                                                            **({'heads': round_heads()[1]} if k.review and not k.post_review else {})}, open(pre, 'w'))

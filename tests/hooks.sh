@@ -7280,5 +7280,40 @@ r404_msg=$(grep -c 'against base-pr' "$T/g404.err")
 rm -rf "$HOME/.mergeworthy/work/t404" "$HOME/.mergeworthy/projects/o403" "$FX/pr_view_current"
 check "#403 CI-only jobs (leave to CI + CI-only:) skipped while normal jobs stay gated; #404 pr-steps gates checks Hot paths against stacked PR base" "1 1 0 0 1 1" \
   "$r403 $r404_ok $r404_blk $r404_msg"
+# ---------- a launch's one task and what it writes: two tasks' work folders, the second one's worktree on a recorded change ----------
+LA="$HOME/.mergeworthy/work/lt-a"; LB="$HOME/.mergeworthy/work/lt-b"; mkdir -p "$LA" "$LB"
+git init -q -b main "$T/ltr"; git -C "$T/ltr" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a; git -C "$T/ltr" worktree add -q -b lt "$LB/wt"
+LAP=$(own_approach); (cd "$LB/wt" && bash "$R/bin/pr-steps" approach "$LAP" >/dev/null)
+printf 'Draw the frames.\n' > "$LA/own.md"; printf 'Fix the room.\n' > "$LB/other.prompt.md"
+lt() { # cwd task [role] [isolation]: the launch's exit code; $T/lt.json keeps its input
+  python3 -c 'import json,sys; c,t,r,i=sys.argv[1:]; print(json.dumps({"tool_name":"mcp__t3-code__delegate_task","cwd":c,"session_id":"lt","tool_input":{"task":t,"title":"lt-launch",**({"role":r} if r else {}),**({"isolation":i} if i else {})}}))' \
+    "$1" "$2" "${3:-}" "${4:-}" > "$T/lt.json"; python3 "$R/hooks/pre-agent-dedupe.py" < "$T/lt.json" 2>"$T/err"; echo $?; }
+ltf() { # the same launch, registered: its pending record's folder and writes, then its job's, each path below the work root
+  python3 - "$R/hooks" "$T/lt.json" <<'EOF2'
+import json, os, subprocess, sys
+sys.path.insert(0, sys.argv[1]); import agent_jobs, work_folder
+def rec(d):
+    f, = (p for n in os.listdir(d) for p in [os.path.join(d, n)] if json.load(open(p))["key"].endswith("lt-launch"))
+    r = json.load(open(f)); below = lambda p: os.path.relpath(p, os.path.realpath(work_folder.ROOT))
+    return f"{r['folder'] and below(r['folder'])}:{','.join(map(below, r['writes']))}"
+pre = subprocess.run(['python3', os.path.join(sys.argv[1], 'pre-agent-dedupe.py')], stdin=open(sys.argv[2]), stderr=open(os.devnull, 'w')).returncode
+out = [str(pre), rec(agent_jobs.LAUNCHED)]
+subprocess.run(['python3', os.path.join(sys.argv[1], 'pre-agent-dedupe.py'), 'register'], stdin=open(sys.argv[2]), check=True)
+print(*out, rec(agent_jobs.JOBS))
+EOF2
+  python3 "$R/bin/agent-job" done 'lt-launch' >/dev/null; }
+ltr() { lt "$@" >/dev/null; ltf; }
+LTB="You implement the fix in $LB/wt."$'\n'"Approach: $LAP (unchanged: a test fixture)"
+check "a launch serves the folder of the brief it says to follow, whatever prompt, worktree or brief of another task it names or its launcher's cwd; the pending record and the job say so" \
+  "0 lt-a: lt-a:|0 lt-a: lt-a:|0 lt-a: lt-a:|0 lt-a: lt-a:" \
+  "$(ltr "$T" "Follow $LA/own.md. Background: $LB/other.prompt.md" review)|$(ltr "$T" "Follow $LA/own.md. Read the code in $LB/wt" review)|$(ltr "$T" "Follow $LA/own.md. Do not follow $LB/other.prompt.md" review)|$(ltr "$LB/wt" "Follow $LA/own.md" review)"
+check "one that follows no brief, or briefs of two tasks, serves its launcher's folder, or none" "0 lt-b: lt-b:|0 lt-a: lt-a:|0 None: None:" \
+  "$(ltr "$LB/wt" "Review the frames" review)|$(ltr "$LA" "Follow $LA/own.md. Follow $LB/other.prompt.md" review)|$(ltr "$T" "Do not follow $LB/other.prompt.md" review)"
+check "an implementer writes the worktree on the change its Approach line builds; one given a fresh copy, and a design or review launch naming that worktree and approach, write none" \
+  "0 lt-b:lt-b/wt lt-b:lt-b/wt|0 lt-b: lt-b:|0 lt-b: lt-b:|0 lt-b: lt-b:" \
+  "$(ltr "$LB" "$LTB" implementation)|$(ltr "$LB" "$LTB" implementation worktree)|$(ltr "$LB" "Design on $LB/wt."$'\n'"Approach: $LAP" design)|$(ltr "$LB" "$LTB" review)"
+git -C "$T/ltr" worktree add -q -b lt2 "$LB/wt2"
+check "it writes no other worktree its brief names for reference" "0 lt-b:lt-b/wt lt-b:lt-b/wt" "$(ltr "$LB" "$LTB"$'\n'"Compare with $LB/wt2." implementation)"
+rm -rf "$LA" "$LB"
 rm -rf "$T"
 echo "failures: $fails"; [ "$fails" = 0 ]

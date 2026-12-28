@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The jobs pre-agent-dedupe registered (~/.claude/agent-jobs, one JSON file each: key, started, and the task, role, the linked
-worktrees its brief names, the launcher's session and transcript, and the handle the platform returned for its agent) and whether
+worktrees its brief names, the work folder it serves and the worktrees it may change (launch.Brief), the launcher's session and transcript, and the handle the platform returned for its agent) and whether
 each one's agent has finished. T3's notices miss a run that ended interrupted or failed and was revived, or that wrote its report
 without a final message, so the agent's own transcript decides: the one its handle names, or, for a job registered without one,
 the earliest-started one under ~/.claude/projects or ~/.codex/sessions that started at or after the launch and whose first prompt

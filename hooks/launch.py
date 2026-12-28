@@ -2,8 +2,9 @@
 """A launch (Agent, Task, delegate_task, t3_thread_launch) parsed once: what the hook reads of its input (Request), and its
 brief, what the agent is told (the launch's own text plus each file it executes: one it says to follow, execute or do, or whose
 path names it a brief, ticket or prompt; never an installed skill or a project file), the other .md files it names, the
-checkouts its brief names, and those it says it works in."""
-import hashlib, json, os, re
+checkouts its brief names, those it says it works in, the work folder it serves and the linked worktrees it may change."""
+import functools, hashlib, json, os, re
+import change
 from shellcmd import transcript
 from t3_tasks import driver, here, under_t3
 from work_folder import git_top, task_of
@@ -102,10 +103,11 @@ class Request:
         # a call that failed (PostToolUseFailure, as T3 returns a refused launch: an MCP error) has its error instead of a response
         self.tool_use_id, self.response = d.get('tool_use_id'), d.get('tool_response') or d.get('error')
         self.failed = d.get('hook_event_name') == 'PostToolUseFailure'
+        self.fresh_copy = ti.get('isolation') == 'worktree'  # T3 or Claude Code gives the agent a checkout of its own
 
 
 class Brief:
-    def __init__(self, text):
+    def __init__(self, text, cwd=''):
         self.text = text
         md = lambda s: {os.path.abspath(os.path.expanduser(m)) for m in re.findall(MD, s)}
         said = bound(text, 'follow|execute|do')
@@ -113,6 +115,9 @@ class Brief:
         self.files = [f for f in named if os.path.isfile(f) and not f.startswith(READ_ONLY)
                       and (f in said or re.search(r'brief|ticket|prompt', own_path(f)))]
         self.refs = [f for f in named if f not in self.files]
+        # the work folder it serves: the one holding the brief it says to follow, else (none, or several) the launcher's, or None
+        followed = {task_of(f) for f in self.files if f in said} - {None}
+        self.folder = followed.pop() if len(followed) == 1 else task_of(cwd or '/')
         # the job's key: the files it names outside ~/.mergeworthy (no project file, installed skill or work folder file is a ticket)
         self.tickets = [f for f in named if not f.startswith(MW)]
         self.brief = text + '\n' + '\n'.join(open(f, errors='replace').read() for f in self.files)
@@ -122,6 +127,22 @@ class Brief:
         self.targets = checkouts(bound(self.brief, r'implement|work|edit|build|fix|in the checkout'))
         self.worktrees = [c for c in self.checkouts if os.path.isfile(os.path.join(c, '.git'))]
         self.approach = APPROACH.search(self.brief)
+
+    @functools.cached_property
+    def changes(self):
+        """{checkout its brief names: the change that checkout works on}."""
+        return {top: c for top in self.checkouts if (c := change.bound_change(top))}
+
+    @functools.cached_property
+    def change(self):
+        """The change whose newest approach its `Approach:` line names, or ''."""
+        m = self.approach
+        return change.change_of(m[1] or m[2] or m[3] or m[4], self.changes.values()) if m else ''
+
+    @functools.cached_property
+    def writes(self):
+        """The linked worktrees its brief names that work on the change it builds."""
+        return [w for w in self.worktrees if self.change and self.changes.get(w) == self.change]
 
 
 def parse(ti):
