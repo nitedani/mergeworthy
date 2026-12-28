@@ -1818,7 +1818,7 @@ def stop_watcher():
     supervisor = os.environ.get('GH_WATCH_SUPERVISOR', '')  # set by the unit or the launchd agent gh-watch-start wrote
     if supervisor == 'systemd':
         unit = 'gh-watch@' + subprocess.run(['systemd-escape', '--path', HERE], capture_output=True, text=True).stdout.strip() + '.service'
-        subprocess.run(['systemctl', '--user', 'disable', '--now', unit])
+        subprocess.run(['systemctl', '--user', '--quiet', 'disable', '--now', unit])
         return
     label = os.environ.get('XPC_SERVICE_NAME', '')
     if supervisor == 'launchd':
