@@ -714,23 +714,34 @@ def handle_comment(state, repo, key, kind, cid, upd, login, url, body, extra='',
 
 
 SLOPZERO = '<!-- slopzero-review -->'
-SLOPZERO_FINDING = re.compile(r'<strong>(.*?)</strong><br>(?:.*?title="([a-z0-9-]+)">([^<]+)</a>)?')  # one on the whole PR names no file
+SLOPZERO_ROW = re.compile(r'<strong>(.*?)</strong><br>(.*)')
+SLOPZERO_PLACE = re.compile(r'title="([a-z0-9-]+)">([^<]+)</a>')
 
 
 def slopzero_review(state, key, cid, upd, login, url, body):
     """slopzero lists its findings in one PR comment it rewrites after each push: an event and an owed line for the findings its last
-    version didn't have. A finding is its rule, file and headline without the numbers, which move with every push."""
+    version didn't have. A row links each place its headline holds at: a finding is a rule, file and headline with its number of links,
+    without the lines and the headline's counts, which move with every push; a number in <code> is the code's own."""
     found = {}
-    for headline, rule, place in SLOPZERO_FINDING.findall(body):
+    for headline, rest in SLOPZERO_ROW.findall(body):
         text = html.unescape(re.sub(r'<[^>]+>', '', headline))
-        found[re.sub(r'\d+', '', f"{rule} {place} {text}")] = f"{place} ({rule}): {text}" if place else text
+        same = re.sub(r'(<code>.*?</code>)|\b\d+(?:[.,]\d+)*\b', r'\1', headline)
+        for rule, place in SLOPZERO_PLACE.findall(rest) or [('', '')]:  # one on the whole PR links no file
+            found.setdefault(f"{rule} {re.sub(r':[0-9]+$', '', place)} {same}", []).append((rule, place, text))
     seen = state.setdefault('slopzero', {})
-    new = [line for k, line in found.items() if k not in seen.get(str(cid), [])]
-    seen[str(cid)] = list(found)
+    was = seen.get(str(cid), {})
+    seen[str(cid)] = {k: len(links) for k, links in found.items()}
+    new = {k: len(links) - was.get(k, 0) for k, links in found.items() if len(links) > was.get(k, 0)}
     if not new or before_seed(upd):
         return
-    count = f"{len(new)} new slopzero finding{'s' if len(new) > 1 else ''}"
-    emit(f"### {key} comment {cid} by {login} {upd} {url} {count}\n" + '\n'.join('    ' + l for l in new) + '\n')
+    lines = []
+    for k, n in new.items():
+        rule, _, text = found[k][0]
+        places = ', '.join(place for _, place, _ in found[k])
+        lines.append((f"{places} ({rule}): {text}" if rule else text) + (f" ({n} of {len(found[k])} new)" if k in was else ''))
+    total = sum(new.values())
+    count = f"{total} new slopzero finding{'s' if total > 1 else ''}"
+    emit(f"### {key} comment {cid} by {login} {upd} {url} {count}\n" + '\n'.join('    ' + l for l in lines) + '\n')
     append_owed(f"{key} comment {cid}@{upd} by {login} {url} — {count}")  # the time makes each version's line its own
 
 
