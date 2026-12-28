@@ -3,7 +3,7 @@
 
 - The comments the agent answers (mergeworthy:reply), new or edited, each with an :eyes: reaction: a maintainer's
   (write access) on a thread in threads.txt, the threads the agent opened or posted in; and yours with /ai or /agent, on any thread
-  (your events feed; one watch dir gets each, see main_dir). Nothing else.
+  (your events feed; one watch dir gets each, see main_dir). On your own PR, also a review bot's inline findings and each new finding in slopzero's comment (slopzero_review). Nothing else.
 - `owner/repo all` in repos.txt: the repo's new issues and PRs (`### NEW ISSUE`, `### NEW PR`), and every thread that moves joins threads.txt (moved_thread).
 - Your "/agent ..." comments on threads no watch dir lists, found in the watched repos' recent comments (search as a backup) and sent to one dir (see agent_command): `### AGENT COMMAND`.
 - MAINTAINER REVIEW: a maintainer's review (not a bare approval) on your PR, sent to the steward's dir while its watcher runs: every defect it names is sorted.
@@ -29,7 +29,7 @@ and scans overlap by 10 minutes. A failed API call is a note, and a WATCH ERROR 
 ago or more (fail; the count is in gh-watch-failing.json, shared by every process reading the dir); a failed thread read doesn't
 advance that thread's scan position.
 """
-import contextlib, datetime, fcntl, hashlib, http.client, json, os, re, subprocess, sys, threading, time, urllib.parse
+import contextlib, datetime, fcntl, hashlib, html, http.client, json, os, re, subprocess, sys, threading, time, urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # a watch dir runs this through a link
 sys.path.insert(1, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), 'hooks'))
@@ -634,7 +634,7 @@ def note_assoc(state, repo, u, assoc):
 
 def answerable(u, body, agent_hashes, kind='comment', own=False):
     """mergeworthy:reply §Which comments. On a thread the agent opened (own), what a person would answer on their own PR:
-    every human's comment, and a review bot's inline finding (its summaries ask nothing). On a thread it only posted
+    every human's comment, and a review bot's inline finding (its summaries ask nothing; slopzero's is read by slopzero_review). On a thread it only posted
     in: a maintainer's comment or the user's. The user's /ai calls elsewhere go through ai_call_elsewhere."""
     if own and kind == 'review-comment' and is_bot(u):
         return True
@@ -711,6 +711,48 @@ def handle_comment(state, repo, key, kind, cid, upd, login, url, body, extra='',
         emit(f"### ACK {key} {cid}: an acknowledgement answers your last open proposal in that thread or PR; apply it now (mergeworthy:reply §Kinds of comment)")
     if not ONCE and kind != 'review' and not steward.quiet(HERE):  # GitHub has no reactions on a review
         (react or react_eyes)(repo, kind, cid)
+
+
+SLOPZERO = '<!-- slopzero-review -->'
+SLOPZERO_ROW = re.compile(r'<strong>(.*?)</strong><br>(.*)')
+SLOPZERO_PLACE = re.compile(r'<a href="([^"]+)" title="([a-z0-9-]+)">([^<]+)</a>')
+
+
+def slopzero_file(url, label):
+    """The file a slopzero link points at, the same at every revision and line: a link into the PR's diff holds its path's sha256, one to
+    a blob the path. The label is only for reading: slopzero lengthens it when two files share a name."""
+    if diff := re.search(r'/files#diff-([0-9a-f]{64})', url):
+        return diff[1]
+    if blob := re.search(r'/blob/[^/]+/([^#]+)', url):
+        return hashlib.sha256(urllib.parse.unquote(blob[1]).encode()).hexdigest()
+    return re.sub(r':[0-9]+$', '', label)
+
+
+def slopzero_review(state, key, cid, upd, login, url, body):
+    """slopzero lists its findings in one PR comment it rewrites after each push: an event and an owed line for the findings its last
+    version didn't have. A row links each place its headline holds at: a finding is a rule, file and headline with its number of links,
+    without the lines and the headline's counts, which move with every push; a number in <code> is the code's own."""
+    found = {}
+    for headline, rest in SLOPZERO_ROW.findall(body):
+        text = html.unescape(re.sub(r'<[^>]+>', '', headline))
+        same = re.sub(r'(<code>.*?</code>)|\b\d+(?:[.,]\d+)*\b', r'\1', headline)
+        for link, rule, place in SLOPZERO_PLACE.findall(rest) or [('', '', '')]:  # one on the whole PR links no file
+            found.setdefault(f"{rule} {slopzero_file(link, place)} {same}", []).append((rule, place, text))
+    seen = state.setdefault('slopzero', {})
+    was = seen.get(str(cid), {})
+    seen[str(cid)] = {k: len(links) for k, links in found.items()}
+    new = {k: len(links) - was.get(k, 0) for k, links in found.items() if len(links) > was.get(k, 0)}
+    if not new or before_seed(upd):
+        return
+    lines = []
+    for k, n in new.items():
+        rule, _, text = found[k][0]
+        places = ', '.join(place for _, place, _ in found[k])
+        lines.append((f"{places} ({rule}): {text}" if rule else text) + (f" ({n} of {len(found[k])} new)" if k in was else ''))
+    total = sum(new.values())
+    count = f"{total} new slopzero finding{'s' if total > 1 else ''}"
+    emit(f"### {key} comment {cid} by {login} {upd} {url} {count}\n" + '\n'.join('    ' + l for l in lines) + '\n')
+    append_owed(f"{key} comment {cid}@{upd} by {login} {url} — {count}")  # the time makes each version's line its own
 
 
 def watch_dirs():
@@ -1194,10 +1236,12 @@ def scan(state, jobs):
                         emit_dependents(key)
                 if mine != 'pending':
                     state['prs'][key] = pr_state
+            ci_ended = False
             if red is not None and key not in waits:  # unsaved: once threads.txt lists it, a red is news
                 prev_red = state['ci'].get(key, [])
                 was_pending = state.setdefault('ci_pending', {}).get(key, False)
                 is_pend, has_checks = ci_pending or (False, False)
+                ci_ended = was_pending and not is_pend
                 if red != prev_red and (key in state['ci'] or not SEED):  # red already when a seeding round first reads it
                     emit(f"### CI {key}: red={red}: fix it, or if it is not this PR's doing, say why on the PR now with the evidence (mergeworthy:reply §Events)" if red else f"### CI {key}: no longer red")
                 elif not red and not is_pend and has_checks and was_pending and not SEED:
@@ -1210,7 +1254,9 @@ def scan(state, jobs):
                 note_assoc(state, repo, user, user.get('assoc'))
                 if is_pr and pr_state:
                     note_refactor_ask(repo, key, user, url, body, upd, pr_state['head'])
-                if answerable(user, body, agent_hashes, kind, own=is_own(author) or repo_lines(HERE).get(repo)):
+                if kind == 'comment' and is_bot(user) and body.startswith(SLOPZERO) and is_own(author):
+                    slopzero_review(state, key, cid, upd, user['login'], url, body)
+                elif answerable(user, body, agent_hashes, kind, own=is_own(author) or repo_lines(HERE).get(repo)):
                     handle_comment(state, repo, key, kind, cid, upd, user['login'], url, body, extra)
                 maintainer_review(key, author, kind, cid, user, url, extra, upd)
             for r in last['renames'] if last and is_pr and is_own(author) else ():
@@ -1221,6 +1267,8 @@ def scan(state, jobs):
             worked(key)
             if full:
                 s['full'] = now
+            elif ci_ended:  # a CI job may have edited its comment, which moves nothing else: the next look reads the lists
+                s['full'] = 0
             read.append((repo, num, full))
             s['next'] = now + spread(key, CHECK[thread_kind(state, key, now)])
     for key, last, events in pings:  # after every thread's activity is noted: someone busy in another thread is mid-review
