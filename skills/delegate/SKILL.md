@@ -50,15 +50,15 @@ The classes are capability tiers, never pinned versions: **frontier** is a provi
 
 ### Reviewers
 
-Every independent check (review, verifier, shape pass, cold read, fresh reader) picks its reviewer in order, retrying each time — an earlier limit or "unavailable" note is no check (accounts rotate):
+Every independent check (review, verifier, shape pass, cold read, fresh reader) picks its reviewer in order, retrying despite earlier limits or "unavailable" notes (never filter refusals):
 - **First, another company's model (Codex first):** its default model, at the chosen effort (high; medium for a verifier or short reply). In T3 Code, one `delegate_task` per reviewer, role `review`, `providerInstanceId` and effort from `orchestrator_capabilities`:
    ```json
    {"task": "Follow <prompt file>; output to <out>", "role": "review", "target": {"providerInstanceId": "<id>", "options": {"<its effort option>": "<effort>"}}, "clientRequestId": "<loop>-r<N>"}
    ```
    Elsewhere, a Codex reviewer: `codex exec -c model_reasoning_effort=<effort> --sandbox danger-full-access --skip-git-repo-check -o <out> "$(cat <prompt file>)" < /dev/null`; a Claude reviewer: `claude -p --effort <effort> --permission-mode bypassPermissions < <prompt file> > <out>`.
-- **Else, a flagship on first-party Claude (`claudeAgent`, never a plain instance),** same prompt, effort and `Fallback: <what failed>`, when Codex fails (credits, limits, errors, timeout); from Antigravity, review on Antigravity only after Codex and first-party Claude both failed (named in `Fallback:`). Even a partial finished report counts against §Review rounds; its company runs the next round, except after a fallback (below).
+- **Else, a flagship on first-party Claude (`claudeAgent`, never a plain instance),** same prompt, effort and `Fallback: <what failed>`, when Codex fails (credits, limits, errors, timeout, its content filter: that PR stays on Claude); from Antigravity, review on Antigravity only after Codex and first-party Claude both failed (named in `Fallback:`). Even a partial finished report counts against §Review rounds.
 
-The prompt is a file with the template filled. Never write `CLEAN` yourself. Send fixes to the same reviewer (§Continue); a fresh one only when the artifact changed beyond them or needs a final cold read. Record which reviewer ran (Tier M: a `ledger.md` row); on Tier M or L work, after a round-1 fallback, round 2 runs on the other company's model once back.
+The prompt is a file with the template filled. Never write `CLEAN` yourself. Send fixes to the same reviewer (§Continue); a fresh one only when the artifact changed beyond them or needs a final cold read. Record which reviewer ran (Tier M: a `ledger.md` row); on Tier M or L work, after a round-1 fallback, round 2 runs on the other company's model once back, unless its content filter refused the PR.
 
 ### Review rounds
 
