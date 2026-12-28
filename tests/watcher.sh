@@ -1201,7 +1201,7 @@ m.tick()
 print(repr(before), len(calls), open(os.path.join(m.HERE, "retired")).read().strip())
 ')
 check "tick(): a retired file written while the watcher runs disables its unit on the next pass, with no request to GitHub; the file stays" \
-  "'' 0 2026-01-01T00:00:00Z|--user disable --now gh-watch@$(systemd-escape --path "$W").service" "$got|$(cat "$T/systemctl.log")"
+  "'' 0 2026-01-01T00:00:00Z|--user --quiet disable --now gh-watch@$(systemd-escape --path "$W").service" "$got|$(cat "$T/systemctl.log")"
 rm -f "$W/retired" "$T/bin/systemctl"
 # a thread T3 deleted (a tombstone or no row), or the watch dir gone: the next pass stops the watcher; a settled or archived thread doesn't
 printf '#!/bin/sh\necho "$*" >> "%s/systemctl.log"\n' "$T" > "$T/bin/systemctl"; chmod +x "$T/bin/systemctl"
