@@ -7290,21 +7290,20 @@ printf 'Draw the frames.\n' > "$LA/own.md"; printf 'Fix the room.\n' > "$LB/othe
 lt() { # cwd task [role] [isolation]: the launch's exit code; $T/lt.json keeps its input
   python3 -c 'import json,sys; c,t,r,i=sys.argv[1:]; print(json.dumps({"tool_name":"mcp__t3-code__delegate_task","cwd":c,"session_id":"lt","tool_input":{"task":t,"title":"lt-launch",**({"role":r} if r else {}),**({"isolation":i} if i else {})}}))' \
     "$1" "$2" "${3:-}" "${4:-}" > "$T/lt.json"; python3 "$R/hooks/pre-agent-dedupe.py" < "$T/lt.json" 2>"$T/err"; echo $?; }
-ltf() { # the same launch, registered: its pending record's folder and writes, then its job's, each path below the work root
-  python3 - "$R/hooks" "$T/lt.json" <<'EOF2'
+ltf() { # lt's exit code: that launch registered, its pending record's folder and writes, then its job's, each path below the work root
+  python3 - "$R/hooks" "$T/lt.json" "$1" <<'EOF2'
 import json, os, subprocess, sys
 sys.path.insert(0, sys.argv[1]); import agent_jobs, work_folder
 def rec(d):
     f, = (p for n in os.listdir(d) for p in [os.path.join(d, n)] if json.load(open(p))["key"].endswith("lt-launch"))
     r = json.load(open(f)); below = lambda p: os.path.relpath(p, os.path.realpath(work_folder.ROOT))
     return f"{r['folder'] and below(r['folder'])}:{','.join(map(below, r['writes']))}"
-pre = subprocess.run(['python3', os.path.join(sys.argv[1], 'pre-agent-dedupe.py')], stdin=open(sys.argv[2]), stderr=open(os.devnull, 'w')).returncode
-out = [str(pre), rec(agent_jobs.LAUNCHED)]
+out = [sys.argv[3], rec(agent_jobs.LAUNCHED)]
 subprocess.run(['python3', os.path.join(sys.argv[1], 'pre-agent-dedupe.py'), 'register'], stdin=open(sys.argv[2]), check=True)
 print(*out, rec(agent_jobs.JOBS))
 EOF2
   python3 "$R/bin/agent-job" done 'lt-launch' >/dev/null; }
-ltr() { lt "$@" >/dev/null; ltf; }
+ltr() { ltf "$(lt "$@")"; }
 LTB="You implement the fix in $LB/wt."$'\n'"Approach: $LAP (unchanged: a test fixture)"
 check "a launch serves the folder of the brief it says to follow, whatever prompt, worktree or brief of another task it names or its launcher's cwd; the pending record and the job say so" \
   "0 lt-a: lt-a:|0 lt-a: lt-a:|0 lt-a: lt-a:|0 lt-a: lt-a:" \
@@ -7323,6 +7322,9 @@ printf '%s\n' "$LTB" > "$LB/build.prompt.md"; printf 'Read the patch.\n' > "$LA/
 check "an implementer builds the change of the prompt it follows, or of the one prompt it names, not that of a prompt it cites, whichever sorts first" \
   "0 lt-b:lt-b/wt lt-b:lt-b/wt|0 lt-a:lt-a/wt lt-a:lt-a/wt|0 None:lt-b/wt None:lt-b/wt" \
   "$(ltr "$T" "Follow $LB/build.prompt.md. Compare it with $LA/build.prompt.md" implementation)|$(ltr "$T" "Follow $LA/build.prompt.md. Do not follow $LB/build.prompt.md" implementation)|$(ltr "$T" "Topic: the room. Its file: $LB/build.prompt.md" implementation)"
+r=$(lt "$T" "Follow $LB/build.prompt.md" implementation); mv "$LB/build.prompt.md" "$T/moved.md"
+check "a job keeps the folder and worktrees its launch was admitted with, though its brief is gone when it registers" "0 lt-b:lt-b/wt lt-b:lt-b/wt" "$(ltf "$r")"
+mv "$T/moved.md" "$LB/build.prompt.md"
 check "a reader citing an implementer prompt, beside its own brief or alone, builds nothing" "0 lt-a: lt-a:|0 lt-a: lt-a:|0 None: None:|0 None: None:" \
   "$(ltr "$T" "Follow $LA/read.prompt.md. Do not follow $LB/build.prompt.md" general)|$(ltr "$T" "Follow $LA/read.prompt.md. Background: $LB/build.prompt.md" general)|$(ltr "$T" "Read the patch. Background: $LB/build.prompt.md" general)|$(ltr "$T" "Read $LB/build.prompt.md and don't follow it" general)"
 lt "$T" "Follow $LB/build.prompt.md. Background: $LA/build.prompt.md" implementation >/dev/null; python3 "$R/hooks/pre-agent-dedupe.py" register < "$T/lt.json"
