@@ -282,6 +282,28 @@ print(*out)
 ')
 check "a note seen before the body hash, unmoved: nothing; moved: edited, as it can't be told; moved again with its body unchanged: nothing; its body changed: edited" "0 1 0 1" "$got"
 
+# slopzero's comment on the agent's PR, rewritten in place after each push: only findings its last version lacked wake the session and owe
+# a line; moved lines and counts are the same finding, a clean result owes nothing, another bot's summary and another's PR stay silent
+got=$(py '
+m.ONCE = True; m.HERE = os.path.join(sys.argv[2], "slopzero"); os.makedirs(m.HERE)
+F = lambda head, rule, place: f"<li><strong>{head}</strong><br><a href=\"<url>\" title=\"{rule}\">{place}</a><br>Fix it.</li>\n"
+Z = "<!-- slopzero-review -->\n<p><strong>P2 (2 more)</strong></p>\n<ul>\n"
+query, size = (lambda n: F("<code>getA</code> changes <code>this</code>.", "mutating-query", f"a.ts:{n}")), (lambda n: F(f"This file has {n} code lines.", "large-file", "b.ts"))
+cast = F("<code>any</code> turns type checking off here.", "any", "a.ts:9")
+versions = [Z + query(1) + size(661), Z + query(7) + size(670), Z + query(7) + cast + "<li><strong>This pull request touches 422 source files.</strong><br>Split it.</li>\n", Z + "No new or worsened findings"]
+state = {"since": "2026-10-13T00:00:00Z", "since_by": {}, "seen": {}, "is_pr": {}, "prs": {}, "ci": {}, "etag": {}}
+bot = {"login": "github-actions[bot]", "type": "Bot", "assoc": "NONE"}
+for i, (author, comments) in enumerate([("me", [(5, b)]) for b in versions] + [("me", [(6, "<!-- summary -->\n" + cast)]), ("them", [(7, versions[0])])]):
+    m.is_own = lambda l: l == "me"
+    evs = [("comment", c, f"2026-10-13T00:0{i}:00Z", bot, "<url>", b, "") for c, b in comments]
+    m.fetch_thread = lambda *a, author=author, evs=evs: (True, author, evs, {"head": "h", "state": "open", "conflict": False}, [], None, {}, True, None)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf): m.scan(state, [("o/r", "1", "full", 0)])
+    print(buf.getvalue().count("### o/r#1 comment"), buf.getvalue().count("\n    "), end=" ")
+print(sum("slopzero finding" in l for l in open(os.path.join(m.HERE, "replies-owed.md"))))
+')
+check "slopzero's comment: new findings wake and owe once each, an unchanged or clean rewrite, another bot's summary and another's PR do not" "1 2 0 0 1 2 0 0 0 0 0 0 2" "$got"
+
 # a comment in the steward's folder is only logged: no :eyes:, no owed reply; the same comment in its live dir or an ordinary dir gets both
 got=$(py '
 m.ONCE = False
