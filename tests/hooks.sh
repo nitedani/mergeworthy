@@ -1711,7 +1711,7 @@ check "BLOCK: under Antigravity a review or research with no target would run th
 check "under Antigravity a launch on claudeAgent passes, and so does one with no target under Claude Code; a review on claude_2 (a Claude instance) still needs its Fallback line" "0 0 2" \
   "$(impl '{"providerInstanceId":"claudeAgent"}' antigravity research 'Research the cache') $(impl '{}' '' research 'Research the cache') $(rev '{"providerInstanceId":"claude_2"}' 'Review it')"
 # delegate §Model class's per-provider seat: one brief's problem, a research launch per provider, each with its own title, clientRequestId and
-# output; its brief names a linked checkout, which a writer role would hold for the first launch alone
+# output; its brief names a linked checkout
 check "the seat fixture's checkout is set up" 0 "$(git init -q -b main "$T/seatr" && git -C "$T/seatr" -c user.name=t -c user.email=t@t commit -q --allow-empty -m one && git -C "$T/seatr" worktree add -q -b seat "$T/seatw"; echo $?)"
 printf 'Debate the cache question; read the code in %s.\nTopic: cache debate\nFan-out: design step 3\n' "$T/seatw" > "$T/fx/seat-brief.md"
 seat() { # provider [task] [role]: a debater launch's exit code, registered when it passes
@@ -1720,8 +1720,8 @@ seat() { # provider [task] [role]: a debater launch's exit code, registered when
 check "a seat's three research launches, one per provider (claudeAgent, codex, antigravity), naming one linked checkout, all pass; BLOCK: a fourth with the claudeAgent launch's task under another title" "0 0 0 2 1" \
   "$(seat claudeAgent) $(seat codex) $(seat antigravity) $(seat claude_2 "Follow $T/fx/seat-brief.md; output to $T/fx/cache.claudeAgent.debate.md") $(grep -c 'same work under another title' "$T/err")"
 for p in claudeAgent codex antigravity; do python3 "$R/bin/agent-job" done "$T/fx/cache.$p.debate.md" >/dev/null; done
-check "BLOCK: the same seat in the writer role design: the second launch waits for the first's checkout" "0 2 1" "$(seat claudeAgent '' design) $(seat codex '' design) $(grep -c 'another writer is working in a worktree' "$T/err")"
-python3 "$R/bin/agent-job" done "$T/fx/cache.claudeAgent.debate.md" >/dev/null
+check "a design launch citing a worktree another design launch cites passes: neither changes it" "0 0" "$(seat claudeAgent '' design) $(seat codex '' design)"
+for p in claudeAgent codex; do python3 "$R/bin/agent-job" done "$T/fx/cache.$p.debate.md" >/dev/null; done
 ledger "antigravity codex s-ax 300" "antigravity_2 antigravity s-a2 300"
 check "BLOCK: a Claude-model implementer on a target naming the antigravity driver alone, while the instance id antigravity runs Codex, as the Antigravity instance does" "2 2" \
   "$(impl '{"driverKind":"antigravity","model":"claude-opus-5-5"}') $(impl '{"providerInstanceId":"antigravity_2","model":"claude-opus-5-5"}')"
@@ -2554,7 +2554,7 @@ printf 'Context only.\n' > "$CB/plain.md"
 check "a verb binds the first path after it, quoted ones too: BLOCK following a backticked file with a slot read beside a plain one; a slot only in the backticked file read for context passes" "2 0" \
   "$(ag "$T" "Follow \`$CB/sort.md\` and read \`$CB/plain.md\` for context." review) $(ag "$T" "Follow \`$CB/plain.md\` and read \`$CB/causes.md\` for context." review)"
 check "a file the launch says not to follow is no brief: its slot doesn't refuse a launch that follows a clean one" 0 "$(ag "$T" "Do not follow $CB/sort.md. Follow $CB/plain.md exactly." review)"
-# pre-agent-dedupe: a worktree a writer holds (another session's process with its cwd there, or a live writer job naming it)
+# pre-agent-dedupe: a worktree a writer holds (another session's process with its cwd there, or a live job that may change it); a launch with no role given below is an implementer on its change
 child_log() { # file brief minutes-ago last-entry(text|tool): it started a minute before its last write
   python3 -c 'import json,sys,time; f,b,last,ago=sys.argv[1],sys.argv[2],sys.argv[3],int(sys.argv[4]); w=lambda o: open(f,"a").write(json.dumps(o)+"\n")
 at=time.strftime("%Y-%m-%dT%H:%M:%S.000Z",time.gmtime(time.time()-60*(ago+1)))
@@ -2563,12 +2563,13 @@ w({"type":"user","timestamp":at,"promptSource":"sdk","message":{"role":"user","c
 w({"type":"assistant","message":{"content":[{"type":"tool_use","id":"x","name":"Bash","input":{}}] if last=="tool" else [{"type":"text","text":"Report written."}]}})' "$1" "$2" "$4" "$3"
   touch -d "$3 minutes ago" "$1"; }
 git -C "$T/gr" worktree add -q -b a "$T/aw"; AD="$HOME/.claude/projects/-aw"; AS="$AD/sess/subagents"; mkdir -p "$AD" "$AS" "$T/aw/src"
+AWP="$HOME/.mergeworthy/work/awt/approach.md"; mkdir -p "${AWP%/*}"; cp "$T/approach.md" "$AWP"; (cd "$T/aw" && bash "$R/bin/pr-steps" approach "$AWP" >/dev/null); AWX=$'\n'"Approach: $AWP (unchanged: a test fixture)"
 alive() { # task [transcript_path] [role] [session]
-  python3 -c 'import json,sys; print(json.dumps({"tool_name":"mcp__t3-code__delegate_task","cwd":sys.argv[1],"transcript_path":sys.argv[3],"session_id":sys.argv[5] or None,"tool_input":{"task":sys.argv[2],"title":sys.argv[2][:50],**({"role":sys.argv[4]} if sys.argv[4] else {})}}))' "$OC" "$1" "${2:-}" "${3:-}" "${4:-}" \
+  python3 -c 'import json,sys; print(json.dumps({"tool_name":"mcp__t3-code__delegate_task","cwd":sys.argv[1],"transcript_path":sys.argv[3],"session_id":sys.argv[5] or None,"tool_input":{"task":sys.argv[2]+sys.argv[6],"title":sys.argv[2][:50],"role":sys.argv[4]}}))' "$OC" "$1" "${2:-}" "${3:-implementation}" "${4:-}" "$AWX" \
     | python3 "$R/hooks/pre-agent-dedupe.py" 2>"$T/err"; echo $?; }
 wjob() { # transcript task role minutes-ago: a job the hook registered an hour ago, with its agent's transcript; `agent-job done <task>` releases it
-  python3 -c 'import json,sys; print(json.dumps({"tool_name":"mcp__t3-code__delegate_task","session_id":"wt","transcript_path":sys.argv[1],"tool_input":{"task":sys.argv[2],"title":sys.argv[2],**({"role":sys.argv[3]} if sys.argv[3] else {})}}))' "$T/wt-launcher.jsonl" "$2" "$3" | python3 "$R/hooks/pre-agent-dedupe.py" register
-  rm -f "$1"; child_log "$1" "$2" "$4" text
+  python3 -c 'import json,sys; print(json.dumps({"tool_name":"mcp__t3-code__delegate_task","session_id":"wt","transcript_path":sys.argv[1],"tool_input":{"task":sys.argv[2]+sys.argv[4],"title":sys.argv[2],"role":sys.argv[3]}}))' "$T/wt-launcher.jsonl" "$2" "${3:-implementation}" "$AWX" | python3 "$R/hooks/pre-agent-dedupe.py" register
+  rm -f "$1"; child_log "$1" "$2$AWX" "$4" text
   python3 -c 'import glob,json,os,sys,time; [json.dump({**json.load(open(f)), "started": time.time() - 3600, "launched": time.time() - 3600}, open(f + ".n", "w")) or os.replace(f + ".n", f) for f in glob.glob(os.path.expanduser("~/.claude/agent-jobs/*")) if json.load(open(f))["key"] == sys.argv[1]]' "$2"; }
 (cd "$T/aw/src" && CLAUDE_CODE_SESSION_ID=mine exec sleep 600) & APID=$!; sleep 0.2
 check "BLOCK: a process works in the worktree, naming its PID" "2 1" "$(alive "Run e2e in $T/aw/src") $(grep -c "$APID (sleep)" "$T/err")"
@@ -2584,7 +2585,7 @@ check "a fresh agent transcript that only mentions the worktree, with no writer 
 wjob "$AS/agent.jsonl" "Implement the fix in $T/aw" '' 0
 check "BLOCK: a live writer job names the worktree, naming its transcript" "2 1" "$(alive "Run e2e in $T/aw") $(grep -c "$AS/agent.jsonl" "$T/err")"
 check "a review or research launch into a worktree a live writer job holds passes" "0 0" "$(alive "Review the fix in $T/aw" '' review) $(alive $'Topic: zzfix\nRead the fix in '"$T/aw" '' research)"
-python3 -c 'import glob,json,os; [json.dump({k: v for k, v in json.load(open(f)).items() if k not in ("role", "worktrees")}, open(f + ".n", "w")) or os.replace(f + ".n", f) for f in glob.glob(os.path.expanduser("~/.claude/agent-jobs/*")) if "Implement the fix" in open(f).read()]'
+python3 -c 'import glob,json,os; [json.dump({k: v for k, v in json.load(open(f)).items() if k not in ("role", "worktrees", "folder", "writes")}, open(f + ".n", "w")) or os.replace(f + ".n", f) for f in glob.glob(os.path.expanduser("~/.claude/agent-jobs/*")) if "Implement the fix" in open(f).read()]'
 check "BLOCK: a job registered before jobs recorded their worktrees holds what its brief names" 2 "$(alive "Run e2e in $T/aw")"
 echo "Prototype report: worktree $T/aw, branch a." > "$T/aw-report.md"; printf 'Goal: e2e green.\nWork in %s.\n' "$T/aw" | tee "$T/aw-job.md" > "$T/aw-brief.md"
 check "a reference file the brief names whose text names the busy worktree passes; the brief file it says to follow, or named as a brief, blocks" "0 2 2" "$(alive "Summarize the prototype. Context: $T/aw-report.md (read first)") $(alive "Follow $T/aw-job.md exactly") $(alive "Topic: e2e. Its file: $T/aw-brief.md")"
@@ -2621,14 +2622,14 @@ python3 "$R/bin/agent-job" done "Follow $HOME/.mergeworthy/work/wb/job-brief.md 
 # writer calls still outstanding (launched, not registered) hold a worktree: two launches in one message, or a foreground Agent
 PW="$T/pw-launcher.jsonl"; : > "$PW"
 pw() { # tool_use_id task [role] [agent's transcript: the launch comes from that subagent]
-  python3 -c 'import json,sys; u,t,r,a,c,l=sys.argv[1:]; print(json.dumps({"tool_name":"mcp__t3-code__delegate_task","cwd":c,"tool_use_id":u,"transcript_path":l,"session_id":"pw",**({"agent_id":"pw","agent_transcript_path":a} if a else {}),"tool_input":{"task":t,"title":t,**({"role":r} if r else {})}}))' "$1" "$2" "${3:-}" "${4:-}" "$OC" "$PW" \
+  python3 -c 'import json,sys; u,t,r,a,c,l,x=sys.argv[1:]; print(json.dumps({"tool_name":"mcp__t3-code__delegate_task","cwd":c,"tool_use_id":u,"transcript_path":l,"session_id":"pw",**({"agent_id":"pw","agent_transcript_path":a} if a else {}),"tool_input":{"task":t+x,"title":t,"role":r}}))' "$1" "$2" "${3:-implementation}" "${4:-}" "$OC" "$PW" "$AWX" \
     | python3 "$R/hooks/pre-agent-dedupe.py" 2>"$T/err"; echo $?; }
-pw_back() { python3 -c 'import glob,json,os,sys,time; [json.dump({**r, "launched": time.time() - int(sys.argv[2])}, open(f, "w")) for f in glob.glob(os.path.expanduser("~/.claude/agent-jobs-launch/*")) for r in [json.load(open(f))] if r["task"] == sys.argv[1]]' "$1" "$2"; }  # task seconds: launched that long ago
+pw_back() { python3 -c 'import glob,json,os,sys,time; [json.dump({**r, "launched": time.time() - int(sys.argv[2])}, open(f, "w")) for f in glob.glob(os.path.expanduser("~/.claude/agent-jobs-launch/*")) for r in [json.load(open(f))] if r["task"] == sys.argv[1]]' "$1$AWX" "$2"; }  # task seconds: launched that long ago
 check "BLOCK: a second writer call into a worktree naming the outstanding one; a reviewer passes; the same call again gets the job's refusal" "0 2 1 0 2 1" \
   "$(pw a "Implement alpha in $T/aw") $(pw b "Implement beta in $T/aw") $(grep -c 'Implement alpha' "$T/err") $(pw c "Review alpha in $T/aw" review) $(pw a "Implement alpha in $T/aw") $(grep -c 'already launched' "$T/err")"
 pw_back "Implement alpha in $T/aw" 3600
 check "an outstanding call whose agent never started stops holding (a crash mid-call)" 0 "$(pw g "Implement gamma in $T/aw")"
-pw_back "Implement gamma in $T/aw" 600; child_log "$AS/pw-agent.jsonl" "Implement gamma in $T/aw" 0 text
+pw_back "Implement gamma in $T/aw" 600; child_log "$AS/pw-agent.jsonl" "Implement gamma in $T/aw$AWX" 0 text
 check "an outstanding call's own agent launching into its worktree passes; another launcher is refused while that agent runs" "0 2" "$(pw d "Implement delta in $T/aw" '' "$AS/pw-agent.jsonl") $(pw e "Implement epsilon in $T/aw")"
 python3 -c 'import json,sys; print(json.dumps({"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":i} for i in sys.argv[1:]]}}))' g d >> "$PW"
 check "a call that returned no longer holds" 0 "$(pw z "Implement zeta in $T/aw")"
@@ -7321,6 +7322,13 @@ check "a brief quoting its own task's decisions passes, though it names another 
   "$(lt "$T" "Follow $LA/quoted.md. Background: $LB/other.prompt.md") $(lt "$T" "Follow $LA/quoted.md. Change no repository; read $LB/wt" general) $(lt "$T" "Follow $LA/quoted.md. Read $LB/wt" review) $(lt "$T" "Follow $LA/quoted.md. Do not follow $LB/other.prompt.md") $(lt "$LB/wt" "Follow $LA/quoted.md" design)"
 check "BLOCK: one leaving out its own task's decision, printed whole, and none of the other task's; one that follows no brief owes its launcher's folder's" "2 1 0 2 1" \
   "$(lt "$T" "Follow $LA/own.md. Background: $LB/other.prompt.md" review) $(grep -cxF "$LONG" "$T/err") $(grep -c ternaries "$T/err") $(lt "$LB/wt" "Review the frames" review) $(grep -cx 'No ternaries in the room code' "$T/err")"
+(cd "$LB/wt" && CLAUDE_CODE_SESSION_ID=other exec sleep 120) & LPID=$!; sleep 0.2
+printf 'No ternaries in the room code.\n' > "$LB/impl.md"
+check "BLOCK: an implementer into a worktree another session's process works in; one given a fresh copy passes, and so does a launch of any other role, or none, that only reads that worktree" "2 1 0 0 0 0" \
+  "$(lt "$LB" "Follow $LB/impl.md."$'\n'"$LTB" implementation) $(grep -c "$LPID (sleep)" "$T/err") $(lt "$LB" "Follow $LB/impl.md."$'\n'"$LTB" implementation worktree) $(lt "$T" "Follow $LA/quoted.md. Read $LB/wt" design) $(lt "$T" "Follow $LA/quoted.md. Change no repository; read $LB/wt" general) $(lt "$T" "Follow $LA/quoted.md. Read $LB/wt")"
+kill $LPID; wait $LPID 2>/dev/null
+lt "$T" "Follow $LA/quoted.md. Read $LB/wt" general >/dev/null; python3 "$R/hooks/pre-agent-dedupe.py" register < "$T/lt.json"
+check "an open job that only reads a worktree doesn't keep an implementer out of it" 0 "$(lt "$LB" "Follow $LB/impl.md."$'\n'"$LTB" implementation)"
 rm -rf "$LA" "$LB"
 rm -rf "$T"
 echo "failures: $fails"; [ "$fails" = 0 ]

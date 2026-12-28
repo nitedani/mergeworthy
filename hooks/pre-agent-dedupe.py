@@ -126,6 +126,10 @@ def is_refresh(r):
     """A pending call's or job's memory-refresh decision, as its admission recorded it; a job a hook before `refresh` registered,
     still open after an update, is classified from its task."""
     return r['refresh'] if 'refresh' in r else bool(memory_launch(r.get('task') or r.get('brief') or ''))
+def writes_of(r):
+    """The worktrees a pending call or job may change, as its admission recorded them; one a hook before `writes` recorded holds
+    each worktree its brief names."""
+    return r.get('writes', r.get('worktrees')) or []
 # a fan-out runs several agents on one brief, each under its own title and naming its part in its task: the title is part of the job
 key = ' '.join([*L.tickets, req.title]).strip()
 job_file = os.path.join(agent_jobs.JOBS, hashlib.sha256(key.encode()).hexdigest()[:16])
@@ -512,13 +516,13 @@ capped = bool(req.session) and not k.refresh and not k.fanout  # the 3-agent cap
 def bears_on(r):
     """Whether a pending record can change this launch's verdict, from its stored fields alone: the union of what the checks
     below read (one agent per job: its key, or a task containing or contained in this one; the cap: this session's calls but
-    memory refreshes; one writer per worktree: a shared worktree). It only keeps returned() and the transcript searches off the
+    memory refreshes; one writer per worktree: a worktree both may change). It only keeps returned() and the transcript searches off the
     rest: another session's other calls are read by that session's launches, and each check still applies its own test."""
     rt, mine = str(r.get('task') or '').strip(), req.task.strip()
     return (r.get('key') == key or bool(rt and mine and (rt in mine or mine in rt))
             or capped and r.get('session') == req.session and not is_refresh(r)
             or k.fanout_kind == 'finality step 3' and r.get('session') == req.session and r.get('driver') == cur_drv
-            or k.writer and bool(set(r.get('worktrees') or []) & set(L.worktrees)))
+            or bool(set(writes_of(r)) & set(writes)))
 calls_out = []  # the launches let through whose call hasn't returned, not registered yet
 for n in os.listdir(agent_jobs.LAUNCHED) if os.path.isdir(agent_jobs.LAUNCHED) else ():
     try: r = json.load(open(os.path.join(agent_jobs.LAUNCHED, n)))
@@ -526,7 +530,7 @@ for n in os.listdir(agent_jobs.LAUNCHED) if os.path.isdir(agent_jobs.LAUNCHED) e
     if not isinstance(r, dict) or not bears_on(r): continue
     if r.get('tool_use_id') and r.get('transcript') and not returned(r['transcript'], r['tool_use_id']):
         call = {'key': r.get('key', ''), 'brief': r.get('task', ''), 'started': r.get('launched', 0), 'launched': r.get('launched', 0),
-                'role': r.get('role'), 'worktrees': r.get('worktrees', []), 'transcript': r['transcript'], 'session': r.get('session'),
+                'role': r.get('role'), 'worktrees': r.get('worktrees', []), 'writes': writes_of(r), 'transcript': r['transcript'], 'session': r.get('session'),
                 'refresh': is_refresh(r)}
         # past LONG with no result in the launcher's transcript, a call whose agent never started (a crash mid-call) or has
         # finished (its launcher lost) is over: its record goes, so the launches after this one don't search the transcripts for it again
@@ -538,12 +542,12 @@ for n in os.listdir(agent_jobs.LAUNCHED) if os.path.isdir(agent_jobs.LAUNCHED) e
     elif time.time() - r.get('launched', 0) >= agent_jobs.OPEN:
         agent_jobs.remove(os.path.join(agent_jobs.LAUNCHED, n))
 registered = [j for _, j in agent_jobs.jobs()]  # the open jobs, read once for the checks below
-# One writer per worktree: a writer (any role but review or research) waits for a linked worktree its brief names (not the launcher's
-# own) that holds another session's process, or that a live writer job or outstanding writer call names, whose agent isn't the launcher. T3 can show that
+# One writer per worktree: a launch waits for a worktree it may change (`writes`; not the launcher's own) that holds another
+# session's process, or that a live job or outstanding call may change too, whose agent isn't the launcher. T3 can show that
 # agent interrupted or cancelled while it runs, so agent_jobs.finished decides.
-if k.writer:
+if writes:
     own, sid = git_top(os.path.realpath(req.cwd or '/')), req.session
-    wts = [w for w in L.worktrees if w != own]
+    wts = [w for w in writes if w != own]
     anc, p = set(), os.getpid()
     while wts and p > 1:
         anc.add(p)
@@ -560,7 +564,7 @@ if k.writer:
         except OSError: return False
     me, busy = os.path.realpath(req.caller or '/'), []
     # a call still outstanding counts as its job will, its own key's aside (one_per_job's)
-    writer_calls = [c for c in calls_out if c['key'] != key and set(c['worktrees']) & set(wts)]
+    writer_calls = [c for c in calls_out if c['key'] != key and set(c['writes']) & set(wts)]
     writers = [j for j in registered + writer_calls if j.get('role') not in READERS] if wts else []
     for j in writers:
         if 'worktrees' not in j: j['worktrees'] = launch.Brief(j.get('brief', '')).worktrees  # registered before jobs recorded theirs
@@ -568,14 +572,14 @@ if k.writer:
         pids = [f'{e} ({c})' for e, cwd, c in procs if (cwd == w or cwd.startswith(w + '/')) and not launchers_own(e)]
         held = []
         for j in writers:
-            if w in j['worktrees'] and not agent_jobs.finished(j):
+            if w in writes_of(j) and not agent_jobs.finished(j):
                 a = agent_jobs.transcript(j)
                 if not a or os.path.realpath(a) != me:
                     held.append(f"{j['key'][:160]} (started {int((time.time() - j['started']) / 60)} min ago, its transcript: {a or 'not started'})")
         if pids or held:
             busy.append(f"{w}: " + '; '.join((['processes with their cwd there: ' + ', '.join(pids)] if pids else []) + (['live writer jobs: ' + ', '.join(held)] if held else [])))
     if busy:
-        sys.stderr.write("BLOCKED: another writer is working in a worktree this brief names (T3's interrupted or cancelled status doesn't mean it stopped):\n"
+        sys.stderr.write("BLOCKED: another writer is working in a worktree this launch may change (T3's interrupted or cancelled status doesn't mean it stopped):\n"
                          + '\n'.join(busy) + "\nContinue that agent with a message, or wait for it to finish; a replacement goes in a fresh worktree. "
                          "A job whose agent has ended and whose result you read: `agent-job done <key>`.\n")
         refused()
