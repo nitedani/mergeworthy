@@ -715,7 +715,17 @@ def handle_comment(state, repo, key, kind, cid, upd, login, url, body, extra='',
 
 SLOPZERO = '<!-- slopzero-review -->'
 SLOPZERO_ROW = re.compile(r'<strong>(.*?)</strong><br>(.*)')
-SLOPZERO_PLACE = re.compile(r'title="([a-z0-9-]+)">([^<]+)</a>')
+SLOPZERO_PLACE = re.compile(r'<a href="([^"]+)" title="([a-z0-9-]+)">([^<]+)</a>')
+
+
+def slopzero_file(url, label):
+    """The file a slopzero link points at, the same at every revision and line: a link into the PR's diff holds its path's sha256, one to
+    a blob the path. The label is only for reading: slopzero lengthens it when two files share a name."""
+    if diff := re.search(r'/files#diff-([0-9a-f]{64})', url):
+        return diff[1]
+    if blob := re.search(r'/blob/[^/]+/([^#]+)', url):
+        return hashlib.sha256(urllib.parse.unquote(blob[1]).encode()).hexdigest()
+    return re.sub(r':[0-9]+$', '', label)
 
 
 def slopzero_review(state, key, cid, upd, login, url, body):
@@ -726,8 +736,8 @@ def slopzero_review(state, key, cid, upd, login, url, body):
     for headline, rest in SLOPZERO_ROW.findall(body):
         text = html.unescape(re.sub(r'<[^>]+>', '', headline))
         same = re.sub(r'(<code>.*?</code>)|\b\d+(?:[.,]\d+)*\b', r'\1', headline)
-        for rule, place in SLOPZERO_PLACE.findall(rest) or [('', '')]:  # one on the whole PR links no file
-            found.setdefault(f"{rule} {re.sub(r':[0-9]+$', '', place)} {same}", []).append((rule, place, text))
+        for link, rule, place in SLOPZERO_PLACE.findall(rest) or [('', '', '')]:  # one on the whole PR links no file
+            found.setdefault(f"{rule} {slopzero_file(link, place)} {same}", []).append((rule, place, text))
     seen = state.setdefault('slopzero', {})
     was = seen.get(str(cid), {})
     seen[str(cid)] = {k: len(links) for k, links in found.items()}

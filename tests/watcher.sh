@@ -285,12 +285,15 @@ check "a note seen before the body hash, unmoved: nothing; moved: edited, as it 
 # slopzero's comment on the agent's PR, rewritten in place after each push: only findings its last version lacked wake the session and owe
 # a line. Each rewrite stands beside its want: each event's count of new findings, the finding lines printed, the replies newly owed
 got=$(py '
-import re
+import hashlib, re
 m.ONCE = True; m.HERE = os.path.join(sys.argv[2], "slopzero"); os.makedirs(m.HERE)
-def F(head, rule, *places):
-    return f"<li><strong>{head}</strong><br>" + ", ".join(f"<a href=\"<url>\" title=\"{rule}\">{p}</a>" for p in places) + "<br>Fix it.</li>\n"
+def link(rule, place, label="", in_diff=False):  # as slopzero links "<path>[:<line>]": into the PR diff when it holds the file, else to the blob at the head
+    path, _, line = place.partition(":")
+    url = f"pull/1/files#diff-{hashlib.sha256(path.encode()).hexdigest()}" + (f"R{line}" if line else "") if in_diff else f"blob/{line:0>40}/{path}" + (f"#L{line}" if line else "")
+    return f"<a href=\"https://github.com/o/r/{url}\" title=\"{rule}\">{label or os.path.basename(place)}</a>"
+F = lambda head, rule, *places, **kw: f"<li><strong>{head}</strong><br>" + ", ".join(link(rule, p, **kw) for p in places) + "<br>Fix it.</li>\n"
 Z = lambda *rows: "<!-- slopzero-review -->\n<ul>\n" + "".join(rows)
-query = lambda place, name="getA": F(f"<code>{name}</code> changes <code>this</code>.", "mutating-query", place)
+query = lambda place, name="getA", **kw: F(f"<code>{name}</code> changes <code>this</code>.", "mutating-query", place, **kw)
 size = lambda n: F(f"This file has {n} code lines.", "large-file", "b.ts")
 cast = lambda *places: F("<code>any</code> turns type checking off here.", "any-type", *places)
 wide = "<li><strong>This pull request touches 422 source files.</strong><br>Split it.</li>\n"
@@ -308,6 +311,11 @@ steps = [  # the rewrite, the PR author, the comment id, its body, the want
     ("its file renamed by a digit", "me", 8, Z(cast("a2.ts:60", "a2.ts:61", "a2.ts:61", "a2.ts:62")), ([4], 1, 1)),
     ("a function", "me", 9, Z(query("a.ts:9", "get1")), ([1], 1, 1)),
     ("the function renamed by a digit", "me", 9, Z(query("a.ts:9", "get2")), ([1], 1, 1)),
+    ("a finding in an index.ts", "me", 10, Z(query("src/index.ts:338")), ([1], 1, 1)),
+    ("the same one in another index.ts", "me", 10, Z(query("src/cloudflare/index.ts:338")), ([1], 1, 1)),
+    ("its label lengthened", "me", 10, Z(query("src/cloudflare/index.ts:338", label="cloudflare/index.ts:338")), silent),
+    ("its file now in the PR diff", "me", 10, Z(query("src/cloudflare/index.ts:340", in_diff=True)), silent),
+    ("the same one in the diff of the first index.ts", "me", 10, Z(query("src/index.ts:340", in_diff=True)), ([1], 1, 1)),
 ]
 state = {"since": "2026-10-13T00:00:00Z", "since_by": {}, "seen": {}, "is_pr": {}, "prs": {}, "ci": {}, "etag": {}}
 bot, owed_file = {"login": "github-actions[bot]", "type": "Bot", "assoc": "NONE"}, os.path.join(m.HERE, "replies-owed.md")
@@ -323,7 +331,7 @@ for i, (name, author, cid, body, want) in enumerate(steps):
     if now != want: wrong.append(f"{name}: {now}, want {want}")
 print(len(steps), "rewrites,", "; ".join(wrong) or "each as wanted")
 ')
-check "slopzero's comment: each rewrite wakes and owes once for its new findings alone" "12 rewrites, each as wanted" "$got"
+check "slopzero's comment: each rewrite wakes and owes once for its new findings alone" "17 rewrites, each as wanted" "$got"
 
 # a comment in the steward's folder is only logged: no :eyes:, no owed reply; the same comment in its live dir or an ordinary dir gets both
 got=$(py '
