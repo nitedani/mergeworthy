@@ -56,9 +56,10 @@ def bound(text, verbs):
 
 
 def cited(text):
-    """The paths in a clause that negates something or calls them background (`Do not follow <p>`, `Background: <p>`, `Read <p> for context`)."""
+    """The paths in a clause that negates something or calls them background (`Do not follow <p>`, `Background: <p>`, `Read <p> for context`);
+    a word inside a path (`context-menu.prompt.md`) says neither."""
     aside = r"\b(?:not|never|don['’]t|background|context|reference)\b"
-    return {os.path.abspath(p) for c in re.split(CLAUSE, text) if re.search(aside, c, re.I) for p in path_set(c)}
+    return {os.path.abspath(p) for c in re.split(CLAUSE, text) if re.search(aside, re.sub(PATH, '', c), re.I) for p in path_set(c)}
 
 
 def checkouts(paths):

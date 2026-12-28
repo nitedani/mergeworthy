@@ -7327,6 +7327,9 @@ check "an implementer builds the change of the prompt it follows, or of the one 
 r=$(lt "$T" "Follow $LB/build.prompt.md" implementation); mv "$LB/build.prompt.md" "$T/moved.md"
 check "a job keeps the folder and worktrees its launch was admitted with, though its brief is gone when it registers" "0 lt-b:lt-b/wt lt-b:lt-b/wt" "$(ltf "$r")"
 mv "$T/moved.md" "$LB/build.prompt.md"
+cp "$LB/build.prompt.md" "$LB/context-menu.prompt.md"
+check "a word for background in the brief's own path doesn't make it background" "0 lt-b:lt-b/wt lt-b:lt-b/wt" \
+  "$(ltr "$T" "Your full brief is the file $LB/context-menu.prompt.md: read it first and follow it exactly" implementation)"
 check "a reader citing an implementer prompt, beside its own brief or alone, builds nothing" "0 lt-a: lt-a:|0 lt-a: lt-a:|0 None: None:|0 None: None:" \
   "$(ltr "$T" "Follow $LA/read.prompt.md. Do not follow $LB/build.prompt.md" general)|$(ltr "$T" "Follow $LA/read.prompt.md. Background: $LB/build.prompt.md" general)|$(ltr "$T" "Read the patch. Background: $LB/build.prompt.md" general)|$(ltr "$T" "Read $LB/build.prompt.md and don't follow it" general)"
 lt "$T" "Follow $LB/build.prompt.md. Background: $LA/build.prompt.md" implementation >/dev/null; python3 "$R/hooks/pre-agent-dedupe.py" register < "$T/lt.json"
