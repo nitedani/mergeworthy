@@ -3,7 +3,7 @@
 With the argument `register` it runs as the PostToolUse hook: only a launch that ran is registered, so one another hook blocked leaves no job.
 The PreToolUse call decides; the PostToolUse call only records what ran and makes no admission check (a failure writing its
 records still fails it). An admitted launch leaves its decision as a pending record in agent_jobs.LAUNCHED (when it was let
-through, its key, task, role, worktrees, tool_use_id, launcher transcript, session, `refresh` and the `memory` brief it
+through, its key, task, role, worktrees, `folder` and `writes` (launch.Brief), tool_use_id, launcher transcript, session, `refresh` and the `memory` brief it
 follows, an implementer's `approach` and a review round's `heads`), which the PostToolUse call turns into the job.
 One agent per job: a launch is registered under its job key (the ticket files its prompt names, and its title). A second launch
 of the same key is blocked until `agent-job done <key>` releases the job, or for OPEN (a day); a task that contains or is contained
@@ -16,7 +16,7 @@ import failclosed
 import agent_jobs, change, launch, memory_file, project_file, review_launch, steward, t3_tasks, testpaths
 from post_words import fence_spans
 from shellcmd import segments, prog, git_argv, rlines, Where
-from work_folder import decisions, git_top, task_of
+from work_folder import decisions, git_top
 register = sys.argv[1:] == ['register']
 req = launch.Request(json.load(sys.stdin))
 blocked = False
@@ -37,7 +37,7 @@ if register and 'parent_not_active' in json.dumps(req.response or ''):
     sys.exit(0)
 if register and req.failed:  # a launch that failed for another reason started nothing to register
     sys.exit(0)
-L = launch.Brief(req.text)
+L = launch.Brief(req.text, req.cwd)
 brief = L.brief  # every rule below reads the brief; the files it only names (project notes, installed skills) are read, so their history SHAs pin nothing
 paths = L.paths
 # A gate review (names a review output `.out` and CLEAN) starts only with its output named after its draft and on drafts that passed post-lint in their current form, and once
@@ -69,12 +69,11 @@ def brief_approach(strict=True):
             refused()
         return None
     path = m[1] or m[2] or m[3] or m[4]
-    named = {top: c for top in L.checkouts if (c := change.bound_change(top))}
-    if id := change.change_of(path, named.values()):
+    if id := L.change:
         why = re.search(r'\(unchanged:\s*([^)]*\S)\s*\)', m[5])
         return id, change.newest(id, 'approach')[2], why[1] if why else ''
     if strict:
-        newest = [f'{top}: {row[1]}' for top, c in named.items() if (row := change.newest(c, 'approach'))]
+        newest = [f'{top}: {row[1]}' for top, c in L.changes.items() if (row := change.newest(c, 'approach'))]
         sys.stderr.write(f"BLOCKED: {path} is not the newest `pr-steps approach` record of a checkout this brief names "
                          + (f"(newest: {'; '.join(newest)})" if newest else "(no checkout this brief names has a record)")
                          + ": name the newest one, or record this one in the PR branch's checkout (mergeworthy:pull-request step 5)\n")
@@ -99,7 +98,7 @@ class Kinds:
     """What kind of launch this is, each guessed once from its role and its brief."""
     def __init__(self, req, brief):
         self.implementation = req.role == 'implementation'
-        self.builds = bool(self.implementation or re.search(r'^\s*You implement\b', brief, re.M))  # what the Approach checks read
+        self.builds = bool(self.implementation or re.search(r'^\s*You implement\b', L.instructions, re.M))  # what the Approach checks read
         # Two rounds per loop on one head (delegate §Review rounds): a review round `<loop>-r<N>`, maybe followed by the date or head SHA
         # the reuse block below asks for, once the heads its brief pins show the branch hasn't moved since two earlier rounds of its loop, is refused;
         # a post's review is refused only once gate-pass's own check (review_launch.answers) already passes every draft it reviews
@@ -120,12 +119,17 @@ class Kinds:
         self.seat = bool(fan) and fan[1] not in ('finality step 2', 'converge §Running the agents')  # one opinion per provider
         self.writer = req.role not in READERS
 k = Kinds(req, brief)
+writes = L.writes if k.builds and k.writer and not req.fresh_copy else []  # the shared worktrees this launch may change
 drivers = req.drivers or {'antigravity' if os.environ.get('MERGEWORTHY_HOST') == 'antigravity' else 'claudeAgent'}
 cur_drv = next(iter(sorted(drivers)), '')
 def is_refresh(r):
     """A pending call's or job's memory-refresh decision, as its admission recorded it; a job a hook before `refresh` registered,
     still open after an update, is classified from its task."""
     return r['refresh'] if 'refresh' in r else bool(memory_launch(r.get('task') or r.get('brief') or ''))
+def writes_of(r):
+    """The worktrees a pending call or job may change, as its admission recorded them; one a hook before `writes` recorded holds
+    each worktree its brief names."""
+    return r.get('writes', r.get('worktrees')) or []
 # a fan-out runs several agents on one brief, each under its own title and naming its part in its task: the title is part of the job
 key = ' '.join([*L.tickets, req.title]).strip()
 job_file = os.path.join(agent_jobs.JOBS, hashlib.sha256(key.encode()).hexdigest()[:16])
@@ -147,7 +151,8 @@ def register_launch():
             approach = (rec['approach'] if 'approach' in rec else brief_approach(strict=False)) if k.builds else None
             # TODO: remove on 2027-01-22: a launch admitted before changes had ids holds the path of its record, approach.<old_id>
             if approach: approach = [os.path.basename(approach[0]).removeprefix('approach.'), approach[1]]
-            json.dump({'key': key, 'started': time.time(), 'launched': launched, 'brief': req.task, 'role': req.role, 'worktrees': L.worktrees, 'refresh': bool(ran_memory),
+            json.dump({'key': key, 'started': time.time(), 'launched': launched, 'brief': req.task, 'role': req.role, 'worktrees': L.worktrees,
+                       'folder': rec.get('folder', L.folder), 'writes': rec.get('writes', writes), 'refresh': bool(ran_memory),
                        'run': (t3_tasks.result(req.response) or {}).get('childRunId'),
                        'driver': cur_drv, 'session': req.session, 'transcript': req.transcript, 'handle': agent_jobs.handle(req.response),
                        'approach': approach and approach[0]}, open(job_file, 'w'))
@@ -430,17 +435,17 @@ if req.role not in ('research', 'test') and not k.refresh:
         sys.stderr.write("BLOCKED: a drafter brief carries the template's scope-word check: paste "
                          "~/.mergeworthy/current/skills/delegate/drafter.md, filled in (mergeworthy:delegate step 3)\n")
         refused()
-# A brief of a work folder (the launcher's cwd's, its brief files', its worktrees') whose scope.md records user decisions quotes each verbatim (delegate §Brief)
-if req.role != 'research' and not k.refresh:
+# A launch whose task's scope.md records user decisions quotes each verbatim (delegate §Brief)
+if L.folder and req.role != 'research' and not k.refresh:
     plain = lambda s: ' '.join(re.sub(r'(?<!\w)(\*\*|__|\*|_)(?=\S)(.+?)(?<=\S)\1(?!\w)', r'\2', s.replace('`', '')).split())  # quoted words count wrapped and without emphasis or code ticks
-    said = plain(brief)
+    said = plain(L.instructions)
     quoted = lambda dec: re.search(rf'(?<!\w){re.escape(plain(dec))}(?!\w)', said)
-    for scope in sorted({os.path.join(f, 'scope.md') for p in [req.cwd or '/', *L.files, *L.worktrees] if (f := task_of(p))}):
-        text = open(scope, errors='replace').read() if os.path.isfile(scope) else ''
-        if lost := [dec for dec in dict.fromkeys(decisions(text)) if not quoted(dec)]:
-            sys.stderr.write(f"BLOCKED: {scope} records user decisions this brief doesn't quote; paste each verbatim into the task or the brief file it names (mergeworthy:delegate §Brief):\n"
-                             + '\n'.join(dec if len(dec) <= 200 else dec[:200] + '…' for dec in lost) + '\n')
-            refused()
+    scope = os.path.join(L.folder, 'scope.md')
+    text = open(scope, errors='replace').read() if os.path.isfile(scope) else ''
+    if lost := [dec for dec in dict.fromkeys(decisions(text)) if not quoted(dec)]:
+        sys.stderr.write(f"BLOCKED: {scope} records user decisions this brief doesn't quote; paste each verbatim into the task or the brief file it follows (mergeworthy:delegate §Brief):\n"
+                         + '\n'.join(lost) + '\n')
+        refused()
 # A project file's `## Agents` line `Effort: <effort>`, bulleted or not, is the effort every agent for its repo runs at: a launch whose brief names
 # that file, or should name it (missing above), sets it; with no option the harness's default runs, which is not the repo's choice.
 for pf in sorted({os.path.expanduser('~/.mergeworthy/projects/' + r + '.md') for r in re.findall(r'\.mergeworthy/projects/([\w.-]+/[\w.-]+)\.md', brief)} | set(missing)):
@@ -511,13 +516,13 @@ capped = bool(req.session) and not k.refresh and not k.fanout  # the 3-agent cap
 def bears_on(r):
     """Whether a pending record can change this launch's verdict, from its stored fields alone: the union of what the checks
     below read (one agent per job: its key, or a task containing or contained in this one; the cap: this session's calls but
-    memory refreshes; one writer per worktree: a shared worktree). It only keeps returned() and the transcript searches off the
+    memory refreshes; one writer per worktree: a worktree both may change). It only keeps returned() and the transcript searches off the
     rest: another session's other calls are read by that session's launches, and each check still applies its own test."""
     rt, mine = str(r.get('task') or '').strip(), req.task.strip()
     return (r.get('key') == key or bool(rt and mine and (rt in mine or mine in rt))
             or capped and r.get('session') == req.session and not is_refresh(r)
             or k.fanout_kind == 'finality step 3' and r.get('session') == req.session and r.get('driver') == cur_drv
-            or k.writer and bool(set(r.get('worktrees') or []) & set(L.worktrees)))
+            or bool(set(writes_of(r)) & set(writes)))
 calls_out = []  # the launches let through whose call hasn't returned, not registered yet
 for n in os.listdir(agent_jobs.LAUNCHED) if os.path.isdir(agent_jobs.LAUNCHED) else ():
     try: r = json.load(open(os.path.join(agent_jobs.LAUNCHED, n)))
@@ -525,7 +530,7 @@ for n in os.listdir(agent_jobs.LAUNCHED) if os.path.isdir(agent_jobs.LAUNCHED) e
     if not isinstance(r, dict) or not bears_on(r): continue
     if r.get('tool_use_id') and r.get('transcript') and not returned(r['transcript'], r['tool_use_id']):
         call = {'key': r.get('key', ''), 'brief': r.get('task', ''), 'started': r.get('launched', 0), 'launched': r.get('launched', 0),
-                'role': r.get('role'), 'worktrees': r.get('worktrees', []), 'transcript': r['transcript'], 'session': r.get('session'),
+                'role': r.get('role'), 'worktrees': r.get('worktrees', []), 'writes': writes_of(r), 'transcript': r['transcript'], 'session': r.get('session'),
                 'refresh': is_refresh(r)}
         # past LONG with no result in the launcher's transcript, a call whose agent never started (a crash mid-call) or has
         # finished (its launcher lost) is over: its record goes, so the launches after this one don't search the transcripts for it again
@@ -537,12 +542,12 @@ for n in os.listdir(agent_jobs.LAUNCHED) if os.path.isdir(agent_jobs.LAUNCHED) e
     elif time.time() - r.get('launched', 0) >= agent_jobs.OPEN:
         agent_jobs.remove(os.path.join(agent_jobs.LAUNCHED, n))
 registered = [j for _, j in agent_jobs.jobs()]  # the open jobs, read once for the checks below
-# One writer per worktree: a writer (any role but review or research) waits for a linked worktree its brief names (not the launcher's
-# own) that holds another session's process, or that a live writer job or outstanding writer call names, whose agent isn't the launcher. T3 can show that
+# One writer per worktree: a launch waits for a worktree it may change (`writes`; not the launcher's own) that holds another
+# session's process, or that a live job or outstanding call may change too, whose agent isn't the launcher. T3 can show that
 # agent interrupted or cancelled while it runs, so agent_jobs.finished decides.
-if k.writer:
+if writes:
     own, sid = git_top(os.path.realpath(req.cwd or '/')), req.session
-    wts = [w for w in L.worktrees if w != own]
+    wts = [w for w in writes if w != own]
     anc, p = set(), os.getpid()
     while wts and p > 1:
         anc.add(p)
@@ -559,7 +564,7 @@ if k.writer:
         except OSError: return False
     me, busy = os.path.realpath(req.caller or '/'), []
     # a call still outstanding counts as its job will, its own key's aside (one_per_job's)
-    writer_calls = [c for c in calls_out if c['key'] != key and set(c['worktrees']) & set(wts)]
+    writer_calls = [c for c in calls_out if c['key'] != key and set(c['writes']) & set(wts)]
     writers = [j for j in registered + writer_calls if j.get('role') not in READERS] if wts else []
     for j in writers:
         if 'worktrees' not in j: j['worktrees'] = launch.Brief(j.get('brief', '')).worktrees  # registered before jobs recorded theirs
@@ -567,14 +572,14 @@ if k.writer:
         pids = [f'{e} ({c})' for e, cwd, c in procs if (cwd == w or cwd.startswith(w + '/')) and not launchers_own(e)]
         held = []
         for j in writers:
-            if w in j['worktrees'] and not agent_jobs.finished(j):
+            if w in writes_of(j) and not agent_jobs.finished(j):
                 a = agent_jobs.transcript(j)
                 if not a or os.path.realpath(a) != me:
                     held.append(f"{j['key'][:160]} (started {int((time.time() - j['started']) / 60)} min ago, its transcript: {a or 'not started'})")
         if pids or held:
             busy.append(f"{w}: " + '; '.join((['processes with their cwd there: ' + ', '.join(pids)] if pids else []) + (['live writer jobs: ' + ', '.join(held)] if held else [])))
     if busy:
-        sys.stderr.write("BLOCKED: another writer is working in a worktree this brief names (T3's interrupted or cancelled status doesn't mean it stopped):\n"
+        sys.stderr.write("BLOCKED: another writer is working in a worktree this launch may change (T3's interrupted or cancelled status doesn't mean it stopped):\n"
                          + '\n'.join(busy) + "\nContinue that agent with a message, or wait for it to finish; a replacement goes in a fresh worktree. "
                          "A job whose agent has ended and whose result you read: `agent-job done <key>`.\n")
         refused()
@@ -601,8 +606,8 @@ for j in registered + calls_out if req.task.strip() else ():
             "(its slice, subsystem, frames or topic). A new round on the same task releases the earlier job first, once its agent "
             f"is done and you have read its result: `agent-job done {shlex.quote(j['key'][:200])}`.\n")
         refused()
-# At most 3 agents at a time per session (delegate step 1), or the number the user gave, quoted in the task's scope.md (the work folder
-# of the session's cwd, else the one the briefs it launches are in): a job is open until released or its agent finished, and a launch let through
+# At most 3 agents at a time per session (delegate step 1), or the number the user gave, quoted in the scope.md of the launch's
+# task (launch.Brief.folder): a job is open until released or its agent finished, and a launch let through
 # counts until its call registers or returns, so launches in one message see each other; a memory refresh doesn't count (`capped`)
 def users_words(quote):
     """Whether a prompt the user typed in this session (its transcript) holds quote verbatim: a tool result, hook message or
@@ -618,8 +623,7 @@ if capped:
     # session, then refresh, then finished: a refresh never counts, so its transcript isn't searched
     live = [j for j in registered if j.get('session') == req.session and not is_refresh(j) and not agent_jobs.finished(j)] \
         + [c for c in calls_out if c.get('session') == req.session and not c['refresh']]
-    folders = {f for t in L.files + L.refs if (f := task_of(t))}
-    scope = os.path.join(task_of(req.cwd or '/') or (folders.pop() if len(folders) == 1 else '<your work folder>'), 'scope.md')
+    scope = os.path.join(L.folder or '<your work folder>', 'scope.md')
     raised = re.search(r'^Agents: ([1-9]\d*) \(user \d{4}-\d{2}-\d{2}: "(.+)"\)$', open(scope, errors='replace').read() if os.path.isfile(scope) else '', re.M)
     limit = int(raised[1]) if raised and len(live) >= 3 and users_words(raised[2]) else 3  # a transcript is read only at the cap
     if len(live) >= limit:
@@ -641,7 +645,7 @@ if k.fanout_kind == 'finality step 3' and req.t3 and cur_drv and re.search(r'\bb
                 break
 admit()
 if not blocked:
-    os.makedirs(agent_jobs.LAUNCHED, exist_ok=True); json.dump({'launched': time.time(), 'key': key, 'task': req.task, 'role': req.role, 'driver': cur_drv, 'worktrees': L.worktrees, 'tool_use_id': req.tool_use_id,
+    os.makedirs(agent_jobs.LAUNCHED, exist_ok=True); json.dump({'launched': time.time(), 'key': key, 'task': req.task, 'role': req.role, 'driver': cur_drv, 'worktrees': L.worktrees, 'folder': L.folder, 'writes': writes, 'tool_use_id': req.tool_use_id,
                                                            'transcript': req.transcript, 'session': req.session, 'refresh': bool(k.refresh), 'memory': k.refresh,
                                                            **({'approach': list(approach[:2])} if approach else {}),
                                                            **({'heads': round_heads()[1]} if k.review and not k.post_review else {})}, open(pre, 'w'))

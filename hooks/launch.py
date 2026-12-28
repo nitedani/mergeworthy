@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """A launch (Agent, Task, delegate_task, t3_thread_launch) parsed once: what the hook reads of its input (Request), and its
 brief, what the agent is told (the launch's own text plus each file it executes: one it says to follow, execute or do, or whose
-path names it a brief, ticket or prompt; never an installed skill or a project file), the other .md files it names, the
-checkouts its brief names, and those it says it works in."""
-import hashlib, json, os, re
+path names it a brief, ticket or prompt; never an installed skill or a project file), the checkouts its brief names, those it
+says it works in, the work folder it serves and the linked worktrees it may change."""
+import functools, hashlib, json, os, re
+import change
 from shellcmd import transcript
 from t3_tasks import driver, here, under_t3
 from work_folder import git_top, task_of
@@ -12,6 +13,7 @@ MW = os.path.abspath(os.path.expanduser('~/.mergeworthy')) + os.sep
 READ_ONLY = (MW + 'current' + os.sep, MW + 'projects' + os.sep)
 MD = r'(?<![\w.~/-])(~?/[^\s`\'"]+\.md)\b'
 PATH = r'~?/[^\s`\'"()<>,;]+'
+CLAUSE = r'[.;!?,]\s+|\n'  # what separates clauses
 # an implementer brief's `Approach: <abs path of approach.md>` (delegate/implementer.md): the path in one of groups 1-4, the rest of the line in 5
 APPROACH = re.compile(r'''^[ \t>*-]*Approach:\s*(?:`([^`\n]+?\.md)`|"([^"\n]+?\.md)"|'([^'\n]+?\.md)'|(\S+\.md)\b)(.*)$''', re.M)
 
@@ -44,13 +46,20 @@ def bound(text, verbs):
     quote, neg = '[`\'"(<]*', r"\b(?:not|never|no|don['’]t|doesn['’]t)\s+(?:\S+\s+)?$"
     lead = lambda v: rf'\b(?:{v})\b(?!\s+not\b)(?:\s+(?!{quote}~?/)\S+){{0,4}}\s+{quote}({PATH})'
     said = set()
-    for c in re.split(r'[.;!?,]\s+|\n', text):
+    for c in re.split(CLAUSE, text):
         said |= {m[1] for m in re.finditer(rf'(?={lead(verbs)})', c, re.I) if not re.search(neg, c[:m.start()], re.I)}
         for m in re.finditer(lead('read'), c, re.I):
             then = re.search(rf'\b(?:{verbs})\s+(?:it|its steps|them)\b', c[m.end():], re.I)
             if then and not re.search(neg, c[:m.start()], re.I) and not re.search(neg, c[m.end():m.end() + then.start()], re.I):
                 said.add(m[1])
     return {os.path.abspath(os.path.expanduser(p.rstrip('/.,:'))) for p in said}
+
+
+def cited(text):
+    """The paths in a clause that negates something or calls them background (`Do not follow <p>`, `Background: <p>`, `Read <p> for context`);
+    a word inside a path (`context-menu.prompt.md`) says neither."""
+    aside = r"\b(?:not|never|don['’]t|background|context|reference)\b"
+    return {os.path.abspath(p) for c in re.split(CLAUSE, text) if re.search(aside, re.sub(PATH, '', c), re.I) for p in path_set(c)}
 
 
 def checkouts(paths):
@@ -102,26 +111,50 @@ class Request:
         # a call that failed (PostToolUseFailure, as T3 returns a refused launch: an MCP error) has its error instead of a response
         self.tool_use_id, self.response = d.get('tool_use_id'), d.get('tool_response') or d.get('error')
         self.failed = d.get('hook_event_name') == 'PostToolUseFailure'
+        self.fresh_copy = ti.get('isolation') == 'worktree'  # T3 or Claude Code gives the agent a checkout of its own
 
 
 class Brief:
-    def __init__(self, text):
+    def __init__(self, text, cwd=''):
         self.text = text
         md = lambda s: {os.path.abspath(os.path.expanduser(m)) for m in re.findall(MD, s)}
         said = bound(text, 'follow|execute|do')
         named = sorted(md(text))
         self.files = [f for f in named if os.path.isfile(f) and not f.startswith(READ_ONLY)
                       and (f in said or re.search(r'brief|ticket|prompt', own_path(f)))]
-        self.refs = [f for f in named if f not in self.files]
+        # its brief: the files it says to follow, else the one brief it names other than as background
+        briefs = [f for f in self.files if f not in cited(text)]
+        told = [f for f in self.files if f in said] or (briefs if len(briefs) == 1 else [])
+        # the work folder it serves: the one holding its brief, else (none, or several) the launcher's, or None
+        folders = {task_of(f) for f in told} - {None}
+        self.folder = folders.pop() if len(folders) == 1 else task_of(cwd or '/')
         # the job's key: the files it names outside ~/.mergeworthy (no project file, installed skill or work folder file is a ticket)
         self.tickets = [f for f in named if not f.startswith(MW)]
-        self.brief = text + '\n' + '\n'.join(open(f, errors='replace').read() for f in self.files)
+        body = {f: open(f, errors='replace').read() for f in self.files}
+        self.brief = '\n'.join([text, *body.values()])
+        self.instructions = '\n'.join([text, *(body[f] for f in told)])  # what it is told to do
         self.paths = path_set(self.brief)
         self.checkouts = checkouts(self.paths)
         # where the change goes (`work only in <p>`, `implement the fix in <p>`), not a checkout it names for reference
         self.targets = checkouts(bound(self.brief, r'implement|work|edit|build|fix|in the checkout'))
         self.worktrees = [c for c in self.checkouts if os.path.isfile(os.path.join(c, '.git'))]
-        self.approach = APPROACH.search(self.brief)
+        self.approach = APPROACH.search(self.instructions)
+
+    @functools.cached_property
+    def changes(self):
+        """{checkout its brief names: the change that checkout works on}."""
+        return {top: c for top in self.checkouts if (c := change.bound_change(top))}
+
+    @functools.cached_property
+    def change(self):
+        """The change whose newest approach its `Approach:` line names, or ''."""
+        m = self.approach
+        return change.change_of(m[1] or m[2] or m[3] or m[4], self.changes.values()) if m else ''
+
+    @functools.cached_property
+    def writes(self):
+        """The linked worktrees its brief names that work on the change it builds."""
+        return [w for w in self.worktrees if self.change and self.changes.get(w) == self.change]
 
 
 def parse(ti):
