@@ -98,7 +98,7 @@ class Kinds:
     """What kind of launch this is, each guessed once from its role and its brief."""
     def __init__(self, req, brief):
         self.implementation = req.role == 'implementation'
-        self.builds = bool(self.implementation or re.search(r'^\s*You implement\b', brief, re.M))  # what the Approach checks read
+        self.builds = bool(self.implementation or re.search(r'^\s*You implement\b', L.instructions, re.M))  # what the Approach checks read
         # Two rounds per loop on one head (delegate §Review rounds): a review round `<loop>-r<N>`, maybe followed by the date or head SHA
         # the reuse block below asks for, once the heads its brief pins show the branch hasn't moved since two earlier rounds of its loop, is refused;
         # a post's review is refused only once gate-pass's own check (review_launch.answers) already passes every draft it reviews
@@ -438,12 +438,12 @@ if req.role not in ('research', 'test') and not k.refresh:
 # A launch whose task's scope.md records user decisions quotes each verbatim (delegate §Brief)
 if L.folder and req.role != 'research' and not k.refresh:
     plain = lambda s: ' '.join(re.sub(r'(?<!\w)(\*\*|__|\*|_)(?=\S)(.+?)(?<=\S)\1(?!\w)', r'\2', s.replace('`', '')).split())  # quoted words count wrapped and without emphasis or code ticks
-    said = plain(brief)
+    said = plain(L.instructions)
     quoted = lambda dec: re.search(rf'(?<!\w){re.escape(plain(dec))}(?!\w)', said)
     scope = os.path.join(L.folder, 'scope.md')
     text = open(scope, errors='replace').read() if os.path.isfile(scope) else ''
     if lost := [dec for dec in dict.fromkeys(decisions(text)) if not quoted(dec)]:
-        sys.stderr.write(f"BLOCKED: {scope} records user decisions this brief doesn't quote; paste each verbatim into the task or the brief file it names (mergeworthy:delegate §Brief):\n"
+        sys.stderr.write(f"BLOCKED: {scope} records user decisions this brief doesn't quote; paste each verbatim into the task or the brief file it follows (mergeworthy:delegate §Brief):\n"
                          + '\n'.join(lost) + '\n')
         refused()
 # A project file's `## Agents` line `Effort: <effort>`, bulleted or not, is the effort every agent for its repo runs at: a launch whose brief names

@@ -7316,6 +7316,19 @@ check "an implementer writes the worktree on the change its Approach line builds
   "$(ltr "$LB" "$LTB" implementation)|$(ltr "$LB" "$LTB" implementation worktree)|$(ltr "$LB" "Design on $LB/wt."$'\n'"Approach: $LAP" design)|$(ltr "$LB" "$LTB" review)"
 git -C "$T/ltr" worktree add -q -b lt2 "$LB/wt2"
 check "it writes no other worktree its brief names for reference" "0 lt-b:lt-b/wt lt-b:lt-b/wt" "$(ltr "$LB" "$LTB"$'\n'"Compare with $LB/wt2." implementation)"
+# implementer prompts of two tasks, each naming its own worktree and Approach; the first task's sorts before the second's
+git -C "$T/ltr" worktree add -q -b lt3 "$LA/wt"; LAQ=$(own_approach); (cd "$LA/wt" && bash "$R/bin/pr-steps" approach "$LAQ" >/dev/null)
+printf 'You implement the frames in %s.\nApproach: %s (unchanged: a test fixture)\n' "$LA/wt" "$LAQ" > "$LA/build.prompt.md"
+printf '%s\n' "$LTB" > "$LB/build.prompt.md"; printf 'Read the patch.\n' > "$LA/read.prompt.md"
+check "an implementer builds the change of the prompt it follows, or of the one prompt it names, not that of a prompt it cites, whichever sorts first" \
+  "0 lt-b:lt-b/wt lt-b:lt-b/wt|0 lt-a:lt-a/wt lt-a:lt-a/wt|0 None:lt-b/wt None:lt-b/wt" \
+  "$(ltr "$T" "Follow $LB/build.prompt.md. Compare it with $LA/build.prompt.md" implementation)|$(ltr "$T" "Follow $LA/build.prompt.md. Do not follow $LB/build.prompt.md" implementation)|$(ltr "$T" "Topic: the room. Its file: $LB/build.prompt.md" implementation)"
+check "a reader citing an implementer prompt, beside its own brief or alone, builds nothing" "0 lt-a: lt-a:|0 lt-a: lt-a:|0 None: None:|0 None: None:" \
+  "$(ltr "$T" "Follow $LA/read.prompt.md. Do not follow $LB/build.prompt.md" general)|$(ltr "$T" "Follow $LA/read.prompt.md. Background: $LB/build.prompt.md" general)|$(ltr "$T" "Read the patch. Background: $LB/build.prompt.md" general)|$(ltr "$T" "Read $LB/build.prompt.md and don't follow it" general)"
+lt "$T" "Follow $LB/build.prompt.md. Background: $LA/build.prompt.md" implementation >/dev/null; python3 "$R/hooks/pre-agent-dedupe.py" register < "$T/lt.json"
+check "BLOCK: that open job holds the worktree it builds in; the one its background prompt names is free" "2 1 0" \
+  "$(lt "$LB" "You implement the sort in $LB/wt."$'\n'"Approach: $LAP (unchanged: a test fixture)" implementation) $(grep -c 'live writer jobs: lt-launch' "$T/err") $(lt "$LA" "You implement the sort in $LA/wt."$'\n'"Approach: $LAQ (unchanged: a test fixture)" implementation)"
+python3 "$R/bin/agent-job" done lt-launch >/dev/null
 LONG="Keep the launch film under a minute: $(printf 'every frame earns its place, %.0s' {1..10})and nothing moves without a reason"
 printf '## User decisions\n- %s\n' "$LONG" > "$LA/scope.md"; printf '## User decisions\n- No ternaries in the room code\n' > "$LB/scope.md"
 printf 'Draw the frames.\n%s\n' "$LONG" > "$LA/quoted.md"
@@ -7323,6 +7336,9 @@ check "a brief quoting its own task's decisions passes, though it names another 
   "$(lt "$T" "Follow $LA/quoted.md. Background: $LB/other.prompt.md") $(lt "$T" "Follow $LA/quoted.md. Change no repository; read $LB/wt" general) $(lt "$T" "Follow $LA/quoted.md. Read $LB/wt" review) $(lt "$T" "Follow $LA/quoted.md. Do not follow $LB/other.prompt.md") $(lt "$LB/wt" "Follow $LA/quoted.md" design)"
 check "BLOCK: one leaving out its own task's decision, printed whole, and none of the other task's; one that follows no brief owes its launcher's folder's" "2 1 0 2 1" \
   "$(lt "$T" "Follow $LA/own.md. Background: $LB/other.prompt.md" review) $(grep -cxF "$LONG" "$T/err") $(grep -c ternaries "$T/err") $(lt "$LB/wt" "Review the frames" review) $(grep -cx 'No ternaries in the room code' "$T/err")"
+printf '%s\n' "$LONG" > "$LB/quoted.prompt.md"
+check "BLOCK: a decision quoted only in a prompt the launch says not to follow, or cites as background, is missing; in the one prompt it names, it counts" "2 2 0" \
+  "$(lt "$T" "Follow $LA/own.md. Do not follow $LB/quoted.prompt.md" review) $(lt "$T" "Follow $LA/own.md. Background: $LB/quoted.prompt.md" review) $(lt "$LA" "Topic: the frames. Its file: $LB/quoted.prompt.md" review)"
 (cd "$LB/wt" && CLAUDE_CODE_SESSION_ID=other exec sleep 120) & LPID=$!; sleep 0.2
 printf 'No ternaries in the room code.\n' > "$LB/impl.md"
 check "BLOCK: an implementer into a worktree another session's process works in; one given a fresh copy passes, and so does a launch of any other role, or none, that only reads that worktree" "2 1 0 0 0 0" \

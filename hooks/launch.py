@@ -13,6 +13,7 @@ MW = os.path.abspath(os.path.expanduser('~/.mergeworthy')) + os.sep
 READ_ONLY = (MW + 'current' + os.sep, MW + 'projects' + os.sep)
 MD = r'(?<![\w.~/-])(~?/[^\s`\'"]+\.md)\b'
 PATH = r'~?/[^\s`\'"()<>,;]+'
+CLAUSE = r'[.;!?,]\s+|\n'  # what separates clauses
 # an implementer brief's `Approach: <abs path of approach.md>` (delegate/implementer.md): the path in one of groups 1-4, the rest of the line in 5
 APPROACH = re.compile(r'''^[ \t>*-]*Approach:\s*(?:`([^`\n]+?\.md)`|"([^"\n]+?\.md)"|'([^'\n]+?\.md)'|(\S+\.md)\b)(.*)$''', re.M)
 
@@ -45,13 +46,19 @@ def bound(text, verbs):
     quote, neg = '[`\'"(<]*', r"\b(?:not|never|no|don['’]t|doesn['’]t)\s+(?:\S+\s+)?$"
     lead = lambda v: rf'\b(?:{v})\b(?!\s+not\b)(?:\s+(?!{quote}~?/)\S+){{0,4}}\s+{quote}({PATH})'
     said = set()
-    for c in re.split(r'[.;!?,]\s+|\n', text):
+    for c in re.split(CLAUSE, text):
         said |= {m[1] for m in re.finditer(rf'(?={lead(verbs)})', c, re.I) if not re.search(neg, c[:m.start()], re.I)}
         for m in re.finditer(lead('read'), c, re.I):
             then = re.search(rf'\b(?:{verbs})\s+(?:it|its steps|them)\b', c[m.end():], re.I)
             if then and not re.search(neg, c[:m.start()], re.I) and not re.search(neg, c[m.end():m.end() + then.start()], re.I):
                 said.add(m[1])
     return {os.path.abspath(os.path.expanduser(p.rstrip('/.,:'))) for p in said}
+
+
+def cited(text):
+    """The paths in a clause that negates something or calls them background (`Do not follow <p>`, `Background: <p>`, `Read <p> for context`)."""
+    aside = r"\b(?:not|never|don['’]t|background|context|reference)\b"
+    return {os.path.abspath(p) for c in re.split(CLAUSE, text) if re.search(aside, c, re.I) for p in path_set(c)}
 
 
 def checkouts(paths):
@@ -115,17 +122,22 @@ class Brief:
         self.files = [f for f in named if os.path.isfile(f) and not f.startswith(READ_ONLY)
                       and (f in said or re.search(r'brief|ticket|prompt', own_path(f)))]
         # the work folder it serves: the one holding the brief it says to follow, else (none, or several) the launcher's, or None
-        followed = {task_of(f) for f in self.files if f in said} - {None}
-        self.folder = followed.pop() if len(followed) == 1 else task_of(cwd or '/')
+        followed = [f for f in self.files if f in said]
+        folders = {task_of(f) for f in followed} - {None}
+        self.folder = folders.pop() if len(folders) == 1 else task_of(cwd or '/')
         # the job's key: the files it names outside ~/.mergeworthy (no project file, installed skill or work folder file is a ticket)
         self.tickets = [f for f in named if not f.startswith(MW)]
-        self.brief = text + '\n' + '\n'.join(open(f, errors='replace').read() for f in self.files)
+        body = {f: open(f, errors='replace').read() for f in self.files}
+        self.brief = '\n'.join([text, *body.values()])
+        # what it is told to do: its text and the files it says to follow, else the one brief it names other than as background
+        briefs = [f for f in self.files if f not in cited(text)]
+        self.instructions = '\n'.join([text, *(body[f] for f in followed or (briefs if len(briefs) == 1 else []))])
         self.paths = path_set(self.brief)
         self.checkouts = checkouts(self.paths)
         # where the change goes (`work only in <p>`, `implement the fix in <p>`), not a checkout it names for reference
         self.targets = checkouts(bound(self.brief, r'implement|work|edit|build|fix|in the checkout'))
         self.worktrees = [c for c in self.checkouts if os.path.isfile(os.path.join(c, '.git'))]
-        self.approach = APPROACH.search(self.brief)
+        self.approach = APPROACH.search(self.instructions)
 
     @functools.cached_property
     def changes(self):
