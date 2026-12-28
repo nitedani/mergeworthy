@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """A launch (Agent, Task, delegate_task, t3_thread_launch) parsed once: what the hook reads of its input (Request), and its
 brief, what the agent is told (the launch's own text plus each file it executes: one it says to follow, execute or do, or whose
-path names it a brief, ticket or prompt; never an installed skill or a project file), the other .md files it names, the
-checkouts its brief names, those it says it works in, the work folder it serves and the linked worktrees it may change."""
+path names it a brief, ticket or prompt; never an installed skill or a project file), the checkouts its brief names, those it
+says it works in, the work folder it serves and the linked worktrees it may change."""
 import functools, hashlib, json, os, re
 import change
 from shellcmd import transcript
@@ -114,7 +114,6 @@ class Brief:
         named = sorted(md(text))
         self.files = [f for f in named if os.path.isfile(f) and not f.startswith(READ_ONLY)
                       and (f in said or re.search(r'brief|ticket|prompt', own_path(f)))]
-        self.refs = [f for f in named if f not in self.files]
         # the work folder it serves: the one holding the brief it says to follow, else (none, or several) the launcher's, or None
         followed = {task_of(f) for f in self.files if f in said} - {None}
         self.folder = followed.pop() if len(followed) == 1 else task_of(cwd or '/')

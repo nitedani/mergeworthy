@@ -2071,7 +2071,7 @@ check "BLOCK: a quote no message the user typed holds (only an assistant turn an
 capb() { local i out=; for i in $(seq "$3"); do printf 'Do part %s.\n' "$i" > "$1/$2-$i.md"; out="$out $(capw "$2" "Execute $1/$2-$i.md" "$T")"; done; echo $out; }
 check "BLOCK: from a cwd outside the task, briefs in the folder with the raise: a fourth and fifth agent pass and a sixth is refused" "0 0 0 0 0 2" "$(capb "$AW/raised" capB 6)"
 mkdir -p "$AW/other"; printf 'Do it.\n' > "$AW/other/x.md"
-check "BLOCK: from inside another task's folder, briefs in the raised one keep that task's 3" "0 0 0 2" "$(for i in 1 2 3 4; do printf 'Do part %s.\n' "$i" > "$AW/raised/capO-$i.md"; capw capO "Execute $AW/raised/capO-$i.md" "$AW/other"; done | xargs)"
+check "from inside another task's folder, briefs in the raised one get its raise" "0 0 0 0" "$(for i in 1 2 3 4; do printf 'Do part %s.\n' "$i" > "$AW/raised/capO-$i.md"; capw capO "Execute $AW/raised/capO-$i.md" "$AW/other"; done | xargs)"
 for s in capR capU capN capF; do for i in 1 2 3 4 5; do python3 "$R/bin/agent-job" done "/tmp/x/$s-$i.md" >/dev/null; done; done
 for s in capB capO; do for i in 1 2 3 4 5; do t="Execute $AW/raised/$s-$i.md"; python3 "$R/bin/agent-job" done "${t: -40}" >/dev/null; done; done; rm -r "$AW/raised" "$AW/unquoted" "$AW/noscope" "$AW/other" "$AW/forged"; unset CAP_LOG
 # ---------- the memory file: session-memory injects its Standing digest and says when it is behind; the guards read it ----------
@@ -7314,6 +7314,13 @@ check "an implementer writes the worktree on the change its Approach line builds
   "$(ltr "$LB" "$LTB" implementation)|$(ltr "$LB" "$LTB" implementation worktree)|$(ltr "$LB" "Design on $LB/wt."$'\n'"Approach: $LAP" design)|$(ltr "$LB" "$LTB" review)"
 git -C "$T/ltr" worktree add -q -b lt2 "$LB/wt2"
 check "it writes no other worktree its brief names for reference" "0 lt-b:lt-b/wt lt-b:lt-b/wt" "$(ltr "$LB" "$LTB"$'\n'"Compare with $LB/wt2." implementation)"
+LONG="Keep the launch film under a minute: $(printf 'every frame earns its place, %.0s' {1..10})and nothing moves without a reason"
+printf '## User decisions\n- %s\n' "$LONG" > "$LA/scope.md"; printf '## User decisions\n- No ternaries in the room code\n' > "$LB/scope.md"
+printf 'Draw the frames.\n%s\n' "$LONG" > "$LA/quoted.md"
+check "a brief quoting its own task's decisions passes, though it names another task's prompt or worktree, says not to follow its brief, or is launched from its checkout" "0 0 0 0 0" \
+  "$(lt "$T" "Follow $LA/quoted.md. Background: $LB/other.prompt.md") $(lt "$T" "Follow $LA/quoted.md. Change no repository; read $LB/wt" general) $(lt "$T" "Follow $LA/quoted.md. Read $LB/wt" review) $(lt "$T" "Follow $LA/quoted.md. Do not follow $LB/other.prompt.md") $(lt "$LB/wt" "Follow $LA/quoted.md" design)"
+check "BLOCK: one leaving out its own task's decision, printed whole, and none of the other task's; one that follows no brief owes its launcher's folder's" "2 1 0 2 1" \
+  "$(lt "$T" "Follow $LA/own.md. Background: $LB/other.prompt.md" review) $(grep -cxF "$LONG" "$T/err") $(grep -c ternaries "$T/err") $(lt "$LB/wt" "Review the frames" review) $(grep -cx 'No ternaries in the room code' "$T/err")"
 rm -rf "$LA" "$LB"
 rm -rf "$T"
 echo "failures: $fails"; [ "$fails" = 0 ]

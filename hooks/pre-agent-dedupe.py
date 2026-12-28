@@ -16,7 +16,7 @@ import failclosed
 import agent_jobs, change, launch, memory_file, project_file, review_launch, steward, t3_tasks, testpaths
 from post_words import fence_spans
 from shellcmd import segments, prog, git_argv, rlines, Where
-from work_folder import decisions, git_top, task_of
+from work_folder import decisions, git_top
 register = sys.argv[1:] == ['register']
 req = launch.Request(json.load(sys.stdin))
 blocked = False
@@ -431,17 +431,17 @@ if req.role not in ('research', 'test') and not k.refresh:
         sys.stderr.write("BLOCKED: a drafter brief carries the template's scope-word check: paste "
                          "~/.mergeworthy/current/skills/delegate/drafter.md, filled in (mergeworthy:delegate step 3)\n")
         refused()
-# A brief of a work folder (the launcher's cwd's, its brief files', its worktrees') whose scope.md records user decisions quotes each verbatim (delegate §Brief)
-if req.role != 'research' and not k.refresh:
+# A launch whose task's scope.md records user decisions quotes each verbatim (delegate §Brief)
+if L.folder and req.role != 'research' and not k.refresh:
     plain = lambda s: ' '.join(re.sub(r'(?<!\w)(\*\*|__|\*|_)(?=\S)(.+?)(?<=\S)\1(?!\w)', r'\2', s.replace('`', '')).split())  # quoted words count wrapped and without emphasis or code ticks
     said = plain(brief)
     quoted = lambda dec: re.search(rf'(?<!\w){re.escape(plain(dec))}(?!\w)', said)
-    for scope in sorted({os.path.join(f, 'scope.md') for p in [req.cwd or '/', *L.files, *L.worktrees] if (f := task_of(p))}):
-        text = open(scope, errors='replace').read() if os.path.isfile(scope) else ''
-        if lost := [dec for dec in dict.fromkeys(decisions(text)) if not quoted(dec)]:
-            sys.stderr.write(f"BLOCKED: {scope} records user decisions this brief doesn't quote; paste each verbatim into the task or the brief file it names (mergeworthy:delegate §Brief):\n"
-                             + '\n'.join(dec if len(dec) <= 200 else dec[:200] + '…' for dec in lost) + '\n')
-            refused()
+    scope = os.path.join(L.folder, 'scope.md')
+    text = open(scope, errors='replace').read() if os.path.isfile(scope) else ''
+    if lost := [dec for dec in dict.fromkeys(decisions(text)) if not quoted(dec)]:
+        sys.stderr.write(f"BLOCKED: {scope} records user decisions this brief doesn't quote; paste each verbatim into the task or the brief file it names (mergeworthy:delegate §Brief):\n"
+                         + '\n'.join(lost) + '\n')
+        refused()
 # A project file's `## Agents` line `Effort: <effort>`, bulleted or not, is the effort every agent for its repo runs at: a launch whose brief names
 # that file, or should name it (missing above), sets it; with no option the harness's default runs, which is not the repo's choice.
 for pf in sorted({os.path.expanduser('~/.mergeworthy/projects/' + r + '.md') for r in re.findall(r'\.mergeworthy/projects/([\w.-]+/[\w.-]+)\.md', brief)} | set(missing)):
@@ -602,8 +602,8 @@ for j in registered + calls_out if req.task.strip() else ():
             "(its slice, subsystem, frames or topic). A new round on the same task releases the earlier job first, once its agent "
             f"is done and you have read its result: `agent-job done {shlex.quote(j['key'][:200])}`.\n")
         refused()
-# At most 3 agents at a time per session (delegate step 1), or the number the user gave, quoted in the task's scope.md (the work folder
-# of the session's cwd, else the one the briefs it launches are in): a job is open until released or its agent finished, and a launch let through
+# At most 3 agents at a time per session (delegate step 1), or the number the user gave, quoted in the scope.md of the launch's
+# task (launch.Brief.folder): a job is open until released or its agent finished, and a launch let through
 # counts until its call registers or returns, so launches in one message see each other; a memory refresh doesn't count (`capped`)
 def users_words(quote):
     """Whether a prompt the user typed in this session (its transcript) holds quote verbatim: a tool result, hook message or
@@ -619,8 +619,7 @@ if capped:
     # session, then refresh, then finished: a refresh never counts, so its transcript isn't searched
     live = [j for j in registered if j.get('session') == req.session and not is_refresh(j) and not agent_jobs.finished(j)] \
         + [c for c in calls_out if c.get('session') == req.session and not c['refresh']]
-    folders = {f for t in L.files + L.refs if (f := task_of(t))}
-    scope = os.path.join(task_of(req.cwd or '/') or (folders.pop() if len(folders) == 1 else '<your work folder>'), 'scope.md')
+    scope = os.path.join(L.folder or '<your work folder>', 'scope.md')
     raised = re.search(r'^Agents: ([1-9]\d*) \(user \d{4}-\d{2}-\d{2}: "(.+)"\)$', open(scope, errors='replace').read() if os.path.isfile(scope) else '', re.M)
     limit = int(raised[1]) if raised and len(live) >= 3 and users_words(raised[2]) else 3  # a transcript is read only at the cap
     if len(live) >= limit:
