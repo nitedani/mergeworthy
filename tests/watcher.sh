@@ -283,31 +283,47 @@ print(*out)
 check "a note seen before the body hash, unmoved: nothing; moved: edited, as it can't be told; moved again with its body unchanged: nothing; its body changed: edited" "0 1 0 1" "$got"
 
 # slopzero's comment on the agent's PR, rewritten in place after each push: only findings its last version lacked wake the session and owe
-# a line; moved lines and counts are the same finding, a link added under a headline is a new one, a clean result owes nothing, another
-# bot's summary and another's PR stay silent
+# a line. Each rewrite stands beside its want: each event's count of new findings, the finding lines printed, the replies newly owed
 got=$(py '
 import re
 m.ONCE = True; m.HERE = os.path.join(sys.argv[2], "slopzero"); os.makedirs(m.HERE)
-F = lambda head, rule, *places: f"<li><strong>{head}</strong><br>" + ", ".join(f"<a href=\"<url>\" title=\"{rule}\">{p}</a>" for p in places) + "<br>Fix it.</li>\n"
-Z = "<!-- slopzero-review -->\n<p><strong>P2 (2 more)</strong></p>\n<ul>\n"
-query, size = (lambda n: F("<code>getA</code> changes <code>this</code>.", "mutating-query", f"a.ts:{n}")), (lambda n: F(f"This file has {n} code lines.", "large-file", "b.ts"))
-cast = F("<code>any</code> turns type checking off here.", "any", "a.ts:9")
-versions = [Z + query(1) + size(661), Z + query(7) + size(670), Z + query(7) + cast + "<li><strong>This pull request touches 422 source files.</strong><br>Split it.</li>\n", Z + "No new or worsened findings"]
-anys = lambda *places: Z + F("<code>any</code> turns type checking off here.", "any-type", *places)
-rows = [anys("a.ts:40", "a.ts:41", "a.ts:41"), anys("a.ts:50", "a.ts:51", "a.ts:51", "a.ts:52"), anys("a.ts:60", "a.ts:61", "a.ts:61", "a.ts:62"), anys("a2.ts:60", "a2.ts:61", "a2.ts:61", "a2.ts:62")]
-rows += [Z + F(f"<code>{f}</code> changes <code>this</code>.", "mutating-query", "a.ts:9") for f in ("get1", "get2")]
+def F(head, rule, *places):
+    return f"<li><strong>{head}</strong><br>" + ", ".join(f"<a href=\"<url>\" title=\"{rule}\">{p}</a>" for p in places) + "<br>Fix it.</li>\n"
+Z = lambda *rows: "<!-- slopzero-review -->\n<ul>\n" + "".join(rows)
+query = lambda place, name="getA": F(f"<code>{name}</code> changes <code>this</code>.", "mutating-query", place)
+size = lambda n: F(f"This file has {n} code lines.", "large-file", "b.ts")
+cast = lambda *places: F("<code>any</code> turns type checking off here.", "any-type", *places)
+wide = "<li><strong>This pull request touches 422 source files.</strong><br>Split it.</li>\n"
+silent = ([], 0, 0)
+steps = [  # the rewrite, the PR author, the comment id, its body, the want
+    ("two findings", "me", 5, Z(query("a.ts:1"), size(661)), ([2], 2, 1)),
+    ("a moved line and count", "me", 5, Z(query("a.ts:7"), size(670)), silent),
+    ("one fixed, one new in a file, one on the whole PR", "me", 5, Z(query("a.ts:7"), cast("a.ts:9"), wide), ([2], 2, 1)),
+    ("a clean result", "me", 5, Z("No new or worsened findings"), silent),
+    ("another bot summary", "me", 6, "<!-- summary -->\n" + cast("a.ts:9"), silent),
+    ("the PR of someone else", "them", 7, Z(query("a.ts:1")), silent),
+    ("three places under one headline", "me", 8, Z(cast("a.ts:40", "a.ts:41", "a.ts:41")), ([3], 1, 1)),
+    ("a place added under it", "me", 8, Z(cast("a.ts:50", "a.ts:51", "a.ts:51", "a.ts:52")), ([1], 1, 1)),
+    ("its lines moved", "me", 8, Z(cast("a.ts:60", "a.ts:61", "a.ts:61", "a.ts:62")), silent),
+    ("its file renamed by a digit", "me", 8, Z(cast("a2.ts:60", "a2.ts:61", "a2.ts:61", "a2.ts:62")), ([4], 1, 1)),
+    ("a function", "me", 9, Z(query("a.ts:9", "get1")), ([1], 1, 1)),
+    ("the function renamed by a digit", "me", 9, Z(query("a.ts:9", "get2")), ([1], 1, 1)),
+]
 state = {"since": "2026-10-13T00:00:00Z", "since_by": {}, "seen": {}, "is_pr": {}, "prs": {}, "ci": {}, "etag": {}}
-bot = {"login": "github-actions[bot]", "type": "Bot", "assoc": "NONE"}
-for i, (author, comments) in enumerate([("me", [(5, b)]) for b in versions] + [("me", [(6, "<!-- summary -->\n" + cast)]), ("them", [(7, versions[0])])] + [("me", [(8, b)]) for b in rows]):
-    m.is_own = lambda l: l == "me"
-    evs = [("comment", c, f"2026-10-13T00:{i:02}:00Z", bot, "<url>", b, "") for c, b in comments]
-    m.fetch_thread = lambda *a, author=author, evs=evs: (True, author, evs, {"head": "h", "state": "open", "conflict": False}, [], None, {}, True, None)
-    buf = io.StringIO()
+bot, owed_file = {"login": "github-actions[bot]", "type": "Bot", "assoc": "NONE"}, os.path.join(m.HERE, "replies-owed.md")
+owed = lambda: sum(l.startswith("o/r#1 ") for l in open(owed_file)) if os.path.exists(owed_file) else 0
+m.is_own = lambda l: l == "me"
+wrong = []
+for i, (name, author, cid, body, want) in enumerate(steps):
+    evs, before, buf = [("comment", cid, f"2026-10-13T00:{i:02}:00Z", bot, "<url>", body, "")], owed(), io.StringIO()
+    m.fetch_thread = lambda *a: (True, author, evs, {"head": "h", "state": "open", "conflict": False}, [], None, {}, True, None)
     with contextlib.redirect_stdout(buf): m.scan(state, [("o/r", "1", "full", 0)])
-    print(*re.findall("### o/r#1 comment .* ([0-9]+) new", buf.getvalue()) or [0], buf.getvalue().count("\n    "), end=" ")
-print(sum("slopzero finding" in l for l in open(os.path.join(m.HERE, "replies-owed.md"))))
+    counts = [int(n) for n in re.findall("### o/r#1 comment .* ([0-9]+) new", buf.getvalue())]
+    now = (counts, buf.getvalue().count("\n    "), owed() - before)
+    if now != want: wrong.append(f"{name}: {now}, want {want}")
+print(len(steps), "rewrites,", "; ".join(wrong) or "each as wanted")
 ')
-check "slopzero's comment: new findings wake and owe once each, an unchanged or clean rewrite, another bot's summary and another's PR do not; a link added under a headline and a file or function renamed by a digit are new, moved lines are not" "2 2 0 0 2 2 0 0 0 0 0 0 3 1 1 1 0 0 4 1 1 1 1 1 7" "$got"
+check "slopzero's comment: each rewrite wakes and owes once for its new findings alone" "12 rewrites, each as wanted" "$got"
 
 # a comment in the steward's folder is only logged: no :eyes:, no owed reply; the same comment in its live dir or an ordinary dir gets both
 got=$(py '
