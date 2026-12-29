@@ -616,7 +616,11 @@ def users_words(quote):
         for l in open(req.transcript or '', errors='replace'):
             try: o = json.loads(l)
             except ValueError: continue
-            if isinstance(o, dict) and memory_file.prompt(o) and any(quote in t for t in memory_file.texts(o)): return True
+            if not isinstance(o, dict): continue
+            a = (o.get('attachment') or {}) if o.get('type') == 'attachment' else {}
+            # a prompt, or one typed while the agent worked (Claude Code's queued_command attachment)
+            said = memory_file.texts(o) if memory_file.prompt(o) else [a['prompt']] if a.get('type') == 'queued_command' and isinstance(a.get('prompt'), str) else []
+            if any(quote in t for t in said): return True
     except OSError: pass
     return False
 if capped:
