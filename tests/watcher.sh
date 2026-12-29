@@ -407,10 +407,10 @@ m.request = lambda path, *a, **k: Answer({"base": {"ref": "main"}} if path.endsw
 m.emit_maintainer_commits(state, "o/r", "o/r#7", "old", "new")  # their commits pushed to another watched PR
 out.append(state["active"]["them"] == ago(0.5))
 state["active"]["them"] = ago(4)  # quiet for 3 h since
-out += [run(2), run(3, note("me", 21)), run(4, note("them", 21))]
+out += [run(2), run(3, note("me", 21)), run(4, note("them", 21)), run(5, {**note("github-actions", 21), "author": {"login": "github-actions", "__typename": "Bot"}})]
 print(*out)
 ')
-check "wait ping: bots active don't hold it, held while they are active elsewhere (a comment, pushed commits), sent once they are quiet, none right after your own comment" "1 0 True 1 0 1" "$got"
+check "wait ping: bots active don't hold it, held while they are active elsewhere (a comment, pushed commits), sent once they are quiet, none right after your own comment or after your answer to a bot" "1 0 True 1 0 1 0" "$got"
 
 # Whose 👍/👎 on the agent's comments and whose commits on its PR are reported: yours (ME) and a write-access account's, read through
 # a stub gh; not a read-only account's, a bot's, or one GitHub won't show (403 to an account without push access); one lookup per login.
