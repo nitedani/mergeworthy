@@ -1071,7 +1071,7 @@ def fetch_thread(repo, num, since, is_pr_known, author_known, prev_pr, etags, mo
     return is_pr, author, events, pr_state, red, last, pending, full, updated, ci_pending
 
 
-_F = ('state comments(last:2){nodes{databaseId url createdAt author{login}}} participants(first:100){nodes{login}} '
+_F = ('state comments(last:2){nodes{databaseId url createdAt body author{login __typename}}} participants(first:100){nodes{login}} '
       'timelineItems(last:10,itemTypes:[RENAMED_TITLE_EVENT]){nodes{... on RenamedTitleEvent{actor{login} previousTitle currentTitle createdAt}}}')
 LAST_COMMENT = ('query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issueOrPullRequest(number:$n){'
                 '... on Issue{F} ... on PullRequest{F}}}}').replace('F', _F)
@@ -1098,10 +1098,12 @@ def note_active(state, user, when):
 def emit_wait_ping(state, key, last, events):
     """mergeworthy:reply §Wait ping: your account's comment is the thread's last, and nobody has replied since
     WAIT_PING_HOURS. Once per comment id; a newer comment by anyone makes a different comment the last, so it starts over.
-    Once per wait: when the comment before yours is also yours, yours already nudged them. And never while they're mid-review:
+    Once per wait: when the comment before yours is also yours, yours already nudged them; none when yours answers a bot's and names nobody. And never while they're mid-review:
     the hours count from the last time anyone else in the thread acted in any watched thread, if that is later than your comment."""
     login = lambda c: ((c or {}).get('author') or {}).get('login')
-    if not last or not last['open'] or login(last['last']) != ME or login(last.get('prev')) == ME:
+    asks = lambda c: any(re.search(rf'@{re.escape(p)}\b', c.get('body') or '') for p in last.get('people', []) if p != ME)
+    if not last or not last['open'] or login(last['last']) != ME or login(last.get('prev')) == ME \
+            or ((last.get('prev') or {}).get('author') or {}).get('__typename') == 'Bot' and not asks(last['last']):
         return
     c = last['last']
     if any(user.get('login') != ME and upd > c['createdAt'] for _, _, upd, user, *_ in events):
