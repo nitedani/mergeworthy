@@ -108,7 +108,7 @@ class Kinds:
         # a post's review: a gate review of a named draft whose brief asks for no code verdict (a small review's pr-body.review.out comes with one)
         self.post_review = self.review and bool(reviewed_drafts(brief)) and not re.search(r'\b(NO BUGS|MERGE AS IS)\b', own_brief)
         self.drafter = 'thread-context.md' in brief  # it reads the thread record
-        self.author = self.implementation or self.drafter or 'MERGE AS IS' in brief
+        self.author = self.implementation or self.drafter or 'MERGE AS IS' in own_brief  # agent.md, pasted into every brief, names the words too
         self.research = req.role == 'research' or bool(re.search(r'\bresearch', f"{req.title} {req.description}", re.I))
         self.refresh = memory_launch(req.task)  # decided here, at admission, and stored on the pending call; `refresh` on the job too
         # A fan-out a step names (finality steps 2-3, converge's per-slice verifiers, the per-provider seats of delegate §Model class) says so on a

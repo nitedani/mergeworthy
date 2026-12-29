@@ -2410,6 +2410,9 @@ check "a study linked relative to the project file counts" 0 "$(ag "$T" 'Fix o/r
 printf -- '- a convention\n## Who decides\n- maint merges: ~/.mergeworthy/projects/o/r.study.md\n' > "$HOME/.mergeworthy/projects/o/r.md"
 echo "Studied: 2026-01-01" > "$HOME/.mergeworthy/projects/o/r.study.md"
 check "BLOCK: an implementer brief whose repo study is over 30 days old, or missing; research needs none" "2 1 2 0" "$(ag "$T" 'Fix o/r#5 by skills/code/SKILL.md, notes in ~/.mergeworthy/projects/o/r.md') $(grep -c 'write the repo study first' "$T/err") $(rm "$HOME/.mergeworthy/projects/o/r.study.md"; ag "$T" 'Fix o/r#5 by skills/code/SKILL.md, notes in ~/.mergeworthy/projects/o/r.md') $(ag "$T" 'Mine session logs for o/r' research)"
+PASTED=$(grep -m1 'MERGE AS IS' "$R/skills/delegate/agent.md")
+check "a review whose brief only pastes agent.md's MERGE AS IS line needs no repo study; a fresh reader asked for MERGE AS IS does" "0 2" "$(ag "$T" "Review o/r#7, notes in ~/.mergeworthy/projects/o/r.md
+$PASTED" review) $(ag "$T" 'Read o/r#7 as its maintainer, notes in ~/.mergeworthy/projects/o/r.md; end with MERGE AS IS: yes or no' review)"
 echo "Studied: $(date -u +%F)" > "$HOME/.mergeworthy/projects/o/r.study.md"
 cp "$HOME/.mergeworthy/projects/o/r.md" "$T/r.md"; yes word | head -n 2500 >> "$HOME/.mergeworthy/projects/o/r.md"
 check "BLOCK: a brief naming a project file over its 2500-word cap, with its count; research needs none; at the cap it passes" "2 1 0 0" "$(ag "$T" 'Fix o/r#5 by skills/code/SKILL.md, notes in ~/.mergeworthy/projects/o/r.md') $(grep -c 'o/r.md: 2510 words' "$T/err") $(ag "$T" 'Mine session logs for o/r' research) $(cp "$T/r.md" "$HOME/.mergeworthy/projects/o/r.md"; yes word | head -n $((2500 - $(wc -w < "$T/r.md"))) >> "$HOME/.mergeworthy/projects/o/r.md"; ag "$T" 'Fix o/r#5 by skills/code/SKILL.md, notes in ~/.mergeworthy/projects/o/r.md')"
