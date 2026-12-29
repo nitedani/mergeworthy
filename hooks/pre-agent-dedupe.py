@@ -108,7 +108,8 @@ class Kinds:
         # a post's review: a gate review of a named draft whose brief asks for no code verdict (a small review's pr-body.review.out comes with one)
         self.post_review = self.review and bool(reviewed_drafts(brief)) and not re.search(r'\b(NO BUGS|MERGE AS IS)\b', own_brief)
         self.drafter = 'thread-context.md' in brief  # it reads the thread record
-        self.author = self.implementation or self.drafter or 'MERGE AS IS' in own_brief  # agent.md, pasted into every brief, names the words too
+        # a post's review reads the thread record too, and agent.md, pasted into every brief, names MERGE AS IS
+        self.author = self.implementation or self.drafter and not self.post_review or 'MERGE AS IS' in own_brief
         self.research = req.role == 'research' or bool(re.search(r'\bresearch', f"{req.title} {req.description}", re.I))
         self.refresh = memory_launch(req.task)  # decided here, at admission, and stored on the pending call; `refresh` on the job too
         # A fan-out a step names (finality steps 2-3, converge's per-slice verifiers, the per-provider seats of delegate §Model class) says so on a
@@ -618,9 +619,11 @@ def users_words(quote):
             except ValueError: continue
             if not isinstance(o, dict): continue
             a = (o.get('attachment') or {}) if o.get('type') == 'attachment' else {}
-            # a prompt, or one typed while the agent worked (Claude Code's queued_command attachment)
-            said = memory_file.texts(o) if memory_file.prompt(o) else [a['prompt']] if a.get('type') == 'queued_command' and isinstance(a.get('prompt'), str) else []
-            if any(quote in t for t in said): return True
+            if memory_file.prompt(o): said = t3_tasks.typed((o.get('message') or {}).get('content'))
+            # typed while the agent worked: Claude Code queues it as an attachment, a task's notice in another commandMode
+            elif a.get('type') == 'queued_command' and a.get('commandMode', 'prompt') == 'prompt': said = t3_tasks.typed(a.get('prompt'))
+            else: continue
+            if quote in said: return True
     except OSError: pass
     return False
 if capped:
