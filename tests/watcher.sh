@@ -402,10 +402,11 @@ out = [run(1)]
 m.note_active(state, {"login": "them", "type": "User"}, ago(1))  # a review comment on another watched thread, an hour ago
 out.append(run(2))
 Answer = lambda data: type("A", (), {"status": 200, "json": lambda self: data})()
-pushed = {"commits": [{"sha": "c1aaaaaaaaaa", "author": {"login": "them"}, "commit": {"committer": {"date": ago(0.5)}}}]}
+half = ago(0.5)
+pushed = {"commits": [{"sha": "c1aaaaaaaaaa", "author": {"login": "them"}, "commit": {"committer": {"date": half}}}]}
 m.request = lambda path, *a, **k: Answer({"base": {"ref": "main"}} if path.endswith("/pulls/7") else pushed)
 m.emit_maintainer_commits(state, "o/r", "o/r#7", "old", "new")  # their commits pushed to another watched PR
-out.append(state["active"]["them"] == ago(0.5))
+out.append(state["active"]["them"] == half)
 state["active"]["them"] = ago(4)  # quiet for 3 h since
 out += [run(2), run(3, note("me", 21)), run(4, note("them", 21))]
 print(*out)
