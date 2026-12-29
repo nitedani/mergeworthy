@@ -7,7 +7,8 @@ is listed or open; a row whose id (a word starting with a letter, with a digit) 
 (gate-pass) `fixed in r<N>`, a later round up to the completed one that confirmed the fix, closes a finding too. Without it,
 `fixed in <draft>.md` (ledger-relative) closes a finding while <draft>.md.gate's first line is its current sha256.
 `fixed in`'s word, less trailing `.,;:)`, is one form: .md, else sha, else r<N>. A blocker or should `fixed in <sha>` also carries
-`hit-by: <source>` (code §Earn every line): a URL, an absolute or ~ path with :line, or a test or docs path of the repo. Used by pr-steps and gate-pass (`--ledger`);
+`hit-by: <source>` (code §Earn every line): a URL, an absolute or ~ path with :line, or a test or docs path of the repo, by a :line
+the fix commit left as it was when that commit changes the file. Used by pr-steps and gate-pass (`--ledger`);
 else it prints what stands and exits 1."""
 import hashlib, os, re, subprocess, sys
 import testpaths
@@ -21,12 +22,19 @@ def gated(draft):
     except OSError: return False
 
 
-def sourced(outcome):
+def sourced(outcome, checkout, fixed):
     m = re.search(r'\bhit-by:\s*`?([^\s`]+)', outcome)
     if not m: return False
     path, line = re.fullmatch(r'(.*?)(:\d+\S*)?', m[1].rstrip('.,;:)')).groups()
     if path.startswith(('/', '~')): return bool(line)
-    return bool(re.match(r'https?://\S', m[1]) or re.search(testpaths.NOT_CODE, path))
+    if re.match(r'https?://\S', m[1]): return True
+    if not re.search(testpaths.NOT_CODE, path): return False
+    # the use exists without the fix: in a file the fix commit changes, only a line that commit left as it was
+    git = lambda *a: subprocess.run(['git', '-C', checkout, *a], capture_output=True, text=True)
+    if not git('diff-tree', '--no-commit-id', '--name-only', '-r', '--root', fixed, '--', path).stdout.strip(): return True
+    n = re.match(r':(\d+)', line or '')
+    blame = n and git('blame', '--porcelain', '-L', f'{n[1]},{n[1]}', fixed, '--', path).stdout.split(' ')[0]
+    return bool(blame) and not git('rev-parse', fixed).stdout.strip().startswith(blame)
 
 
 def problems(path, checkout='.', post=False, head='HEAD'):
@@ -55,8 +63,8 @@ def problems(path, checkout='.', post=False, head='HEAD'):
             out.append(f'{m[0].strip()}  <- an open blocker keeps the PR in draft')
         elif not closed and not re.match(r'(declined|listed):\s*\S', m[3]):
             out.append(f'{m[0].strip()}  <- not {fix}, declined: <why> or listed: <where>')
-        elif fixed and m[2].lower() != 'nit' and not sourced(m[3]):
-            out.append(f'{m[0].strip()}  <- no `hit-by: <source>` saying who hits it (a URL, an absolute or ~ path with :line, or the test or docs path of the use it breaks): add it, or relabel the finding nit and write `declined: contrived`')
+        elif fixed and m[2].lower() != 'nit' and not sourced(m[3], checkout, fixed):
+            out.append(f'{m[0].strip()}  <- no `hit-by: <source>` saying who hits it without the fix (a URL, an absolute or ~ path with :line, or the test or docs path of the use it breaks; in a file {fixed} changes, a :line it left as it was): add it, or relabel the finding nit and write `declined: contrived`')
     return out
 
 
