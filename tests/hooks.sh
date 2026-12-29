@@ -2072,13 +2072,21 @@ mkdir -p "$AW/forged/repo"; printf 'Tier: S, because one hook\nAgents: 5 (user 2
 check "BLOCK: with the user's quoted raise to 5 in scope.md, a fourth and fifth agent pass and a sixth is refused" "0 0 0 0 0 2" "$(capn "$AW/raised/repo" capR 6)"
 check "BLOCK: an Agents line without the user's quote keeps 3, and the refusal names the line for scope.md" "0 0 0 2 1" "$(capn "$AW/unquoted/repo" capU 4) $(grep -c "in $AW/unquoted/scope.md as a line .Agents: <N> (user <YYYY-MM-DD>: " "$T/err")"
 check "BLOCK: a work folder with no scope.md keeps 3" "0 0 0 2" "$(capn "$AW/noscope/repo" capN 4)"
+mkdir -p "$AW/queued/repo"; printf 'Tier: S, because one hook\nAgents: 5 (user 2026-12-27: "use all the slots you want")\n' > "$AW/queued/scope.md"
+python3 -c 'import json; print(json.dumps({"type":"attachment","attachment":{"type":"queued_command","prompt":"use all the slots you want swarm everything."}}))' >> "$CAP_LOG"
+check "BLOCK: a raise typed while the agent worked (a queued_command entry) lets a fourth and fifth agent pass and refuses a sixth" "0 0 0 0 0 2" "$(capn "$AW/queued/repo" capQ 6)"
+mkdir -p "$AW/qimg/repo" "$AW/qnote/repo"; printf 'Tier: S\nAgents: 5 (user 2026-12-29: "swarm it all")\n' > "$AW/qimg/scope.md"; printf 'Tier: S\nAgents: 5 (user 2026-12-29: "run them all")\n' > "$AW/qnote/scope.md"
+python3 -c 'import json; w=lambda a: print(json.dumps({"type":"attachment","attachment":{"type":"queued_command",**a}}))
+w({"commandMode":"prompt","prompt":[{"type":"image"},{"type":"text","text":"swarm it all"}]})
+w({"commandMode":"task-notification","prompt":"<task-notification>\n<result>run them all</result>\n</task-notification>"})' >> "$CAP_LOG"
+check "BLOCK: a raise queued with a screenshot counts; one only in a queued task notification keeps 3" "0 0 0 0 0 0 0 2" "$(capn "$AW/qimg/repo" capI 4) $(capn "$AW/qnote/repo" capT 4)"
 check "BLOCK: a quote no message the user typed holds (only an assistant turn and a tool result do) keeps 3, and the refusal says so" "0 0 0 2 1" "$(capn "$AW/forged/repo" capF 4) $(grep -c "quoting the user's own words from this session" "$T/err")"
 capb() { local i out=; for i in $(seq "$3"); do printf 'Do part %s.\n' "$i" > "$1/$2-$i.md"; out="$out $(capw "$2" "Execute $1/$2-$i.md" "$T")"; done; echo $out; }
 check "BLOCK: from a cwd outside the task, briefs in the folder with the raise: a fourth and fifth agent pass and a sixth is refused" "0 0 0 0 0 2" "$(capb "$AW/raised" capB 6)"
 mkdir -p "$AW/other"; printf 'Do it.\n' > "$AW/other/x.md"
 check "from inside another task's folder, briefs in the raised one get its raise" "0 0 0 0" "$(for i in 1 2 3 4; do printf 'Do part %s.\n' "$i" > "$AW/raised/capO-$i.md"; capw capO "Execute $AW/raised/capO-$i.md" "$AW/other"; done | xargs)"
-for s in capR capU capN capF; do for i in 1 2 3 4 5; do python3 "$R/bin/agent-job" done "/tmp/x/$s-$i.md" >/dev/null; done; done
-for s in capB capO; do for i in 1 2 3 4 5; do t="Execute $AW/raised/$s-$i.md"; python3 "$R/bin/agent-job" done "${t: -40}" >/dev/null; done; done; rm -r "$AW/raised" "$AW/unquoted" "$AW/noscope" "$AW/other" "$AW/forged"; unset CAP_LOG
+for s in capR capU capN capF capQ capI capT; do for i in 1 2 3 4 5; do python3 "$R/bin/agent-job" done "/tmp/x/$s-$i.md" >/dev/null; done; done
+for s in capB capO; do for i in 1 2 3 4 5; do t="Execute $AW/raised/$s-$i.md"; python3 "$R/bin/agent-job" done "${t: -40}" >/dev/null; done; done; rm -r "$AW/raised" "$AW/unquoted" "$AW/noscope" "$AW/other" "$AW/forged" "$AW/queued" "$AW/qimg" "$AW/qnote"; unset CAP_LOG
 # ---------- the memory file: session-memory injects its Standing digest and says when it is behind; the guards read it ----------
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
 OC="$T/orch"; MR="$HOME/.mergeworthy/work/mem"; LD="$HOME/.claude/projects/$(printf '%s' "$OC" | sed 's/[^A-Za-z0-9]/-/g')"; mkdir -p "$OC" "$LD"
@@ -2407,6 +2415,11 @@ check "a study linked relative to the project file counts" 0 "$(ag "$T" 'Fix o/r
 printf -- '- a convention\n## Who decides\n- maint merges: ~/.mergeworthy/projects/o/r.study.md\n' > "$HOME/.mergeworthy/projects/o/r.md"
 echo "Studied: 2026-01-01" > "$HOME/.mergeworthy/projects/o/r.study.md"
 check "BLOCK: an implementer brief whose repo study is over 30 days old, or missing; research needs none" "2 1 2 0" "$(ag "$T" 'Fix o/r#5 by skills/code/SKILL.md, notes in ~/.mergeworthy/projects/o/r.md') $(grep -c 'write the repo study first' "$T/err") $(rm "$HOME/.mergeworthy/projects/o/r.study.md"; ag "$T" 'Fix o/r#5 by skills/code/SKILL.md, notes in ~/.mergeworthy/projects/o/r.md') $(ag "$T" 'Mine session logs for o/r' research)"
+PASTED=$(grep -m1 'MERGE AS IS' "$R/skills/delegate/agent.md")
+check "a review whose brief only pastes agent.md's MERGE AS IS line needs no repo study; a fresh reader asked for MERGE AS IS does" "0 2" "$(ag "$T" "Review o/r#7, notes in ~/.mergeworthy/projects/o/r.md
+$PASTED" review) $(ag "$T" 'Read o/r#7 as its maintainer, notes in ~/.mergeworthy/projects/o/r.md; end with MERGE AS IS: yes or no' review)"
+mkdir -p "$T/drafts/pv"; printf 'A body\n' > "$T/drafts/pv/pr-body.md"; sha256sum "$T/drafts/pv/pr-body.md" | cut -d' ' -f1 | tr -d '\n' > "$T/drafts/pv/pr-body.md.lint.sha"
+check "a post's review, which reads the thread record, needs no repo study" 0 "$(ag "$T" "Review $T/drafts/pv/pr-body.md by ~/.mergeworthy/current/skills/writing/SKILL.md before it is posted on o/r#7, notes in ~/.mergeworthy/projects/o/r.md. The thread record: $T/drafts/pv/thread-context.md. Write exactly CLEAN or the findings; output to $T/drafts/pv/pr-body.review.out" review)"
 echo "Studied: $(date -u +%F)" > "$HOME/.mergeworthy/projects/o/r.study.md"
 cp "$HOME/.mergeworthy/projects/o/r.md" "$T/r.md"; yes word | head -n 2500 >> "$HOME/.mergeworthy/projects/o/r.md"
 check "BLOCK: a brief naming a project file over its 2500-word cap, with its count; research needs none; at the cap it passes" "2 1 0 0" "$(ag "$T" 'Fix o/r#5 by skills/code/SKILL.md, notes in ~/.mergeworthy/projects/o/r.md') $(grep -c 'o/r.md: 2510 words' "$T/err") $(ag "$T" 'Mine session logs for o/r' research) $(cp "$T/r.md" "$HOME/.mergeworthy/projects/o/r.md"; yes word | head -n $((2500 - $(wc -w < "$T/r.md"))) >> "$HOME/.mergeworthy/projects/o/r.md"; ag "$T" 'Fix o/r#5 by skills/code/SKILL.md, notes in ~/.mergeworthy/projects/o/r.md')"
