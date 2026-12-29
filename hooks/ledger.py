@@ -26,15 +26,19 @@ def sourced(outcome, checkout, fixed):
     m = re.search(r'\bhit-by:\s*`?([^\s`]+)', outcome)
     if not m: return False
     path, line = re.fullmatch(r'(.*?)(:\d+\S*)?', m[1].rstrip('.,;:)')).groups()
-    if path.startswith(('/', '~')): return bool(line)
-    if re.match(r'https?://\S', m[1]): return True
-    if not re.search(testpaths.NOT_CODE, path): return False
+    git = lambda *a, at=checkout: subprocess.run(['git', '-C', at, *a], capture_output=True, text=True).stdout.strip()
+    if path.startswith(('/', '~')):
+        full = os.path.expanduser(path); at = os.path.dirname(full)
+        common = lambda d: git('rev-parse', '--path-format=absolute', '--git-common-dir', at=d) if os.path.isdir(d) else ''
+        if not line or not common(at) or common(at) != common(checkout): return bool(line)
+        path = os.path.relpath(full, git('rev-parse', '--show-toplevel', at=at))  # a file of this repo, in any of its worktrees
+    elif re.match(r'https?://\S', m[1]): return True
+    elif not re.search(testpaths.NOT_CODE, path): return False
     # the use exists without the fix: in a file the fix commit changes, only a line that commit left as it was
-    git = lambda *a: subprocess.run(['git', '-C', checkout, *a], capture_output=True, text=True)
-    if not git('diff-tree', '--no-commit-id', '--name-only', '-r', '--root', fixed, '--', path).stdout.strip(): return True
+    if not git('diff-tree', '--no-commit-id', '--name-only', '-r', '--root', fixed, '--', path): return True
     n = re.match(r':(\d+)', line or '')
-    blame = n and git('blame', '--porcelain', '-L', f'{n[1]},{n[1]}', fixed, '--', path).stdout.split(' ')[0]
-    return bool(blame) and not git('rev-parse', fixed).stdout.strip().startswith(blame)
+    blame = n and git('blame', '--porcelain', '-L', f'{n[1]},{n[1]}', fixed, '--', path).split(' ')[0]
+    return bool(blame) and not git('rev-parse', fixed).startswith(blame)
 
 
 def problems(path, checkout='.', post=False, head='HEAD'):
