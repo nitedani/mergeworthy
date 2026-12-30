@@ -125,6 +125,12 @@ mkdir -p "$HOME/.claude/plugins"; echo "{\"plugins\":{\"mergeworthy@mergeworthy\
 echo '{"session_id":"sid-old","source":"resume"}' | CLAUDE_PLUGIN_ROOT="$R" bash "$R/hooks/session-start" >/dev/null 2>"$T/err"
 check "session-start under an installed version without bin-links links that version's commands, with no error" "$HOME/.mergeworthy/current/bin/old-only-tool 0" "$(readlink "$HOME/.local/bin/old-only-tool") $(grep -c 'No such file' "$T/err")"
 rm "$HOME/.claude/plugins/installed_plugins.json" "$HOME/.local/bin/old-only-tool"; CLAUDE_PLUGIN_ROOT="$R" bash "$R/hooks/session-start" >/dev/null 2>&1 </dev/null
+# the test runners' shim: linked beside a real one, never where the tool isn't installed or ~/.local/bin holds its own
+mkdir -p "$T/runners"; for n in pnpm jest; do printf '#!/bin/sh\n' > "$T/runners/$n"; done; chmod +x "$T/runners/"*; rm -f "$HOME/.local/bin/"{vitest,playwright,jest,pnpm}; : > "$HOME/.local/bin/jest"
+PATH="$T/runners:$(getconf PATH)" bash "$R/hooks/bin-links"
+check "bin-links puts the test-runner shim ahead of a real pnpm, keeps the user's own jest, and links no vitest that isn't installed" "$HOME/.mergeworthy/current/shims/test-runner  " \
+  "$(readlink "$HOME/.local/bin/pnpm") $(readlink "$HOME/.local/bin/jest") $(readlink "$HOME/.local/bin/vitest")"
+rm -r "$T/runners" "$HOME/.local/bin/"{jest,pnpm}
 mkdir -p "$HOME/.t3/userdata" "$T/agybin"; printf '#!/bin/sh\n' > "$T/agybin/agy"; chmod +x "$T/agybin/agy"
 PATH="$T/agybin:$PATH" CLAUDE_PLUGIN_ROOT="$R" bash "$R/hooks/session-start" >/dev/null 2>&1 </dev/null
 check "session-start links the agy plugin into T3's antigravity instance" "$HOME/.mergeworthy/current/agy" "$(readlink "$HOME/.t3/userdata/providers/antigravity/$(printf antigravity | sha256sum | cut -d' ' -f1)/config/plugins/mergeworthy")"

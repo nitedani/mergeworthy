@@ -99,6 +99,16 @@ case_nested() {
   touch "$C/IN.go"; check "a heavy inside a heavy run runs at once in the same scope" "start IN end IN 1" \
     "$(timeout 20 "$H" sh -c '"$0" job IN; "$0" cat /proc/self/cgroup > "$C/in"; cat /proc/self/cgroup > "$C/out"' "$H"; paste -sd' ' "$C/log") $(cat "$C/in" "$C/out" | uniq | wc -l)"
 }
+case_shims() {
+  mkdir "$C/links" "$C/real"; local a n out=
+  for n in pnpm vitest; do ln -s "$R/shims/test-runner" "$C/links/$n"; printf '#!/bin/sh\necho "$(grep -c /heavy- /proc/self/cgroup) ${0##*/} $*"; exit 4\n' > "$C/real/$n"; chmod +x "$C/real/$n"; done
+  export PATH="$C/links:$C/real:$PATH"
+  for a in 'vitest run' 'pnpm test' 'pnpm exec vitest run --shard=1/2' 'pnpm --dir . exec playwright test' 'pnpm run test:e2e' 'pnpm run build' 'pnpm add -D vitest' 'pnpm list vitest'; do out="$out$(MERGEWORTHY_HEAVY=1 $a), "; done
+  check "in a marked session test runs go through heavy, other pnpm commands don't" "1 vitest run, 1 pnpm test, 1 pnpm exec vitest run --shard=1/2, 1 pnpm --dir . exec playwright test, 1 pnpm run test:e2e, 0 pnpm run build, 0 pnpm add -D vitest, 0 pnpm list vitest, " "$out"
+  echo 'pnpm exec vitest run "$1"' > "$C/half.sh"; check "... from a script too, with the tool's own status" "1 pnpm exec vitest run a b 4" "$(MERGEWORTHY_HEAVY=1 bash "$C/half.sh" 'a b') $?"
+  check "an unmarked session runs the real tool" "0 pnpm test 4" "$(pnpm test) $?"
+  rm "$C/real/vitest"; check "a tool only the link provides isn't found" 127 "$(vitest run 2>/dev/null; echo $?)"
+}
 grow() { echo "$1 $2" > "$C/grow"; "$H" sh -c 'read -r mb rc < "$C/grow"; python3 -c "b = bytearray(b\"x\") * ($mb << 20)"; exit $rc'; }  # one name whose size and status vary
 case_failed_runs() {
   grow 1 1; check "a new name's failed run stores nothing" "" "$(peaks)"
