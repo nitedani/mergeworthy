@@ -9,6 +9,7 @@ R=$(readlink -f "${1:-$(dirname "$0")/..}")
 export MERGEWORTHY_PYDEPS=${MERGEWORTHY_PYDEPS:-$HOME/.mergeworthy/pydeps}  # the shell parser the hooks run, installed once outside the temp HOME
 unset T3CODE_THREAD_ID  # a run from a T3 session tests the same hooks as one outside it; the T3 cases set it
 T=$(mktemp -d); export HOME="$T/home"; mkdir -p "$HOME/.claude" "$T/bin" "$T/fx"
+export MERGEWORTHY_AGENTS_CGROUP="$T/no-agents-slice"  # the machine's own T3 agents slice changes no case; the heavy cases make this folder
 unset T3CODE_HOME  # T3 Code's data directory, which a run under T3 inherits; the cases use $HOME/.t3
 export MERGEWORTHY_SLOPLINT=off  # isolate unrelated ready fixtures from host-installed sloplint; dedicated sloplint cases below unset/override it
 cat > "$T/bin/gh" <<'EOF'
@@ -7148,6 +7149,20 @@ r159=$(python3 "$R/bin/loc-breakdown" origin/main..HEAD "$T/b2loc.tsv" --repo-di
 git -C "$GB2" worktree add -q "$WFB2/wt" -b wt-b2
 r153_blk=$(bg 'git bisect run ./check.sh' "$WFB2/wt")
 r153_ok=$(bg 'git bisect run env -u GIT_DIR -u GIT_WORK_TREE ./check.sh' "$WFB2/wt")
+# where T3's agents slice exists, a test run the shims can't see goes through heavy; the memory floor then refuses none
+mkdir "$MERGEWORTHY_AGENTS_CGROUP"
+hv() { local c out=; for c; do out="$out$(MERGEWORTHY_MIN_FREE_MEM_PCT=99.9 bg "$c" "$GB2") "; done; echo "$out"; }
+check "BLOCK: a test run the shims don't see: by path, node on a runner's script, npx, npm, cargo, pytest, and any that systemd-run starts" "2 2 2 2 2 2 2 2 2 2 " \
+  "$(hv './node_modules/.bin/vitest run' 'pnpm exec ./node_modules/.bin/vitest' 'node --max-old-space-size=8192 node_modules/vitest/vitest.mjs run' 'timeout 60 node node_modules/jest/bin/jest.js' 'npx vitest' 'npm test' \
+    'cd x && cargo test --lib' 'pytest -q' 'systemd-run --user --scope vitest run' 'systemd-run --user --unit suite -p CPUQuota=50% node node_modules/vitest/vitest.mjs')"
+check "... the block names the command to type" "1 1" "$(bg 'CI=1 timeout 60 ./node_modules/.bin/vitest run a.spec.ts' "$GB2" >/dev/null; grep -c 'Start it as `heavy timeout 60 ./node_modules/.bin/vitest run a.spec.ts`' "$T/err") $(bg 'systemd-run --user --unit=x pnpm test' "$GB2" >/dev/null; grep -c 'Start it as `systemd-run --user --unit=x heavy pnpm test`' "$T/err")"
+check "a test run the shims see, one through heavy, a dev server systemd-run starts, and what only names a runner pass" "0 0 0 0 0 0 0 0 0 0 0 0 0 " \
+  "$(hv 'vitest run' 'pnpm test' 'timeout 60 pnpm exec vitest run' 'pnpm exec test-e2e' 'heavy cargo test' 'netns-run heavy ./node_modules/.bin/vitest' 'heavy bash -c "cd x && cargo test; ./node_modules/.bin/vitest run"' \
+    'systemd-run --user --unit=suite --working-directory=$PWD heavy pnpm test' 'systemd-run --user --unit=s bash -c "heavy cargo test > log"' 'systemd-run --user --scope heavy vitest run' 'systemd-run --user --unit=x pnpm dev' 'node scripts/build.js' 'cat node_modules/vitest/vitest.mjs')"
+check "under Antigravity a test run needs heavy unless its instance carries the mark" "2 0 0" \
+  "$(MERGEWORTHY_HOST=antigravity hv 'pnpm test')$(MERGEWORTHY_HOST=antigravity hv 'heavy pnpm test')$(MERGEWORTHY_HOST=antigravity MERGEWORTHY_HEAVY=1 bg 'pnpm test' "$GB2")"
+check "BLOCK: a command through heavy is still checked as itself (pkill)" 2 "$(bg 'heavy pkill -f x' "$GB2")"
+rmdir "$MERGEWORTHY_AGENTS_CGROUP"
 r284_blk=$(MERGEWORTHY_MIN_FREE_MEM_PCT=99.9 bg 'cargo test --lib' "$GB2")
 r284_ok=$(MERGEWORTHY_MIN_FREE_MEM_PCT=0 bg 'cargo test --lib' "$GB2")
 # #224 #107: stop-lint blocks GENUINE-FORK re-asking a recorded # user decision; check-in asks for one short line

@@ -22,12 +22,15 @@ import subprocess
 import sys
 import time
 
+ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, 'hooks'))
+from t3_tasks import agents_cgroup
+
 STATE = os.path.join(os.environ.get('XDG_CACHE_HOME') or os.path.expanduser('~/.cache'), 'mergeworthy', 'heavy')
 MEMINFO = os.environ.get('MERGEWORTHY_MEMINFO') or '/proc/meminfo'
-AGENTS = os.environ.get('MERGEWORTHY_AGENTS_CGROUP') or (
-    f'/sys/fs/cgroup/user.slice/user-{os.getuid()}.slice/user@{os.getuid()}.service/app.slice/app-t3code.slice/app-t3code-agents.slice')
+AGENTS = agents_cgroup()
 SLICE = os.environ.get('MERGEWORTHY_HEAVY_SLICE') or 'app-t3code-agents-heavy.slice'  # tests run in a slice of their own under it
-IN_HEAVY = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), 'shims', 'in-heavy')
+IN_HEAVY = os.path.join(ROOT, 'shims', 'in-heavy')
 PEAKS_KEPT = 5
 POLL = 0.5
 ALL = math.inf

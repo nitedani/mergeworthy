@@ -11,7 +11,7 @@ from shellcmd import parse, segments, prog, script, opt, api_call, field_name, T
 from records import clone_root, commit_file, rows, STORE
 import change, drift, own_actions, review_launch, steward, post_words, testpaths, threads_file, transcript_facts, work_folder
 from owner_ask import ASKED_FOR, asks, reply
-from t3_tasks import under_t3, typed
+from t3_tasks import agents_cgroup, under_t3, typed
 def missing_steps(d, head=None):
     """(head, the converge steps it lacks): head is a push's pushed commit, else HEAD."""
     head = head or subprocess.run(['git', '-C', d, 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
@@ -1421,6 +1421,31 @@ def check_processes(segs):
             block("this signals processes a search picked (pkill, killall, or a kill of PIDs from pgrep, pidof, ps or /proc in this command, or -1, every process): they can be other sessions'. "
                   "Kill the PID you started (`<cmd> & pid=$!` … `kill $pid`), its children (`pkill -P $pid`), or a PID you looked up and checked in an earlier command (`kill 1234`)")
 
+def is_test_run(p, a):
+    return (p in ('vitest', 'jest', 'pytest', 'playwright', 'test-e2e') or p == 'cargo' and a[:1] == ['test']
+            or p in ('pnpm', 'npm', 'yarn') and any(x in ('test', 'test:e2e', 'test:units', 'vitest', 'playwright') for x in a[:3]))
+
+SHIMMED = ('vitest', 'jest', 'playwright')  # with pnpm, the names hooks/bin-links puts shims/test-runner on PATH as
+RUNNER_SCRIPT = re.compile(r'(?:^|/)node_modules/(?:\.bin/(?:vitest|jest|playwright)|(?:vitest|jest|jest-cli|playwright|@playwright/test)/(?:bin/)?[\w-]+\.[cm]?js)$')
+
+def check_heavy(segs):
+    """Where T3 Code has an agents slice, refuses a test run that would start outside bin/heavy: one the test-runner shims don't see."""
+    if not os.path.isdir(agents_cgroup()): return
+    marked = os.environ.get('MERGEWORTHY_HOST') != 'antigravity' or os.environ.get('MERGEWORTHY_HEAVY')  # session-start marks Claude Code's
+    before = lambda s: set(map(os.path.basename, s[:len(s) - len(prog(s))]))  # the wrappers and launchers in front of the program
+    inside = {tuple(x) for s in segs if 'heavy' in before(s) for x in segments(_nested(s) or '')}  # `heavy bash -c "<these>"`
+    for s in segs:
+        t, led = prog(s), before(s)
+        if not t: continue
+        p, a = os.path.basename(t[0]), t[1:]
+        if 'heavy' in led or tuple(s) in inside: continue
+        by_path = '/' in t[0]
+        by_shim = marked and not by_path and 'systemd-run' not in led and (p == 'pnpm' or p in SHIMMED and not led & {'npx', 'pnpx', 'bunx', 'bun', 'npm', 'yarn'} or p == 'test-e2e' and 'pnpm' in led)
+        if is_test_run(p, a) and not by_shim or p == 'node' and any(map(RUNNER_SCRIPT.search, a)):
+            words = [*s[:len(s) - len(t)], 'heavy', *t] if 'systemd-run' in led else ['heavy', *itertools.dropwhile(lambda w: w in shellcmd.KEYWORDS or re.match(r'\w+=', w), s)]
+            block(f"no other run counts this test run's memory. Start it as `{' '.join(words)[:160]}`: it waits until the run fits beside the live ones "
+                  "(mergeworthy delegate/agent.md, Machine)")
+
 def check(t, has_cd):
     after = getattr(t, 'after', ())
     env = env_of(t)
@@ -1458,7 +1483,7 @@ def check(t, has_cd):
             and ('drafts/' in cmd or any('drafts/' in os.path.abspath(os.path.expanduser(x)) for x in a if not x.startswith('-'))):
         block("never set a draft's file times: the posting gate reads them. Rebuild the record instead (`thread-context <owner/repo#N> --out <its folder>/thread-context.md`), "
               "re-save the draft, and run its review again (mergeworthy:post steps 1-4)")
-    if p in ('vitest', 'jest', 'pytest', 'playwright', 'test-e2e') or (p == 'cargo' and a[:1] == ['test']) or (p in ('pnpm', 'npm', 'yarn') and any(x in ('test', 'test:e2e', 'test:units', 'vitest', 'playwright') for x in a[:3])):
+    if is_test_run(p, a) and not os.path.isdir(agents_cgroup()):  # with T3's agents slice, heavy admits it (check_heavy)
         min_pct = float(setting('MIN_FREE_MEM_PCT', '10'))
         if min_pct > 0 and os.path.isfile('/proc/meminfo'):
             mi = {k: int(v.split()[0]) for l in open('/proc/meminfo') if ':' in l for k, v in [l.split(':', 1)]}
@@ -1771,6 +1796,7 @@ if err and (m := GUARDED.search(unquoted(cmd))):  # its words are still checked 
     block(f"{err}, so this command's `{verb}` can't be checked" if 'shell parser' in err else f"this command doesn't parse ({err}), so its `{verb}` "
           "can't be checked: split it into simple commands, a message or body in a file (`git commit -F <file>`, `--body-file`)")
 check_processes(segs)
+check_heavy(segs)
 waits = re.search(r'\b(until|while)\b[^\n]*\bsleep\b', cmd) if err else any(s.loop and prog(s)[:1] and os.path.basename(prog(s)[0]) == 'sleep' for s in segs)
 # a subagent's result is its last message, so waiting for its own run is its job
 if waits and not d.get('tool_input', {}).get('run_in_background') and not by_agent(d):

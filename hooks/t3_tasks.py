@@ -38,6 +38,12 @@ def under_t3():
     return bool(os.environ.get('T3CODE_THREAD_ID'))
 
 
+def agents_cgroup():
+    """The cgroup folder of the slice T3 Code runs its agents in, under its memory limit; it exists only where T3 Code made one."""
+    return os.environ.get('MERGEWORTHY_AGENTS_CGROUP') or (f'/sys/fs/cgroup/user.slice/user-{os.getuid()}.slice/user@{os.getuid()}.service'
+                                                           '/app.slice/app-t3code.slice/app-t3code-agents.slice')
+
+
 def t3_home():
     """T3 Code's data directory as its resolveBaseDir gives it: T3CODE_HOME trimmed, a leading `~` or `~/` for the home folder
     (expandHomePath), made absolute; else ~/.t3."""
