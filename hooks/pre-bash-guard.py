@@ -1442,10 +1442,8 @@ def check_heavy(segs):
     if not os.path.isdir(agents_cgroup()): return
     marked = os.environ.get('MERGEWORTHY_HOST') != 'antigravity' or os.environ.get('MERGEWORTHY_HEAVY')  # session-start marks Claude Code's
     before = lambda s: set(map(os.path.basename, s[:len(s) - len(prog(s))]))  # the wrappers and launchers in front of the program
-    runs = [(s, {tuple(s), *(map(tuple, segments(inner)) if (inner := _nested(s)) else ())}) for s in segs]  # each command, with those of the script it runs (`bash -c`)
     for s in segs:
-        around = [x for x, ran in runs if tuple(s) in ran]  # s and each command whose script it is in, the outermost first
-        t, led = prog(s), set().union(*map(before, around))
+        t, led = prog(s), set().union(*map(before, [*s.around, s]))
         if not t: continue
         p, a = os.path.basename(t[0]), t[1:]
         if 'heavy' in led: continue

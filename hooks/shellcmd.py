@@ -177,8 +177,9 @@ class Seg(list):
     runs inside a while or until loop; sets, sets_any: the names it sets where Where can't follow, and whether it may set any (_effects), which
     Where takes from then on; after: each statement that exited 0 if this
     one runs at all, being before it in a chain of && (_passed); stmt: the statement it runs as, for after to name; piped: whether its output
-    goes into a pipe, which also hides its exit; heredoc: the text of the heredocs it reads."""
-    scopes, loop, sets, sets_any, after, stmt, piped, heredoc = (), False, frozenset(), False, (), None, False, ''
+    goes into a pipe, which also hides its exit; heredoc: the text of the heredocs it reads; around: the commands whose script it is in, the
+    outermost first."""
+    scopes, loop, sets, sets_any, after, stmt, piped, heredoc, around = (), False, frozenset(), False, (), None, False, '', ()
 
 
 def _seg(argv, scopes=(), loop=False, after=(), stmt=None, piped=False):
@@ -510,7 +511,7 @@ def parse(cmd, depth=0, scopes=(), loop=False):
             args = next((operands(t[i + 1:]) for i, x in enumerate(t) if x is script), None) if os.path.basename(t[0]) in SHELLS and not wrapped & {'xargs', 'parallel', 'watch'} else None
             inner, e = parse(_marked(script) if isinstance(script, Word) and not stdin else script, depth + 1,
                              s.scopes + (() if same else _scope(ISOLATING, STDIN) if stdin else _scope(ISOLATING, CHILD, args)), s.loop)
-            for x in inner: x.piped = x.piped or s.piped
+            for x in inner: x.piped, x.around = x.piped or s.piped, (s, *x.around)
             out += inner
             err = err or e
     return out, err
