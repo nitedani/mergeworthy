@@ -7163,6 +7163,11 @@ check "installing or looking up a test runner is no test run, under Antigravity'
   "$(hv 'npm install playwright' 'npm i -D vitest' 'yarn add vitest' 'npm view vitest version' 'npm ls vitest' 'yarn why vitest' 'yarn workspace web add vitest')$(MERGEWORTHY_HOST=antigravity hv 'pnpm add -D vitest' 'pnpm view playwright version' 'pnpm --filter web why vitest')"
 check "BLOCK: a package manager's test script or runner, behind its options and workspace too" "2 2 2 2 2 2 2 2 " \
   "$(hv 'npm t' 'npm --prefix web run test:e2e' 'npm run -w web test' 'yarn vitest run' 'yarn workspace web test' 'yarn workspaces run test' 'npm exec -- vitest run')$(MERGEWORTHY_HOST=antigravity hv 'pnpm --filter web exec vitest')"
+check "BLOCK: a test run in a script systemd-run starts, naming where heavy goes" "2 2 2 2 2 1" \
+  "$(hv "systemd-run --user --unit=x timeout -k 10s 600 bash -c 'pnpm exec vitest run'" "systemd-run --user --unit=x bash -lc 'vitest run'" 'systemd-run --user --unit=x sh -c "cd $D && pnpm run test:e2e --shard=$i/2"' \
+    "systemd-run --user --unit=x bash -c 'bash -c \"pnpm test\"'" 'systemd-run --user --unit=x bash -c "pnpm test > log 2>&1"')$(grep -c 'Start it as `systemd-run --user --unit=x heavy bash …`' "$T/err")"
+check "a test run in such a script passes with heavy in front of the script, in it, or in a script inside it; so does a script without one" "0 0 0 0 " \
+  "$(hv 'systemd-run --user --unit=x heavy bash -c "cd $D && pnpm test --shard=$i/2"' 'systemd-run --user --unit=x bash -c "cd x && heavy pnpm test"' "systemd-run --user --unit=x bash -c 'heavy bash -c \"pnpm test\"'" 'systemd-run --user --unit=x bash -c "pnpm dev > log"')"
 check "under Antigravity a test run needs heavy unless its instance carries the mark" "2 0 0" \
   "$(MERGEWORTHY_HOST=antigravity hv 'pnpm test')$(MERGEWORTHY_HOST=antigravity hv 'heavy pnpm test')$(MERGEWORTHY_HOST=antigravity MERGEWORTHY_HEAVY=1 bg 'pnpm test' "$GB2")"
 check "BLOCK: a command through heavy is still checked as itself (pkill)" 2 "$(bg 'heavy pkill -f x' "$GB2")"

@@ -1438,16 +1438,21 @@ def check_heavy(segs):
     if not os.path.isdir(agents_cgroup()): return
     marked = os.environ.get('MERGEWORTHY_HOST') != 'antigravity' or os.environ.get('MERGEWORTHY_HEAVY')  # session-start marks Claude Code's
     before = lambda s: set(map(os.path.basename, s[:len(s) - len(prog(s))]))  # the wrappers and launchers in front of the program
-    inside = {tuple(x) for s in segs if 'heavy' in before(s) for x in segments(_nested(s) or '')}  # `heavy bash -c "<these>"`
+    runs = [(s, {tuple(s), *(map(tuple, segments(inner)) if (inner := _nested(s)) else ())}) for s in segs]  # each command, with those of the script it runs (`bash -c`)
     for s in segs:
-        t, led = prog(s), before(s)
+        around = [x for x, ran in runs if tuple(s) in ran]  # s and each command whose script it is in, the outermost first
+        t, led = prog(s), set().union(*map(before, around))
         if not t: continue
         p, a = os.path.basename(t[0]), t[1:]
-        if 'heavy' in led or tuple(s) in inside: continue
+        if 'heavy' in led: continue
         by_path = '/' in t[0]
         by_shim = marked and not by_path and 'systemd-run' not in led and (p == 'pnpm' or p in SHIMMED and not led & {'npx', 'pnpx', 'bunx', 'bun', 'npm', 'yarn'} or p == 'test-e2e' and 'pnpm' in led)
         if is_test_run(p, a) and not by_shim or p == 'node' and any(map(RUNNER_SCRIPT.search, a)):
-            words = [*s[:len(s) - len(t)], 'heavy', *t] if 'systemd-run' in led else ['heavy', *itertools.dropwhile(lambda w: w in shellcmd.KEYWORDS or re.match(r'\w+=', w), s)]
+            if unit := next((x for x in around if 'systemd-run' in before(x)), None):
+                ran = prog(unit)
+                words = [*unit[:len(unit) - len(ran)], 'heavy', *(ran if unit is s else [ran[0], '…'])]
+            else:
+                words = ['heavy', *itertools.dropwhile(lambda w: w in shellcmd.KEYWORDS or re.match(r'\w+=', w), s)]
             block(f"no other run counts this test run's memory. Start it as `{' '.join(words)[:160]}`: it waits until the run fits beside the live ones "
                   "(mergeworthy delegate/agent.md, Machine)")
 
