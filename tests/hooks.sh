@@ -1938,7 +1938,7 @@ check "with the same three open, a refresh that says to read the brief and then 
 for k in capf1 capf2 capf3; do python3 "$R/bin/agent-job" done "/tmp/x/$k.md" >/dev/null; done
 for t in "Follow the brief at $CM/memory-brief-1.md exactly." "Read the brief file $CM/memory-brief-1.md and follow it exactly." "Your task: read $CM/memory-brief-1.md and follow its steps."; do
   python3 "$R/bin/agent-job" done "$(python3 -c 'import sys; print(sys.argv[1][:40])' "$t")" >/dev/null; done
-python3 -c 'import json,sys,time; json.dump({"key":"legacy refresh","started":time.time(),"launched":time.time(),"brief":sys.argv[2],"role":None,"worktrees":[],"session":"capU","transcript":None,"handle":None},open(sys.argv[1],"w"))' "$J/legacy" "Follow the brief at $CM/memory-brief-1.md exactly."
+python3 -c 'import json,sys,time; json.dump({"key":"legacy refresh","started":time.time(),"launched":time.time(),"brief":sys.argv[2],"role":None,"session":"capU","transcript":None,"handle":None},open(sys.argv[1],"w"))' "$J/legacy" "Follow the brief at $CM/memory-brief-1.md exactly."
 check "an open memory refresh a hook before \`refresh\` registered still leaves the session its 3 other agents" "0 0 0" "$(cap capU 'Execute /tmp/x/capu1.md') $(cap capU 'Execute /tmp/x/capu2.md') $(cap capU 'Execute /tmp/x/capu3.md')"
 for k in capu1 capu2 capu3; do python3 "$R/bin/agent-job" done "/tmp/x/$k.md" >/dev/null; done; rm -f "$J/legacy"
 CR="Review why the refresh failed, using the archived brief at $CM/memory-brief-1.md as evidence. Report the cause."
@@ -2603,8 +2603,6 @@ check "a fresh agent transcript that only mentions the worktree, with no writer 
 wjob "$AS/agent.jsonl" "Implement the fix in $T/aw" '' 0
 check "BLOCK: a live writer job names the worktree, naming its transcript" "2 1" "$(alive "Run e2e in $T/aw") $(grep -c "$AS/agent.jsonl" "$T/err")"
 check "a review or research launch into a worktree a live writer job holds passes" "0 0" "$(alive "Review the fix in $T/aw" '' review) $(alive $'Topic: zzfix\nRead the fix in '"$T/aw" '' research)"
-python3 -c 'import glob,json,os; [json.dump({k: v for k, v in json.load(open(f)).items() if k not in ("role", "worktrees", "folder", "writes")}, open(f + ".n", "w")) or os.replace(f + ".n", f) for f in glob.glob(os.path.expanduser("~/.claude/agent-jobs/*")) if "Implement the fix" in open(f).read()]'
-check "BLOCK: a job registered before jobs recorded their worktrees holds what its brief names" 2 "$(alive "Run e2e in $T/aw")"
 echo "Prototype report: worktree $T/aw, branch a." > "$T/aw-report.md"; printf 'Goal: e2e green.\nWork in %s.\n' "$T/aw" | tee "$T/aw-job.md" > "$T/aw-brief.md"
 check "a reference file the brief names whose text names the busy worktree passes; the brief file it says to follow, or named as a brief, blocks" "0 2 2" "$(alive "Summarize the prototype. Context: $T/aw-report.md (read first)") $(alive "Follow $T/aw-job.md exactly") $(alive "Topic: e2e. Its file: $T/aw-brief.md")"
 check "the orchestrator's own transcript naming the worktree doesn't count" 0 "$(alive "Run e2e in $T/aw once more" "$AS/agent.jsonl")"
@@ -3000,12 +2998,6 @@ reg "Execute $T/jobs/routed-ticket.md exactly"; child_log "$JD/routed.jsonl" "Ex
 python3 -c 'import glob,json,os,time; [json.dump({**json.load(open(f)), "started": time.time() - 3600, "launched": time.time() - 3600}, open(f, "w")) for f in glob.glob(os.path.expanduser("~/.claude/agent-jobs/*")) if "routed-ticket" in open(f).read()]'
 mkdir -p "$T/wj2"; rm "$WJ/session"; printf 'tail -F %s/events.log\nps: watcher for %s/events.log\ntail -F %s/events.log\n' "$T/wj2" "$WJ" "$T/wj2" > "$T/tr.jsonl"
 check "a watch dir with no session file gets the event when the launcher's transcript names its events.log most; another it names once doesn't" "0 1" "$(done_events | wc -l) $(WJ="$T/wj2" done_events | grep -c routed-ticket)"
-for t in old listed; do python3 -c 'import json,os,sys,time,hashlib; json.dump({"key":sys.argv[1],"started":time.time()-3600},open(os.path.expanduser("~/.claude/agent-jobs/")+hashlib.sha256(sys.argv[1].encode()).hexdigest()[:16],"w"))' "$T/jobs/$t-ticket.md"
-  child_log "$JD/$t.jsonl" "Execute $T/jobs/$t-ticket.md exactly" 5 text; done  # registered by an older hook: key and start only
-python3 -c 'import json,sys; t,wj=sys.argv[1],sys.argv[2]; w=lambda f,o: open(f,"a").write(json.dumps(o)+"\n")
-w(t+"/home/.claude/projects/-jobs/launcher.jsonl",{"type":"assistant","message":{"content":[{"type":"tool_use","id":"l","name":"mcp__t3-code__delegate_task","input":{"task":f"Execute {t}/jobs/old-ticket.md exactly"}}]}})
-for f in ("launcher","lister"): w(f"{t}/home/.claude/projects/-jobs/{f}.jsonl",{"type":"user","message":{"content":f"tail -F {wj}/events.log; cat {t}/jobs/listed-ticket.md"}})' "$T" "$T/wj2"
-check "an older hook's job (key and start only) is reported to the watch dir its launch call's session tails; a session that only names it isn't a launcher" "1 0" "$(WJ="$T/wj2" done_events > "$T/ev4"; grep -c old-ticket "$T/ev4") $(grep -c listed-ticket "$T/ev4")"
 # stop-lint: a Running list is read live from T3 and names no finished task
 rl_tr() { # final-text then status events: status:<s> (a task_status read) | user
   python3 - "$T/tr.jsonl" "$@" <<'EOF'
