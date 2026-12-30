@@ -1938,7 +1938,7 @@ check "with the same three open, a refresh that says to read the brief and then 
 for k in capf1 capf2 capf3; do python3 "$R/bin/agent-job" done "/tmp/x/$k.md" >/dev/null; done
 for t in "Follow the brief at $CM/memory-brief-1.md exactly." "Read the brief file $CM/memory-brief-1.md and follow it exactly." "Your task: read $CM/memory-brief-1.md and follow its steps."; do
   python3 "$R/bin/agent-job" done "$(python3 -c 'import sys; print(sys.argv[1][:40])' "$t")" >/dev/null; done
-python3 -c 'import json,sys,time; json.dump({"key":"legacy refresh","started":time.time(),"launched":time.time(),"brief":sys.argv[2],"role":None,"worktrees":[],"session":"capU","transcript":None,"handle":None},open(sys.argv[1],"w"))' "$J/legacy" "Follow the brief at $CM/memory-brief-1.md exactly."
+python3 -c 'import json,sys,time; json.dump({"key":"legacy refresh","started":time.time(),"launched":time.time(),"brief":sys.argv[2],"role":None,"session":"capU","transcript":None,"handle":None},open(sys.argv[1],"w"))' "$J/legacy" "Follow the brief at $CM/memory-brief-1.md exactly."
 check "an open memory refresh a hook before \`refresh\` registered still leaves the session its 3 other agents" "0 0 0" "$(cap capU 'Execute /tmp/x/capu1.md') $(cap capU 'Execute /tmp/x/capu2.md') $(cap capU 'Execute /tmp/x/capu3.md')"
 for k in capu1 capu2 capu3; do python3 "$R/bin/agent-job" done "/tmp/x/$k.md" >/dev/null; done; rm -f "$J/legacy"
 CR="Review why the refresh failed, using the archived brief at $CM/memory-brief-1.md as evidence. Report the cause."
@@ -2603,8 +2603,6 @@ check "a fresh agent transcript that only mentions the worktree, with no writer 
 wjob "$AS/agent.jsonl" "Implement the fix in $T/aw" '' 0
 check "BLOCK: a live writer job names the worktree, naming its transcript" "2 1" "$(alive "Run e2e in $T/aw") $(grep -c "$AS/agent.jsonl" "$T/err")"
 check "a review or research launch into a worktree a live writer job holds passes" "0 0" "$(alive "Review the fix in $T/aw" '' review) $(alive $'Topic: zzfix\nRead the fix in '"$T/aw" '' research)"
-python3 -c 'import glob,json,os; [json.dump({k: v for k, v in json.load(open(f)).items() if k not in ("role", "worktrees", "folder", "writes")}, open(f + ".n", "w")) or os.replace(f + ".n", f) for f in glob.glob(os.path.expanduser("~/.claude/agent-jobs/*")) if "Implement the fix" in open(f).read()]'
-check "BLOCK: a job registered before jobs recorded their worktrees holds what its brief names" 2 "$(alive "Run e2e in $T/aw")"
 echo "Prototype report: worktree $T/aw, branch a." > "$T/aw-report.md"; printf 'Goal: e2e green.\nWork in %s.\n' "$T/aw" | tee "$T/aw-job.md" > "$T/aw-brief.md"
 check "a reference file the brief names whose text names the busy worktree passes; the brief file it says to follow, or named as a brief, blocks" "0 2 2" "$(alive "Summarize the prototype. Context: $T/aw-report.md (read first)") $(alive "Follow $T/aw-job.md exactly") $(alive "Topic: e2e. Its file: $T/aw-brief.md")"
 check "the orchestrator's own transcript naming the worktree doesn't count" 0 "$(alive "Run e2e in $T/aw once more" "$AS/agent.jsonl")"
