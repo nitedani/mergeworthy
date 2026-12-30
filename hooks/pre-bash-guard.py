@@ -1450,7 +1450,8 @@ def check_heavy(segs):
         if is_test_run(p, a) and not by_shim or p == 'node' and any(map(RUNNER_SCRIPT.search, a)):
             if unit := next((x for x in around if 'systemd-run' in before(x)), None):
                 ran = prog(unit)
-                words = [*unit[:len(unit) - len(ran)], 'heavy', *(ran if unit is s else [ran[0], '…'])]
+                front = ' '.join(unit[:len(unit) - len(ran)]).replace('systemd-run', 'systemd-run -E PATH', 1)  # else heavy looks the command up on systemd's PATH
+                words = [front, 'heavy', *(ran if unit is s else [ran[0], '…'])]
             else:
                 words = ['heavy', *itertools.dropwhile(lambda w: w in shellcmd.KEYWORDS or re.match(r'\w+=', w), s)]
             block(f"no other run counts this test run's memory. Start it as `{' '.join(words)[:160]}`: it waits until the run fits beside the live ones "

@@ -109,6 +109,13 @@ case_shims() {
   check "an unmarked session runs the real tool" "0 pnpm test 4" "$(timeout 10 pnpm test) $?"
   rm "$C/real/vitest"; check "a tool only the link provides isn't found" 127 "$(timeout 10 vitest run 2>/dev/null; echo $?)"
 }
+case_unit() {
+  mkdir "$C/bin"; ln -s "$H" "$C/bin/heavy"; printf '#!/bin/sh\necho "$(grep -c /heavy- /proc/self/cgroup) $*"\n' > "$C/bin/vitest"
+  printf '#!/bin/sh\nexec "%s" -E XDG_CACHE_HOME -E MERGEWORTHY_MEMINFO -E MERGEWORTHY_AGENTS_CGROUP -E MERGEWORTHY_HEAVY_SLICE "$@"\n' "$T/bin/systemd-run" > "$C/bin/systemd-run"
+  chmod +x "$C/bin/vitest" "$C/bin/systemd-run"; export PATH="$C/bin:$PATH"
+  local typed; typed=$(echo '{"tool_input":{"command":"systemd-run --user --quiet --wait --pipe vitest run"},"cwd":"/tmp"}' | python3 "$R/hooks/pre-bash-guard.py" 2>&1 | sed -n 's/.*Start it as `\([^`]*\)`.*/\1/p')
+  check "the unit pre-bash-guard says to start runs a tool only the caller's PATH has, counted" "1 run" "$(timeout 20 $typed 2>&1)"
+}
 grow() { echo "$1 $2" > "$C/grow"; "$H" sh -c 'read -r mb rc < "$C/grow"; python3 -c "b = bytearray(b\"x\") * ($mb << 20)"; exit $rc'; }  # one name whose size and status vary
 case_failed_runs() {
   grow 1 1; check "a new name's failed run stores nothing" "" "$(peaks)"
