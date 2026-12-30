@@ -160,21 +160,6 @@ def transcript(job):
         return _hit[jid]
     return None
 
-def launchers(items):
-    """{file name: launcher transcript} for (file name, job, agent transcript) items whose job recorded no launcher: the
-    session transcript written since the launch, not the agent's, with a launch call naming every needle (a transcript
-    that only lists the job doesn't count). Each transcript is read once."""
-    out, todo = {}, [(f, j, c, [n.encode() for n in needles(j)]) for f, j, c in items if needles(j)]
-    for p in glob.glob(os.path.expanduser('~/.claude/projects/*/*.jsonl')) if todo else ():
-        try:
-            m = os.path.getmtime(p)
-            want = [t for t in todo if t[0] not in out and m >= t[1]['started'] - 60 and p != t[2]]
-            calls = [l for l in open(p, 'rb') if b'"tool_use"' in l and LAUNCH.search(l)] if want else []
-        except OSError: continue
-        for f, j, c, ns in want:
-            if any(all(n in l for n in ns) for l in calls): out[f] = p
-    return out
-
 def session_id(path):
     """The provider's id of the session a transcript records, the one T3 Code names it by: a Codex rollout's session_meta id,
     else (Claude) the file's name."""
