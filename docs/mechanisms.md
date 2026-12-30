@@ -285,3 +285,13 @@ Before `tests/all.sh`, it refuses a push in which a commit changing `skills/` or
 ### `netns-run`
 
 `netns-run <command...>` runs the command in a private network namespace (`unshare -rnm`) with internet access through slirp4netns: ports inside are its own, DNS and HTTPS work (its `/etc/resolv.conf` names slirp4netns's forwarder, keeping the host's search domains), and the command's exit status comes back. It needs `slirp4netns` installed (`sudo apt install slirp4netns`).
+
+### `heavy` (`delegate/agent.md` §Machine)
+
+`heavy <command...>` runs a memory-heavy command once there is room for it, and exits with its status; while it waits, one line on stderr says how many are ahead. The run is a systemd scope in `app-t3code-agents-heavy.slice`, inside T3 Code's agents slice and its memory limit; `heavy` sets no limit and changes no slice.
+- **Booking.** A run is counted at its name's largest recent peak plus a fifth (the name is the repository, the directory inside it and the arguments), at a quarter of the machine when it was never measured, and at everything after the kernel killed it for memory, so it runs alone. A live heavy scope whose booking can't be read counts as everything.
+- **Admission.** In arrival order, the first in line starts when its booking fits in the free memory (the machine's, or what the agents slice has left), less a tenth of the total and what the live runs have still to grow into, or when no heavy run is live. A waiter that died loses its place.
+- **Peak.** The scope's `memory.peak` less its file cache at the end, or its largest process when that is more. The last five are kept in `~/.cache/mergeworthy/heavy/names/`. A failed run can only raise the booking; one that failed when its name ran alone books from its peak or a quarter of the machine, whichever is more.
+- **End.** What the command leaves running is killed when it ends, and the run ends when `heavy` does. Inside a run, `systemd-run` is refused, since what it starts would leave the scope (`shims/in-heavy/`); `systemd-run --user --unit=<name> … heavy <command>` works.
+- **Runs directly:** a `heavy` inside a heavy run, and any on a machine without T3's agents slice. It needs systemd 254.
+- **Not seen:** memory of the host under a container or VM, of containers a run starts, and of a run whose several processes freed memory before it wrote a large file.

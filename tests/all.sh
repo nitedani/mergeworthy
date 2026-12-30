@@ -31,6 +31,7 @@ SUITES=(
   'bash tests/disk-sweep.sh .'
   'bash tests/review-context.sh .'
   'bash tests/netns.sh .'
+  'bash tests/heavy.sh .'
 )
 LOGS=$(mktemp -d); trap 'rm -rf "$LOGS" "$ALL_SH_LEAKED"' EXIT
 # the tree tested: HEAD's, when the worktree holds nothing else (untracked files the tests don't read aside)

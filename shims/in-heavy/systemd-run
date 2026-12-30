@@ -1,0 +1,4 @@
+#!/bin/sh
+# First on a heavy run's PATH (bin/heavy): a scope or unit started from inside the run would leave its memory booking
+echo "systemd-run: already inside a heavy run: run the command directly" >&2
+exit 2
