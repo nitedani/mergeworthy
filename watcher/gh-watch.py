@@ -1962,8 +1962,7 @@ def agent_jobs_pass():
     folder it serves (the steward's: <folder>/live) and no other, though no watcher runs there; for a job that serves none, in
     the one whose `session` file names the launcher (one session watches many dirs, so this alone goes to whichever ticks
     first), else the one whose events.log the launcher's transcript names most (a transcript also names other watchers, in a
-    `ps` listing say). A job an older hook registered without them has its launcher found by agent_jobs.launchers. A finish
-    whose notice already reached the launcher (agent_jobs.noticed) is marked reported with no event."""
+    `ps` listing say). A finish whose notice already reached the launcher (agent_jobs.noticed) is marked reported with no event."""
     if time.time() - _jobs_at[0] < 60:
         return
     _jobs_at[0] = time.time()
@@ -1972,15 +1971,11 @@ def agent_jobs_pass():
     except OSError:
         mine = ''
     ready = [(f, j, done) for f, j in agent_jobs.jobs() for done in [agent_jobs.finished(j)] if done and not agent_jobs.reported(f, done[1])]
-    # a job another dir's folder holds is never sent here, so its launcher isn't searched for
-    found = agent_jobs.launchers([(f, j, done[0]) for f, j, done in ready
-                                  if not j.get('transcript') and comes_here(j) is not False and agent_jobs.job_id(j) not in _routed])
     for f, j, done in ready:
         here, launch = comes_here(j), agent_jobs.job_id(j)  # a released job's file name comes back with its title
         if here is None and launch not in _routed:
             try:
-                tr = j.get('transcript') or found.get(f)
-                log = open(tr or '', 'rb').read() if not (mine and j.get('session') == mine) else b''
+                log = open(j.get('transcript') or '', 'rb').read() if not (mine and j.get('session') == mine) else b''
             except OSError:
                 log = b''
             named = [os.path.expanduser(w.decode()) for w in re.findall(rb'(?<![\w.-])([~/][\w./-]*)/events\.log', log)]
@@ -1989,7 +1984,7 @@ def agent_jobs_pass():
             owner = [d for d in live_dirs() if d != HERE and j.get('session') and read_stripped(os.path.join(d, 'session')) == j['session']]
             _routed[launch] = bool(mine and j.get('session') == mine) or not owner and bool(named) and max(set(named), key=named.count) == HERE
         if here is None: here = _routed[launch]
-        if here and agent_jobs.claim(f, done[1]) and not agent_jobs.noticed(j.get('transcript') or found.get(f), done[0]):
+        if here and agent_jobs.claim(f, done[1]) and not agent_jobs.noticed(j.get('transcript'), done[0]):
             k = shlex.quote(j['key'])
             emit(f"### AGENT DONE {j['key']}: read its result (task_status / its report), then agent-job done {k}")
 

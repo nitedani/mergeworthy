@@ -3,7 +3,7 @@
 With the argument `register` it runs as the PostToolUse hook: only a launch that ran is registered, so one another hook blocked leaves no job.
 The PreToolUse call decides; the PostToolUse call only records what ran and makes no admission check (a failure writing its
 records still fails it). An admitted launch leaves its decision as a pending record in agent_jobs.LAUNCHED (when it was let
-through, its key, task, role, worktrees, `folder` and `writes` (launch.Brief), tool_use_id, launcher transcript, session, `refresh` and the `memory` brief it
+through, its key, task, role, `folder` and `writes` (launch.Brief), tool_use_id, launcher transcript, session, `refresh` and the `memory` brief it
 follows, an implementer's `approach` and a review round's `heads`), which the PostToolUse call turns into the job.
 One agent per job: a launch is registered under its job key (the ticket files its prompt names, and its title). A second launch
 of the same key is blocked until `agent-job done <key>` releases the job, or for OPEN (a day); a task that contains or is contained
@@ -127,10 +127,6 @@ def is_refresh(r):
     """A pending call's or job's memory-refresh decision, as its admission recorded it; a job a hook before `refresh` registered,
     still open after an update, is classified from its task."""
     return r['refresh'] if 'refresh' in r else bool(memory_launch(r.get('task') or r.get('brief') or ''))
-def writes_of(r):
-    """The worktrees a pending call or job may change, as its admission recorded them; one a hook before `writes` recorded holds
-    each worktree its brief names."""
-    return r.get('writes', r.get('worktrees')) or []
 # a fan-out runs several agents on one brief, each under its own title and naming its part in its task: the title is part of the job
 key = ' '.join([*L.tickets, req.title]).strip()
 job_file = os.path.join(agent_jobs.JOBS, hashlib.sha256(key.encode()).hexdigest()[:16])
@@ -152,7 +148,7 @@ def register_launch():
             approach = (rec['approach'] if 'approach' in rec else brief_approach(strict=False)) if k.builds else None
             # TODO: remove on 2027-01-22: a launch admitted before changes had ids holds the path of its record, approach.<old_id>
             if approach: approach = [os.path.basename(approach[0]).removeprefix('approach.'), approach[1]]
-            json.dump({'key': key, 'started': time.time(), 'launched': launched, 'brief': req.task, 'role': req.role, 'worktrees': L.worktrees,
+            json.dump({'key': key, 'started': time.time(), 'launched': launched, 'brief': req.task, 'role': req.role,
                        'folder': rec.get('folder', L.folder), 'writes': rec.get('writes', writes), 'refresh': bool(ran_memory),
                        'run': (t3_tasks.result(req.response) or {}).get('childRunId'),
                        'driver': cur_drv, 'session': req.session, 'transcript': req.transcript, 'handle': agent_jobs.handle(req.response),
@@ -523,7 +519,7 @@ def bears_on(r):
     return (r.get('key') == key or bool(rt and mine and (rt in mine or mine in rt))
             or capped and r.get('session') == req.session and not is_refresh(r)
             or k.fanout_kind == 'finality step 3' and r.get('session') == req.session and r.get('driver') == cur_drv
-            or bool(set(writes_of(r)) & set(writes)))
+            or bool(set(r.get('writes', [])) & set(writes)))
 calls_out = []  # the launches let through whose call hasn't returned, not registered yet
 for n in os.listdir(agent_jobs.LAUNCHED) if os.path.isdir(agent_jobs.LAUNCHED) else ():
     try: r = json.load(open(os.path.join(agent_jobs.LAUNCHED, n)))
@@ -531,7 +527,7 @@ for n in os.listdir(agent_jobs.LAUNCHED) if os.path.isdir(agent_jobs.LAUNCHED) e
     if not isinstance(r, dict) or not bears_on(r): continue
     if r.get('tool_use_id') and r.get('transcript') and not returned(r['transcript'], r['tool_use_id']):
         call = {'key': r.get('key', ''), 'brief': r.get('task', ''), 'started': r.get('launched', 0), 'launched': r.get('launched', 0),
-                'role': r.get('role'), 'worktrees': r.get('worktrees', []), 'writes': writes_of(r), 'transcript': r['transcript'], 'session': r.get('session'),
+                'role': r.get('role'), 'writes': r.get('writes', []), 'transcript': r['transcript'], 'session': r.get('session'),
                 'refresh': is_refresh(r)}
         # past LONG with no result in the launcher's transcript, a call whose agent never started (a crash mid-call) or has
         # finished (its launcher lost) is over: its record goes, so the launches after this one don't search the transcripts for it again
@@ -566,14 +562,11 @@ if writes:
     me, busy = os.path.realpath(req.caller or '/'), []
     # a call still outstanding counts as its job will, its own key's aside (one_per_job's)
     writer_calls = [c for c in calls_out if c['key'] != key and set(c['writes']) & set(wts)]
-    writers = [j for j in registered + writer_calls if j.get('role') not in READERS] if wts else []
-    for j in writers:
-        if 'worktrees' not in j: j['worktrees'] = launch.Brief(j.get('brief', '')).worktrees  # registered before jobs recorded theirs
     for w in wts:
         pids = [f'{e} ({c})' for e, cwd, c in procs if (cwd == w or cwd.startswith(w + '/')) and not launchers_own(e)]
         held = []
-        for j in writers:
-            if w in writes_of(j) and not agent_jobs.finished(j):
+        for j in registered + writer_calls:
+            if w in j.get('writes', []) and not agent_jobs.finished(j):
                 a = agent_jobs.transcript(j)
                 if not a or os.path.realpath(a) != me:
                     held.append(f"{j['key'][:160]} (started {int((time.time() - j['started']) / 60)} min ago, its transcript: {a or 'not started'})")
@@ -652,7 +645,7 @@ if k.fanout_kind == 'finality step 3' and req.t3 and cur_drv and re.search(r'\bb
                 break
 admit()
 if not blocked:
-    os.makedirs(agent_jobs.LAUNCHED, exist_ok=True); json.dump({'launched': time.time(), 'key': key, 'task': req.task, 'role': req.role, 'driver': cur_drv, 'worktrees': L.worktrees, 'folder': L.folder, 'writes': writes, 'tool_use_id': req.tool_use_id,
+    os.makedirs(agent_jobs.LAUNCHED, exist_ok=True); json.dump({'launched': time.time(), 'key': key, 'task': req.task, 'role': req.role, 'driver': cur_drv, 'folder': L.folder, 'writes': writes, 'tool_use_id': req.tool_use_id,
                                                            'transcript': req.transcript, 'session': req.session, 'refresh': bool(k.refresh), 'memory': k.refresh,
                                                            **({'approach': list(approach[:2])} if approach else {}),
                                                            **({'heads': round_heads()[1]} if k.review and not k.post_review else {})}, open(pre, 'w'))

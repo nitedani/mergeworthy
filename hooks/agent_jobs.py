@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The jobs pre-agent-dedupe registered (~/.claude/agent-jobs, one JSON file each: key, started, and the task, role, the linked
-worktrees its brief names, the work folder it serves and the worktrees it may change (launch.Brief), the launcher's session and transcript, and the handle the platform returned for its agent) and whether
+"""The jobs pre-agent-dedupe registered (~/.claude/agent-jobs, one JSON file each: key, started, and the task, role, the work
+folder it serves and the worktrees it may change (launch.Brief), the launcher's session and transcript, and the handle the platform returned for its agent) and whether
 each one's agent has finished. T3's notices miss a run that ended interrupted or failed and was revived, or that wrote its report
 without a final message, so the agent's own transcript decides: the one its handle names, or, for a job registered without one,
 the earliest-started one under ~/.claude/projects or ~/.codex/sessions that started at or after the launch and whose first prompt
@@ -159,21 +159,6 @@ def transcript(job):
         _hit[jid] = min(found)[1]
         return _hit[jid]
     return None
-
-def launchers(items):
-    """{file name: launcher transcript} for (file name, job, agent transcript) items whose job recorded no launcher: the
-    session transcript written since the launch, not the agent's, with a launch call naming every needle (a transcript
-    that only lists the job doesn't count). Each transcript is read once."""
-    out, todo = {}, [(f, j, c, [n.encode() for n in needles(j)]) for f, j, c in items if needles(j)]
-    for p in glob.glob(os.path.expanduser('~/.claude/projects/*/*.jsonl')) if todo else ():
-        try:
-            m = os.path.getmtime(p)
-            want = [t for t in todo if t[0] not in out and m >= t[1]['started'] - 60 and p != t[2]]
-            calls = [l for l in open(p, 'rb') if b'"tool_use"' in l and LAUNCH.search(l)] if want else []
-        except OSError: continue
-        for f, j, c, ns in want:
-            if any(all(n in l for n in ns) for l in calls): out[f] = p
-    return out
 
 def session_id(path):
     """The provider's id of the session a transcript records, the one T3 Code names it by: a Codex rollout's session_meta id,
