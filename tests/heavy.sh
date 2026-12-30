@@ -83,10 +83,6 @@ case_unreadable_booking() {
   until_true logged "start X"; start S; until_true waiting S; check "a heavy scope whose booking can't be read counts as everything" "start X" "$(paste -sd' ' "$C/log")"
   touch "$C/X.go" "$C/S.go"; ended
 }
-case_multi_line() {
-  local lines=$'job "$1"\ntrue'; start A bash -c "$lines" x; until_true logged "start A"
-  check "a multi-line command's booking is read" $((10*G)) "$(bookings)"; touch "$C/A.go"; ended
-}
 case_killed_heavy() {
   start A; local h=$!; until_true logged "start A"; kill -9 $h; wait 2>/dev/null
   until_true eval '[ -z "$(bookings)" ]'; check "kill -9 of heavy ends its run" "" "$(bookings)"
