@@ -7161,6 +7161,11 @@ check "a test run the shims see, one through heavy, a dev server systemd-run sta
     'systemd-run --user --unit=suite --working-directory=$PWD heavy pnpm test' 'systemd-run --user --unit=s bash -c "heavy cargo test > log"' 'systemd-run --user --scope heavy vitest run' 'systemd-run --user --unit=x pnpm dev' 'node scripts/build.js' 'cat node_modules/vitest/vitest.mjs')"
 check "installing or looking up a test runner is no test run, under Antigravity's pnpm too" "0 0 0 0 0 0 0 0 0 0 " \
   "$(hv 'npm install playwright' 'npm i -D vitest' 'yarn add vitest' 'npm view vitest version' 'npm ls vitest' 'yarn why vitest' 'yarn workspace web add vitest')$(MERGEWORTHY_HOST=antigravity hv 'pnpm add -D vitest' 'pnpm view playwright version' 'pnpm --filter web why vitest')"
+check "a runner that only installs, shows or looks up is no test run: by path, npx, name, node on its script, a package manager" "0 0 0 0 0 0 0 0 0 0 " \
+  "$(hv 'PLAYWRIGHT_BROWSERS_PATH=/x nice -n 19 ./node_modules/.bin/playwright install chromium-headless-shell' './node_modules/.bin/playwright --version' 'npx playwright show-trace t.zip' './node_modules/.bin/vitest --version 2>&1' 'npx jest --help' 'pytest --version' \
+    'node node_modules/@playwright/test/cli.js show-report' 'node node_modules/vitest/vitest.mjs --version' 'PLAYWRIGHT_BROWSERS_PATH=/x yarn playwright install' 'systemd-run --user vitest --version')"
+check "BLOCK: a runner that runs tests, with no arguments or --version among others too" "2 2 2 2 2 2 " \
+  "$(hv './node_modules/.bin/playwright test --headed' 'npx playwright test' 'node node_modules/@playwright/test/cli.js test' 'yarn playwright test' 'npx jest' './node_modules/.bin/vitest run --version')"
 check "BLOCK: a package manager's test script or runner, behind its options and workspace too" "2 2 2 2 2 2 2 2 " \
   "$(hv 'npm t' 'npm --prefix web run test:e2e' 'npm run -w web test' 'yarn vitest run' 'yarn workspace web test' 'yarn workspaces run test' 'npm exec -- vitest run')$(MERGEWORTHY_HOST=antigravity hv 'pnpm --filter web exec vitest')"
 check "BLOCK: a test run in a script systemd-run starts, naming where heavy goes" "2 2 2 2 2 1" \

@@ -1427,8 +1427,12 @@ def is_test_run(p, a):
     if p in PACKAGE_MANAGERS:  # the script or program it runs: `npm test`, `yarn workspace web run test:e2e`; never a package it installs or looks up
         while a and (a[0].startswith('-') or a[0] in ('run', 'run-script', 'exec', 'dlx', 'workspace', 'workspaces')):
             a = a[2:] if a[0] in PACKAGE_MANAGERS[p] else a[1:]
-        return bool(a) and (a[0] in ('test', 't', 'test-e2e', 'vitest', 'playwright', 'jest') or a[0].startswith('test:'))
-    return p in ('vitest', 'jest', 'pytest', 'playwright', 'test-e2e') or p == 'cargo' and a[:1] == ['test']
+        if not a: return False
+        if a[0] in ('test', 't') or a[0].startswith('test:'): return True
+        p, a = a[0], a[1:]
+    if p in ('cargo', 'playwright'): return a[:1] == ['test']
+    a = operands(a)
+    return p in ('vitest', 'jest', 'pytest', 'test-e2e') and not (a and set(a) <= {'--version', '--help'})
 
 SHIMMED = ('vitest', 'jest', 'playwright')  # with pnpm, the names hooks/bin-links puts shims/test-runner on PATH as
 RUNNER_SCRIPT = re.compile(r'(?:^|/)node_modules/(?:\.bin/(?:vitest|jest|playwright)|(?:vitest|jest|jest-cli|playwright|@playwright/test)/(?:bin/)?[\w-]+\.[cm]?js)$')
@@ -1447,7 +1451,9 @@ def check_heavy(segs):
         if 'heavy' in led: continue
         by_path = '/' in t[0]
         by_shim = marked and not by_path and 'systemd-run' not in led and (p == 'pnpm' or p in SHIMMED and not led & {'npx', 'pnpx', 'bunx', 'bun', 'npm', 'yarn'} or p == 'test-e2e' and 'pnpm' in led)
-        if is_test_run(p, a) and not by_shim or p == 'node' and any(map(RUNNER_SCRIPT.search, a)):
+        if p == 'node' and (path := next(filter(RUNNER_SCRIPT.search, a), None)):
+            p, a = next(n for n in SHIMMED if n in RUNNER_SCRIPT.search(path)[0]), a[a.index(path) + 1:]
+        if is_test_run(p, a) and not by_shim:
             if unit := next((x for x in around if 'systemd-run' in before(x)), None):
                 ran = prog(unit)
                 front = ' '.join(unit[:len(unit) - len(ran)]).replace('systemd-run', 'systemd-run -E PATH', 1)  # else heavy looks the command up on systemd's PATH
