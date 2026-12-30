@@ -104,6 +104,8 @@ rv() { # <dir>/<name>.review.out: its reviewer launched on <name>.md's current t
 # ---------- session-start: the rules arrive framed as the user's instructions ----------
 ss_first=$(CLAUDE_PLUGIN_ROOT="$R" bash "$R/hooks/session-start" 2>/dev/null </dev/null | head -1)
 check "session-start opens as the user's instructions, like CLAUDE.md" yes "$(printf '%s' "$ss_first" | grep -q '^IMPORTANT: These are the user.s instructions.*OVERRIDE any default behavior' && echo yes || echo no)"
+echo 'export OTHER=1' > "$T/env-file"; CLAUDE_ENV_FILE="$T/env-file" CLAUDE_PLUGIN_ROOT="$R" bash "$R/hooks/session-start" >/dev/null 2>&1 </dev/null
+check "session-start marks the session's Bash commands for the test-runner shims, keeping what another hook exported" "1 1" "$(. "$T/env-file"; echo "$MERGEWORTHY_HEAVY $OTHER")"
 printf 'MERGEWORTHY_BADGE=on\n' > "$HOME/.mergeworthy/settings.env"
 CLAUDE_PLUGIN_ROOT="$R" bash "$R/hooks/session-start" >/dev/null 2>&1 </dev/null
 check "session-start given no plugin options keeps settings.env" 'MERGEWORTHY_BADGE=on' "$(cat "$HOME/.mergeworthy/settings.env")"
