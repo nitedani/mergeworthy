@@ -1,0 +1,275 @@
+#!/usr/bin/env python3
+"""heavy <command...>: runs a memory-heavy command once there is room for it, and exits with its status.
+
+The run gets its own systemd scope inside T3 Code's agents slice. What the command leaves running is killed when it ends, and the
+run ends when heavy does. Without that slice (no T3 Code, macOS), and inside a heavy run, the command runs directly.
+
+name     repository, directory inside it and arguments: what makes two runs "the same"
+booking  the memory a run is counted at before it has grown: its name's largest recent peak plus a fifth; a quarter of the
+         machine for a name never measured; everything for a name killed for memory last time ("alone")
+use      the memory a cgroup holds less its file cache, which the kernel can take back
+room     free memory, less a tenth of the total, less what the live runs have still to grow into
+place    a waiter's position, by arrival
+"""
+import fcntl
+import hashlib
+import math
+import os
+import re
+import resource
+import signal
+import subprocess
+import sys
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, 'hooks'))
+from t3_tasks import agents_cgroup
+
+STATE = os.path.join(os.environ.get('XDG_CACHE_HOME') or os.path.expanduser('~/.cache'), 'mergeworthy', 'heavy')
+MEMINFO = os.environ.get('MERGEWORTHY_MEMINFO') or '/proc/meminfo'
+AGENTS = agents_cgroup()
+SLICE = os.environ.get('MERGEWORTHY_HEAVY_SLICE') or 'app-t3code-agents-heavy.slice'  # tests run in a slice of their own under it
+IN_HEAVY = os.path.join(ROOT, 'shims', 'in-heavy')
+PEAKS_KEPT = 5
+POLL = 0.5
+ALL = math.inf
+
+# Runs inside the scope. $1 is heavy's life: it reaches its end when heavy is gone, and the whole scope is killed. $2 takes the
+# reports: the scope's cgroup at the start, its peak and its file cache at the end. $3 goes first on the command's PATH.
+RUN = r'''
+life=$1 report=$2 PATH=$3:$PATH; shift 3
+cgroup=/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/self/cgroup)
+{ read -r _ <&"$life"; echo 1 > "$cgroup/cgroup.kill"; } {report}>&- >/dev/null 2>&1 &
+watcher=$!
+echo "$cgroup" >&"$report"
+(exec {life}<&- {report}>&-; exec "$@")
+status=$?
+kill "$watcher"
+{ cat "$cgroup/memory.peak"; sed -nE 's/^(in)?active_file //p' "$cgroup/memory.stat"; } >&"$report"
+exit "$status"
+'''
+
+
+def read_int(path):
+    with open(path) as f:
+        text = f.read().strip()
+    return ALL if text == 'max' else int(text)
+
+
+def use(cgroup):
+    with open(f'{cgroup}/memory.stat') as f:
+        stat = dict(line.split() for line in f)
+    return read_int(f'{cgroup}/memory.current') - int(stat['active_file']) - int(stat['inactive_file'])
+
+
+def live_runs():
+    """[(booking, use)] of the heavy runs live now, from systemd's own list."""
+    shown = subprocess.run(['systemctl', '--user', 'show', 'heavy-*.scope', '-p', 'ActiveState,Slice,Description,ControlGroup'],
+                           stdout=subprocess.PIPE, text=True)
+    if shown.returncode:
+        sys.exit("heavy: systemctl --user can't list the live runs")
+    runs = []
+    for block in shown.stdout.split('\n\n'):
+        unit = dict(line.split('=', 1) for line in block.splitlines() if '=' in line)
+        if unit.get('Slice') != SLICE or unit['ActiveState'] not in ('active', 'activating', 'deactivating'):
+            continue
+        try:
+            used = use(f"/sys/fs/cgroup{unit['ControlGroup']}")
+        except OSError:
+            continue  # it ended since systemd answered
+        booked = re.fullmatch(r'heavy booking=(\d+)', unit['Description'])
+        runs.append((int(booked[1]) if booked else ALL, used))  # a booking that can't be read counts as everything
+    return runs
+
+
+class Run:
+    """A command in its own scope, started once the constructor returns."""
+
+    def __init__(self, name, booking, command):
+        self.unit = f'heavy-{name}-{os.getpid()}.scope'
+        self.booking = booking
+        life, self.life = os.pipe()
+        reports, report = os.pipe()
+        for fd in (life, report):
+            os.set_inheritable(fd, True)
+        # close_fds=False: the caller's own descriptors reach the command
+        self.process = subprocess.Popen(
+            ['systemd-run', '--user', '--scope', '--quiet', '--expand-environment=no', f'--slice={SLICE}', f'--unit={self.unit}',
+             '-p', 'OOMPolicy=kill', f"--description=heavy booking={'all' if booking == ALL else booking}", '--',
+             'bash', '-c', RUN, 'heavy', str(life), str(report), IN_HEAVY, *command], close_fds=False)
+        os.close(life)
+        os.close(report)
+        self.reports = os.fdopen(reports)
+        self.cgroup = self.reports.readline().strip()
+        if not self.cgroup:
+            sys.exit(f'heavy: the scope did not start (systemd-run exited {self.process.wait()})')
+
+    def wait(self):
+        """(exit status, peak): the peak is 0 for a run killed before it could report one."""
+        status = self.process.wait()
+        total, *cache = map(int, self.reports.read().split() or [0])
+        biggest_process = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss * 1024
+        # the cache at the end can hide memory freed before it: the peak is at least the largest process's
+        return 128 - status if status < 0 else status, total and max(total - sum(cache), biggest_process)
+
+    def end(self):
+        """Kills what the command left running; whether the kernel killed the run for memory."""
+        try:
+            with open(f'{self.cgroup}/cgroup.kill', 'w') as f:
+                f.write('1')
+        except OSError:
+            pass  # systemd has removed it: nothing was left
+        for _ in range(1000):
+            if not os.path.exists(self.cgroup):
+                break
+            time.sleep(0.01)
+        result = subprocess.run(['systemctl', '--user', 'show', self.unit, '-p', 'Result', '--value'], capture_output=True, text=True).stdout
+        if result.strip() != 'oom-kill':
+            return False
+        subprocess.run(['systemctl', '--user', 'reset-failed', self.unit], capture_output=True)
+        return True
+
+
+def name_of(command):
+    git = subprocess.run(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir', '--show-prefix'], capture_output=True, text=True)
+    where = git.stdout if git.returncode == 0 else os.getcwd()
+    return hashlib.sha256('\0'.join([where, *command]).encode(errors='surrogateescape')).hexdigest()[:16]
+
+
+def stored(name):
+    """The name's recent peaks, or ['alone']."""
+    try:
+        with open(f'{STATE}/names/{name}') as f:
+            return f.read().split()
+    except FileNotFoundError:
+        return []
+
+
+def store(name, words):
+    path = f'{STATE}/names/{name}'
+    with open(f'{path}.{os.getpid()}', 'w') as f:
+        f.write('\n'.join(map(str, words)) + '\n')
+    os.replace(f.name, path)
+
+
+def learn(name, booking, status, peak, killed_for_memory):
+    if killed_for_memory:
+        store(name, ['alone'])
+        print('heavy: killed for memory; its next run waits to run alone', file=sys.stderr)
+        return
+    if not peak:
+        return
+    if status and booking == ALL:
+        store(name, [max(peak, quarter())])  # it ran alone and stopped early: its size is still unknown
+    elif not status or with_margin(peak) > booking:  # a run that failed may have stopped early: it can only raise the booking
+        store(name, [*(w for w in stored(name) if w != 'alone'), peak][-PEAKS_KEPT:])
+
+
+def meminfo():
+    """(total, available) bytes."""
+    with open(MEMINFO) as f:
+        fields = dict(line.split(':', 1) for line in f)
+    return tuple(int(fields[k].split()[0]) * 1024 for k in ('MemTotal', 'MemAvailable'))
+
+
+def quarter():
+    return meminfo()[0] // 4
+
+
+def with_margin(peak):
+    return peak * 6 // 5
+
+
+def room(runs):
+    total, available = meminfo()
+    free = min(available, read_int(f'{AGENTS}/memory.max') - use(AGENTS))
+    return free - total / 10 - sum(max(0, booking - used) for booking, used in runs)
+
+
+def booking_of(name):
+    words = stored(name)
+    if words == ['alone']:
+        return ALL
+    return with_margin(max(map(int, words))) if words else quarter()
+
+
+class Lock:
+    """One admission at a time: the decision and the scope's start are one step."""
+
+    def __enter__(self):
+        self.f = open(f'{STATE}/lock', 'w')
+        fcntl.flock(self.f, fcntl.LOCK_EX)
+
+    def __exit__(self, *_):
+        self.f.close()
+
+
+def take_place():
+    """A file its waiter keeps locked: the lock goes with the process, so a dead waiter's place is free."""
+    f = open(f'{STATE}/line/{time.time_ns():020d}-{os.getpid()}', 'w')
+    fcntl.flock(f, fcntl.LOCK_EX)
+    return f
+
+
+def drop_dead_ahead(place):
+    """Removes the dead waiters' places before this one; how many live ones are left there."""
+    live = 0
+    for entry in sorted(os.listdir(f'{STATE}/line')):
+        path = f'{STATE}/line/{entry}'
+        if path == place.name:
+            return live
+        with open(path) as f:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                os.unlink(path)
+            except BlockingIOError:
+                live += 1
+
+
+def admit(name, command):
+    """Waits in line until the run's booking fits in the room, or no heavy run is live, and starts it."""
+    with Lock():
+        place = take_place()
+    said = False
+    while True:
+        with Lock():
+            ahead = drop_dead_ahead(place)
+            if not ahead:
+                runs, booking = live_runs(), booking_of(name)
+                if not runs or booking <= room(runs):
+                    run = Run(name, booking, command)
+                    os.unlink(place.name)
+                    return run
+        if not said:
+            said = True
+            print(f"heavy: waiting for memory, {ahead} ahead: {' '.join(command)[:80]}", file=sys.stderr, flush=True)
+        time.sleep(POLL)
+
+
+def in_heavy_run():
+    with open('/proc/self/cgroup') as f:
+        return f'/{SLICE}/' in f.read()
+
+
+def main():
+    command = sys.argv[1:]
+    if not command:
+        sys.exit('usage: heavy <command...>')
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    os.environ.pop('MERGEWORTHY_HEAVY', None)  # the mark the test-runner shims act on: what a run starts is in it already
+    if not os.path.isdir(AGENTS) or in_heavy_run():
+        os.execvp('bash', ['bash', '-c', 'exec "$@"', 'heavy', *command])
+    for d in ('names', 'line'):
+        os.makedirs(f'{STATE}/{d}', exist_ok=True)
+    name = name_of(command)
+    run = admit(name, command)
+    signal.signal(signal.SIGINT, lambda *_: None)  # the terminal sends Ctrl-C to the command too: its status decides
+    status, peak = run.wait()
+    killed_for_memory = run.end()
+    with Lock():
+        learn(name, run.booking, status, peak, killed_for_memory)
+    sys.exit(status)
+
+
+main()

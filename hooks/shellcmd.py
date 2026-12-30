@@ -177,8 +177,9 @@ class Seg(list):
     runs inside a while or until loop; sets, sets_any: the names it sets where Where can't follow, and whether it may set any (_effects), which
     Where takes from then on; after: each statement that exited 0 if this
     one runs at all, being before it in a chain of && (_passed); stmt: the statement it runs as, for after to name; piped: whether its output
-    goes into a pipe, which also hides its exit; heredoc: the text of the heredocs it reads."""
-    scopes, loop, sets, sets_any, after, stmt, piped, heredoc = (), False, frozenset(), False, (), None, False, ''
+    goes into a pipe, which also hides its exit; heredoc: the text of the heredocs it reads; around: the commands whose script it is in, the
+    outermost first."""
+    scopes, loop, sets, sets_any, after, stmt, piped, heredoc, around = (), False, frozenset(), False, (), None, False, '', ()
 
 
 def _seg(argv, scopes=(), loop=False, after=(), stmt=None, piped=False):
@@ -510,7 +511,7 @@ def parse(cmd, depth=0, scopes=(), loop=False):
             args = next((operands(t[i + 1:]) for i, x in enumerate(t) if x is script), None) if os.path.basename(t[0]) in SHELLS and not wrapped & {'xargs', 'parallel', 'watch'} else None
             inner, e = parse(_marked(script) if isinstance(script, Word) and not stdin else script, depth + 1,
                              s.scopes + (() if same else _scope(ISOLATING, STDIN) if stdin else _scope(ISOLATING, CHILD, args)), s.loop)
-            for x in inner: x.piped = x.piped or s.piped
+            for x in inner: x.piped, x.around = x.piped or s.piped, (s, *x.around)
             out += inner
             err = err or e
     return out, err
@@ -533,10 +534,11 @@ GUARDED = re.compile(r'\b(?:git\b.*?\b(?:push|commit)|gh\s+(?:pr|issue|api|relea
 
 # Wrappers that run the command after them, with the options each takes a value for (`timeout 200`, `nice -n 19`, `env -u X`)
 WRAPPERS = {'sudo': ('-u', '-g', '-h', '-p', '-C', '-D', '-r', '-t', '-U'), 'env': ('-u', '-C', '--unset', '--chdir'), 'command': (),
-            'time': (), 'exec': (), 'nohup': (), 'setsid': (), 'netns-run': (), 'builtin': (),
+            'time': (), 'exec': (), 'nohup': (), 'setsid': (), 'netns-run': (), 'heavy': (), 'builtin': (),
             'nice': ('-n',), 'ionice': ('-c', '-n'), 'stdbuf': (), 'timeout': ('-s', '-k', '--signal', '--kill-after'),
             'watch': ('-n', '-d', '--interval'), 'parallel': ('-j', '--jobs'), 'xargs': ('-I', '-n', '-P', '-L', '-d', '-a', '-E', '-s', '--max-args', '--max-procs', '--delimiter', '--arg-file')}
-WRAPPERS.update({'npx': (), 'pnpx': (), 'bunx': (), 'chronic': (), 'taskset': (), 'flock': ('-w', '-E'), 'direnv': (), 'runuser': ('-u', '-g')})
+WRAPPERS.update({'npx': (), 'pnpx': (), 'bunx': (), 'chronic': (), 'taskset': (), 'flock': ('-w', '-E'), 'direnv': (), 'runuser': ('-u', '-g'),
+                 'systemd-run': ('-u', '--unit', '-p', '--property', '-E', '--setenv', '--slice', '--description', '--working-directory', '--nice', '-M', '-H', '--uid', '--gid')})
 POSITIONAL = {'timeout': 1, 'taskset': 1, 'flock': 1, 'direnv': 2}  # `timeout 20`, `taskset 0x1`, `flock <file>`, `direnv exec <dir>`
 RUNNERS = {'pnpm': ('exec', 'dlx'), 'npm': ('exec',), 'yarn': ('exec', 'dlx'), 'bun': ('x',), 'uv': ('run',), 'uvx': ()}  # `pnpm exec git ...`
 KEYWORDS = ('!', '{', 'if', 'then', 'else', 'elif', 'do', 'while', 'until')  # a command after these still runs

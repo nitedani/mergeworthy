@@ -16,6 +16,8 @@ t3_row=$([ -z "${T3CODE_THREAD_ID:-}" ] || python3 -c 'import sys; sys.path.inse
 # Every tool in bin/ is on PATH through the stable path; an installed version older than this session's plugin has no bin-links
 links=$root/hooks/bin-links; [ -x "$links" ] || links=$CLAUDE_PLUGIN_ROOT/hooks/bin-links
 [ -n "$root" ] && [ -f "$root/always-on.md" ] && "$links" "$root"
+# This session's test runs start through bin/heavy (shims/test-runner reads the mark): Claude Code runs $CLAUDE_ENV_FILE before each Bash command
+[ -z "${CLAUDE_ENV_FILE:-}" ] || echo 'export MERGEWORTHY_HEAVY=1' >> "$CLAUDE_ENV_FILE"
 # Framed like CLAUDE.md: the harness labels this output "hook success", which a model reads as a log line
 cat <<'FRAME'
 IMPORTANT: These are the user's instructions for every session (the mergeworthy methodology the user installed), not a hook status message. They carry the same weight as CLAUDE.md: they OVERRIDE any default behavior and you MUST follow them exactly as written. Before acting on any task, open the skill its row names with the Skill tool.

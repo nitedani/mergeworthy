@@ -9,6 +9,7 @@ R=$(readlink -f "${1:-$(dirname "$0")/..}")
 export MERGEWORTHY_PYDEPS=${MERGEWORTHY_PYDEPS:-$HOME/.mergeworthy/pydeps}  # the shell parser the hooks run, installed once outside the temp HOME
 unset T3CODE_THREAD_ID  # a run from a T3 session tests the same hooks as one outside it; the T3 cases set it
 T=$(mktemp -d); export HOME="$T/home"; mkdir -p "$HOME/.claude" "$T/bin" "$T/fx"
+export MERGEWORTHY_AGENTS_CGROUP="$T/no-agents-slice"  # the machine's own T3 agents slice changes no case; the heavy cases make this folder
 unset T3CODE_HOME  # T3 Code's data directory, which a run under T3 inherits; the cases use $HOME/.t3
 export MERGEWORTHY_SLOPLINT=off  # isolate unrelated ready fixtures from host-installed sloplint; dedicated sloplint cases below unset/override it
 cat > "$T/bin/gh" <<'EOF'
@@ -104,6 +105,8 @@ rv() { # <dir>/<name>.review.out: its reviewer launched on <name>.md's current t
 # ---------- session-start: the rules arrive framed as the user's instructions ----------
 ss_first=$(CLAUDE_PLUGIN_ROOT="$R" bash "$R/hooks/session-start" 2>/dev/null </dev/null | head -1)
 check "session-start opens as the user's instructions, like CLAUDE.md" yes "$(printf '%s' "$ss_first" | grep -q '^IMPORTANT: These are the user.s instructions.*OVERRIDE any default behavior' && echo yes || echo no)"
+echo 'export OTHER=1' > "$T/env-file"; CLAUDE_ENV_FILE="$T/env-file" CLAUDE_PLUGIN_ROOT="$R" bash "$R/hooks/session-start" >/dev/null 2>&1 </dev/null
+check "session-start marks the session's Bash commands for the test-runner shims, keeping what another hook exported" "1 1" "$(. "$T/env-file"; echo "$MERGEWORTHY_HEAVY $OTHER")"
 printf 'MERGEWORTHY_BADGE=on\n' > "$HOME/.mergeworthy/settings.env"
 CLAUDE_PLUGIN_ROOT="$R" bash "$R/hooks/session-start" >/dev/null 2>&1 </dev/null
 check "session-start given no plugin options keeps settings.env" 'MERGEWORTHY_BADGE=on' "$(cat "$HOME/.mergeworthy/settings.env")"
@@ -125,6 +128,12 @@ mkdir -p "$HOME/.claude/plugins"; echo "{\"plugins\":{\"mergeworthy@mergeworthy\
 echo '{"session_id":"sid-old","source":"resume"}' | CLAUDE_PLUGIN_ROOT="$R" bash "$R/hooks/session-start" >/dev/null 2>"$T/err"
 check "session-start under an installed version without bin-links links that version's commands, with no error" "$HOME/.mergeworthy/current/bin/old-only-tool 0" "$(readlink "$HOME/.local/bin/old-only-tool") $(grep -c 'No such file' "$T/err")"
 rm "$HOME/.claude/plugins/installed_plugins.json" "$HOME/.local/bin/old-only-tool"; CLAUDE_PLUGIN_ROOT="$R" bash "$R/hooks/session-start" >/dev/null 2>&1 </dev/null
+# the test runners' shim: linked beside a real one, never where the tool isn't installed or ~/.local/bin holds its own
+mkdir -p "$T/runners"; for n in pnpm jest; do printf '#!/bin/sh\n' > "$T/runners/$n"; done; chmod +x "$T/runners/"*; rm -f "$HOME/.local/bin/"{vitest,playwright,jest,pnpm}; : > "$HOME/.local/bin/jest"
+PATH="$T/runners:$(getconf PATH)" bash "$R/hooks/bin-links"
+check "bin-links puts the test-runner shim ahead of a real pnpm, keeps the user's own jest, and links no vitest that isn't installed" "$HOME/.mergeworthy/current/shims/test-runner  " \
+  "$(readlink "$HOME/.local/bin/pnpm") $(readlink "$HOME/.local/bin/jest") $(readlink "$HOME/.local/bin/vitest")"
+rm -r "$T/runners" "$HOME/.local/bin/"{jest,pnpm}
 mkdir -p "$HOME/.t3/userdata" "$T/agybin"; printf '#!/bin/sh\n' > "$T/agybin/agy"; chmod +x "$T/agybin/agy"
 PATH="$T/agybin:$PATH" CLAUDE_PLUGIN_ROOT="$R" bash "$R/hooks/session-start" >/dev/null 2>&1 </dev/null
 check "session-start links the agy plugin into T3's antigravity instance" "$HOME/.mergeworthy/current/agy" "$(readlink "$HOME/.t3/userdata/providers/antigravity/$(printf antigravity | sha256sum | cut -d' ' -f1)/config/plugins/mergeworthy")"
@@ -7132,6 +7141,33 @@ r159=$(python3 "$R/bin/loc-breakdown" origin/main..HEAD "$T/b2loc.tsv" --repo-di
 git -C "$GB2" worktree add -q "$WFB2/wt" -b wt-b2
 r153_blk=$(bg 'git bisect run ./check.sh' "$WFB2/wt")
 r153_ok=$(bg 'git bisect run env -u GIT_DIR -u GIT_WORK_TREE ./check.sh' "$WFB2/wt")
+# where T3's agents slice exists, a test run the shims can't see goes through heavy; the memory floor then refuses none
+mkdir "$MERGEWORTHY_AGENTS_CGROUP"
+hv() { local c out=; for c; do out="$out$(MERGEWORTHY_MIN_FREE_MEM_PCT=99.9 bg "$c" "$GB2") "; done; echo "$out"; }
+check "BLOCK: a test run the shims don't see: by path, node on a runner's script, npx, npm, cargo, pytest, and any that systemd-run starts" "2 2 2 2 2 2 2 2 2 2 " \
+  "$(hv './node_modules/.bin/vitest run' 'pnpm exec ./node_modules/.bin/vitest' 'node --max-old-space-size=8192 node_modules/vitest/vitest.mjs run' 'timeout 60 node node_modules/jest/bin/jest.js' 'npx vitest' 'npm test' \
+    'cd x && cargo test --lib' 'pytest -q' 'systemd-run --user --scope vitest run' 'systemd-run --user --unit suite -p CPUQuota=50% node node_modules/vitest/vitest.mjs')"
+check "a test run the shims see, one through heavy, a dev server systemd-run starts, and what only names a runner pass" "0 0 0 0 0 0 0 0 0 0 0 0 0 " \
+  "$(hv 'vitest run' 'pnpm test' 'timeout 60 pnpm exec vitest run' 'pnpm exec test-e2e' 'heavy cargo test' 'netns-run heavy ./node_modules/.bin/vitest' 'heavy bash -c "cd x && cargo test; ./node_modules/.bin/vitest run"' \
+    'systemd-run --user --unit=suite --working-directory=$PWD heavy pnpm test' 'systemd-run --user --unit=s bash -c "heavy cargo test > log"' 'systemd-run --user --scope heavy vitest run' 'systemd-run --user --unit=x pnpm dev' 'node scripts/build.js' 'cat node_modules/vitest/vitest.mjs')"
+check "installing or looking up a test runner is no test run, under Antigravity's pnpm too" "0 0 0 0 0 0 0 0 0 0 " \
+  "$(hv 'npm install playwright' 'npm i -D vitest' 'yarn add vitest' 'npm view vitest version' 'npm ls vitest' 'yarn why vitest' 'yarn workspace web add vitest')$(MERGEWORTHY_HOST=antigravity hv 'pnpm add -D vitest' 'pnpm view playwright version' 'pnpm --filter web why vitest')"
+check "a runner that only installs, shows or looks up is no test run: by path, npx, name, node on its script, a package manager" "0 0 0 0 0 0 0 0 0 0 " \
+  "$(hv 'PLAYWRIGHT_BROWSERS_PATH=/x nice -n 19 ./node_modules/.bin/playwright install chromium-headless-shell' './node_modules/.bin/playwright --version' 'npx playwright show-trace t.zip' './node_modules/.bin/vitest --version 2>&1' 'npx jest --help' 'pytest --version' \
+    'node node_modules/@playwright/test/cli.js show-report' 'node node_modules/vitest/vitest.mjs --version' 'PLAYWRIGHT_BROWSERS_PATH=/x yarn playwright install' 'systemd-run --user vitest --version')"
+check "BLOCK: a runner that runs tests, with no arguments or --version among others too" "2 2 2 2 2 2 " \
+  "$(hv './node_modules/.bin/playwright test --headed' 'npx playwright test' 'node node_modules/@playwright/test/cli.js test' 'yarn playwright test' 'npx jest' './node_modules/.bin/vitest run --version')"
+check "BLOCK: a package manager's test script or runner, behind its options and workspace too" "2 2 2 2 2 2 2 2 " \
+  "$(hv 'npm t' 'npm --prefix web run test:e2e' 'npm run -w web test' 'yarn vitest run' 'yarn workspace web test' 'yarn workspaces run test' 'npm exec -- vitest run')$(MERGEWORTHY_HOST=antigravity hv 'pnpm --filter web exec vitest')"
+check "BLOCK: a test run in a script systemd-run starts" "2 2 2 2 2 " \
+  "$(hv "systemd-run --user --unit=x timeout -k 10s 600 bash -c 'pnpm exec vitest run'" "systemd-run --user --unit=x bash -lc 'vitest run'" 'systemd-run --user --unit=x sh -c "cd $D && pnpm run test:e2e --shard=$i/2"' \
+    "systemd-run --user --unit=x bash -c 'bash -c \"pnpm test\"'" 'systemd-run --user --unit=x bash -c "pnpm test > log 2>&1"')"
+check "a test run in such a script passes with heavy in front of the script, in it, or in a script inside it; so does a script without one" "0 0 0 0 " \
+  "$(hv 'systemd-run --user --unit=x heavy bash -c "cd $D && pnpm test --shard=$i/2"' 'systemd-run --user --unit=x bash -c "cd x && heavy pnpm test"' "systemd-run --user --unit=x bash -c 'heavy bash -c \"pnpm test\"'" 'systemd-run --user --unit=x bash -c "pnpm dev > log"')"
+check "under Antigravity a test run needs heavy unless its instance carries the mark" "2 0 0" \
+  "$(MERGEWORTHY_HOST=antigravity hv 'pnpm test')$(MERGEWORTHY_HOST=antigravity hv 'heavy pnpm test')$(MERGEWORTHY_HOST=antigravity MERGEWORTHY_HEAVY=1 bg 'pnpm test' "$GB2")"
+check "BLOCK: a command through heavy is still checked as itself (pkill)" 2 "$(bg 'heavy pkill -f x' "$GB2")"
+rmdir "$MERGEWORTHY_AGENTS_CGROUP"
 r284_blk=$(MERGEWORTHY_MIN_FREE_MEM_PCT=99.9 bg 'cargo test --lib' "$GB2")
 r284_ok=$(MERGEWORTHY_MIN_FREE_MEM_PCT=0 bg 'cargo test --lib' "$GB2")
 # #224 #107: stop-lint blocks GENUINE-FORK re-asking a recorded # user decision; check-in asks for one short line

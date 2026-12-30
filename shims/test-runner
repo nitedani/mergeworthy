@@ -1,0 +1,21 @@
+#!/bin/sh
+# vitest, playwright, jest and pnpm on PATH are links to this file (hooks/bin-links), ahead of the real ones. In a session with
+# mergeworthy's mark a test run starts through bin/heavy, which drops the mark for what it runs; anything else runs the real tool.
+tool=${0##*/} self=$(readlink -f "$0")
+test_run() {
+  [ "$tool" = pnpm ] || return 0
+  for a; do  # `pnpm exec vitest` finds node_modules/.bin first, so only pnpm itself can be met here
+    case $a in
+      test|t|test:*|test-e2e|vitest|playwright|jest) return 0 ;;
+      add|install|i|remove|rm|uninstall|un|update|up|why|view|info|list|ls|outdated) return 1 ;;
+    esac
+  done
+  return 1
+}
+if [ -n "$MERGEWORTHY_HEAVY" ] && test_run "$@"; then exec "${self%/shims/*}/bin/heavy" "$tool" "$@"; fi
+IFS=:
+for dir in $PATH; do
+  if [ -x "$dir/$tool" ] && [ "$(readlink -f "$dir/$tool")" != "$self" ]; then exec "$dir/$tool" "$@"; fi
+done
+echo "$tool: command not found" >&2
+exit 127
