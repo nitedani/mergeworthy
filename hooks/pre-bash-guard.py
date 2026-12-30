@@ -1447,8 +1447,9 @@ def check_heavy(segs):
         if not t: continue
         p, a = os.path.basename(t[0]), t[1:]
         if 'heavy' in led: continue
-        by_path = '/' in t[0]
-        by_shim = marked and not by_path and 'systemd-run' not in led and (p == 'pnpm' or p in SHIMMED and not led & {'npx', 'pnpx', 'bunx', 'bun', 'npm', 'yarn'} or p == 'test-e2e' and 'pnpm' in led)
+        launched = led & {'npx', 'pnpx', 'bunx', 'bun', 'npm', 'yarn'}  # these find the project's own runner, never the shim
+        shimmed = p == 'pnpm' or p in SHIMMED and not launched or p == 'test-e2e' and 'pnpm' in led
+        by_shim = marked and shimmed and '/' not in t[0] and 'systemd-run' not in led
         if p == 'node' and (path := next(filter(RUNNER_SCRIPT.search, a), None)):
             p, a = next(n for n in SHIMMED if n in RUNNER_SCRIPT.search(path)[0]), a[a.index(path) + 1:]
         if is_test_run(p, a) and not by_shim:
