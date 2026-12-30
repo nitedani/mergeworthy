@@ -224,7 +224,7 @@ cat > "$T/cbin/gh" <<EOF
 #!/usr/bin/env bash
 case "\$*" in
   "api user") echo '{"login":"me"}' ;;
-  *n=14|*n=15|*n=16) last="\${!#}"; cat "$T/cs/\${last#n=}" ;;
+  *n=14|*n=15|*n=16|*n=18) last="\${!#}"; cat "$T/cs/\${last#n=}" ;;
   "auth status --json hosts") [ -e "$T/cs/json" ] && cat "$T/cs/json" || { echo 'unknown flag: --json' >&2; exit 1; } ;;
   "auth status --hostname github.com") [ -e "$T/cs/text" ] && cat "$T/cs/text" >&2 || exit 1 ;;
   *n=17) cat "$T/cs/17" ;;
@@ -249,6 +249,10 @@ S4="$T/s4"; mkdir -p "$S4"; PATH="$T/cbin:$PATH" python3 "$R/bin/steward" metric
 check "metrics without --author: the PRs of every account gh is logged in to, read from --json or, without it, the text; another account's PR needs no badge" \
   "0 0|4 1|4 1" "$rc|$(wc -l < "$S3/metrics.jsonl") $(grep -c '"o/r#17"' "$S3/metrics.jsonl")|$(wc -l < "$S4/metrics.jsonl") $(grep -c '"o/r#17"' "$S4/metrics.jsonl")"
 check "metrics: a review with a body and no inline comment is one correction; a review whose body is only spaces is none" "1 False" "$(python3 -c 'import json,sys; x=[json.loads(l) for l in open(sys.argv[1]) if "o/r#17" in l][-1]; print(x["corrections"], x["first_pass"])' "$S3/metrics.jsonl")"
+echo '{"data":{"repository":{"pullRequest":{"state":"MERGED","merged":true,"createdAt":"'"$CO"'","mergedAt":"'"$CM"'","closedAt":"'"$CM"'","author":{"login":"me"},"mergedBy":{"login":"me"},"timelineItems":{"nodes":[{"createdAt":"'"$CA"'"}]},"comments":{"nodes":[]},"reviews":{"nodes":[]},"commits":{"nodes":[{"commit":{"committedDate":"'"$(iso '-60 hours')"'","parents":{"totalCount":1}}},{"commit":{"committedDate":"'"$(iso '-36 hours')"'","parents":{"totalCount":1}}},{"commit":{"committedDate":"'"$(iso '-30 hours')"'","parents":{"totalCount":2}}}]}}}}}' > "$T/cs/18"
+echo '{"total_count":1,"incomplete_results":false,"items":['"$(item 18)"']}' > "$T/cs/search"
+PATH="$T/cbin:$PATH" python3 "$R/bin/steward" metrics "$S2" --author me --since "$(iso '-2 days')" > /dev/null
+check "metrics: a commit after the PR was marked ready is rework, with no review or comment and its author merging; one before it and a merge of the base after it aren't" "False 1 0" "$(rec2 o/r#18 first_pass commits_after_ready commits_after_review)"
 check "metrics: a PR only an Antigravity session names, which records no usage, has unknown tokens but its turns" "None 1" "$(rec2 o/r#14 tokens turns)"
 check "metrics: the per-PR table shows each PR's corrections" "| o/r#14 | merged | 0 | 0 | 1 |" "$(echo "$out" | grep -o '^| o/r#14 | [^|]* | [^|]* | [^|]* | [^|]* |')"
 check "metrics: the summary counts corrections per merged PR" "| corrections per merged PR | - | 0.7 |" "$(echo "$out" | grep 'corrections per merged')"
