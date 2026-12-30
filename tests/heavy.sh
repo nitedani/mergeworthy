@@ -110,6 +110,9 @@ case_unit() {
   printf '#!/bin/sh\nexec "%s" -E XDG_CACHE_HOME -E MERGEWORTHY_MEMINFO -E MERGEWORTHY_AGENTS_CGROUP -E MERGEWORTHY_HEAVY_SLICE "$@"\n' "$T/bin/systemd-run" > "$C/bin/systemd-run"
   chmod +x "$C/bin/vitest" "$C/bin/systemd-run"; export PATH="$C/bin:$PATH"
   check "a unit given the caller's PATH runs a tool only that has, counted" "1 run" "$(timeout 20 systemd-run --user -E PATH --quiet --wait --pipe heavy vitest run 2>&1)"
+  mkdir "$C/links"; ln -s "$R/shims/test-runner" "$C/links/vitest"; echo 'vitest run "$1"' > "$C/half.sh"
+  check "... and one given the mark too counts a test run in a script file" "1 run a b" \
+    "$(PATH="$C/links:$PATH" MERGEWORTHY_HEAVY=1 timeout 20 systemd-run --user -E PATH -E MERGEWORTHY_HEAVY --quiet --wait --pipe bash "$C/half.sh" 'a b' 2>&1)"
 }
 grow() { echo "$1 $2" > "$C/grow"; "$H" sh -c 'read -r mb rc < "$C/grow"; python3 -c "b = bytearray(b\"x\") * ($mb << 20)"; exit $rc'; }  # one name whose size and status vary
 case_failed_runs() {

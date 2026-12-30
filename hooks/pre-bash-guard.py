@@ -1453,8 +1453,8 @@ def check_heavy(segs):
         if p == 'node' and (path := next(filter(RUNNER_SCRIPT.search, a), None)):
             p, a = next(n for n in SHIMMED if n in RUNNER_SCRIPT.search(path)[0]), a[a.index(path) + 1:]
         if is_test_run(p, a) and not by_shim:
-            block("no other run counts this test run's memory. Put `heavy` in front of it (`heavy npx vitest`), or of what systemd-run starts, passing PATH "
-                  "(`systemd-run --user -E PATH --unit=x heavy pnpm test`), with any `timeout` inside: it waits until the run fits beside the live ones (mergeworthy delegate/agent.md, Machine)")
+            block("no other run counts this test run's memory. Put `heavy` in front of it (`heavy npx vitest`), or of what systemd-run starts, passing PATH and the mark "
+                  "(`systemd-run --user -E PATH -E MERGEWORTHY_HEAVY --unit=x heavy pnpm test`), with any `timeout` inside: it waits until the run fits beside the live ones (mergeworthy delegate/agent.md, Machine)")
 
 def check(t, has_cd):
     after = getattr(t, 'after', ())
