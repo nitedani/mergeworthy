@@ -23,7 +23,7 @@ that `round` writes <folder>'s watcher files, `metrics` appends its records to <
   since --since (default: the time on the last line of <folder>/passes.txt, the last pass's first read, else 60 days), in the window as long before it, and still open:
   outcome, hours to merge, corrections (the human comments, reviews with a body and inline review comments posted after it opened,
   an agent's badged post and a bot's left out), first-pass acceptance (merged with no change request, no correction and no commit
-  after the first maintainer review or correction but a merge of the base; unknown when its author or an account in ~/.mergeworthy/own-accounts merged it with no other maintainer's review nor correction, and left out of the count), review rounds, a maintainer's asks for a pass (a refactor, simplify or review round, or a linked prompt; quotes and code left out),
+  after the PR was first ready for review (opened or marked so), the first maintainer review or a correction, but a merge of the base; unknown when its author or an account in ~/.mergeworthy/own-accounts merged it with no such commit and no other maintainer's review nor correction, and left out of the count), review rounds, a maintainer's asks for a pass (a refactor, simplify or review round, or a linked prompt; quotes and code left out),
   FOLLOW-UP MISS/TASTE verdicts, and the tokens (cache reads left out) of the local sessions that name the PR more than any other
   (unknown when none does).
 """
@@ -278,14 +278,18 @@ def pr_record(repo, num):
             and v['authorAssociation'] in MAINTAINER and v.get('submittedAt')]
     fixes = corrections(p)
     first = min([v['submittedAt'] for v in revs] + fixes[:1], default=None)
-    after = sum(1 for c in p['commits']['nodes'] if first and c['commit']['committedDate'] > first and c['commit']['parents']['totalCount'] < 2)  # a merge of the base isn't rework
     ready = (p['timelineItems']['nodes'] or [{}])[0].get('createdAt') or p['createdAt']
+    commits = [c['commit']['committedDate'] for c in p['commits']['nodes'] if c['commit']['parents']['totalCount'] < 2]  # a merge of the base isn't rework
+    after = sum(at > first for at in commits) if first else 0
+    after_ready = sum(at > ready for at in commits)
     changes = sum(v['state'] == 'CHANGES_REQUESTED' for v in revs)
     hours = lambda a: round((epoch(p['mergedAt']) - epoch(a)) / 3600, 1) if p['merged'] else None
     return {'pr': f"{repo}#{num}", 'created': p['createdAt'], 'settled': p['mergedAt'] or p['closedAt'], 'outcome': 'merged' if p['merged'] else p['state'].lower(),
             'hours_to_merge': hours(p['createdAt']), 'hours_ready_to_merge': hours(ready), 'review_rounds': len(revs),
             'change_requests': changes, 'corrections': len(fixes), 'review_comments': sum(v['comments']['totalCount'] for v in revs),
-            'commits_after_review': after, 'first_pass': None if not revs and not fixes and (p.get('mergedBy') or {}).get('login', '').lower() in own else bool(p['merged'] and not changes and not fixes and not after)}
+            'commits_after_review': after, 'commits_after_ready': after_ready,
+            'first_pass': None if not revs and not fixes and not after_ready and (p.get('mergedBy') or {}).get('login', '').lower() in own
+            else bool(p['merged'] and not changes and not fixes and not after and not after_ready)}
 
 
 def followups():
