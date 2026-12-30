@@ -7171,6 +7171,10 @@ check "BLOCK: a package manager's test script or runner, behind its options and 
 check "BLOCK: a test run in a script systemd-run starts, naming where heavy goes" "2 2 2 2 2 1" \
   "$(hv "systemd-run --user --unit=x timeout -k 10s 600 bash -c 'pnpm exec vitest run'" "systemd-run --user --unit=x bash -lc 'vitest run'" 'systemd-run --user --unit=x sh -c "cd $D && pnpm run test:e2e --shard=$i/2"' \
     "systemd-run --user --unit=x bash -c 'bash -c \"pnpm test\"'" 'systemd-run --user --unit=x bash -c "pnpm test > log 2>&1"')$(grep -c 'Start it as `systemd-run -E PATH --user --unit=x heavy bash …`' "$T/err")"
+typed() { bg "$1" "$GB2" >/dev/null; sed -n 's/.*Start it as `\([^`]*\)`.*/\1/p' "$T/err"; }
+check "... right after systemd-run's own options, before every wrapper in the unit, with PATH passed once" \
+  "systemd-run -E PATH --user --unit x heavy timeout -k 10s 600 nice -n 19 pnpm test|systemd-run --user -E PATH heavy timeout 600 bash …|systemd-run --setenv=PATH=/x --user heavy npx vitest" \
+  "$(typed 'systemd-run --user --unit x timeout -k 10s 600 nice -n 19 pnpm test')|$(typed 'systemd-run --user -E PATH timeout 600 bash -c "pnpm test > log"')|$(typed 'systemd-run --setenv=PATH=/x --user npx vitest')"
 check "a test run in such a script passes with heavy in front of the script, in it, or in a script inside it; so does a script without one" "0 0 0 0 " \
   "$(hv 'systemd-run --user --unit=x heavy bash -c "cd $D && pnpm test --shard=$i/2"' 'systemd-run --user --unit=x bash -c "cd x && heavy pnpm test"' "systemd-run --user --unit=x bash -c 'heavy bash -c \"pnpm test\"'" 'systemd-run --user --unit=x bash -c "pnpm dev > log"')"
 check "under Antigravity a test run needs heavy unless its instance carries the mark" "2 0 0" \
