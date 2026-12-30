@@ -1454,18 +1454,8 @@ def check_heavy(segs):
         if p == 'node' and (path := next(filter(RUNNER_SCRIPT.search, a), None)):
             p, a = next(n for n in SHIMMED if n in RUNNER_SCRIPT.search(path)[0]), a[a.index(path) + 1:]
         if is_test_run(p, a) and not by_shim:
-            if unit := next((x for x in around if 'systemd-run' in before(x)), None):
-                at = list(map(os.path.basename, unit)).index('systemd-run') + 1
-                end = at
-                while unit[end].startswith('-'): end += 2 if unit[end] in shellcmd.WRAPPERS['systemd-run'] else 1
-                front, options, inner = unit[:at], unit[at:end], unit[end:]
-                if unit is not s: inner = [*inner[:len(inner) - len(prog(inner)) + 1], '…']
-                if not any(re.fullmatch(r'(-E|--setenv=)?PATH(=.*)?', w) for w in options): front += ['-E', 'PATH']  # else heavy looks the command up on systemd's PATH
-                words = [*front, *options, 'heavy', *inner]
-            else:
-                words = ['heavy', *itertools.dropwhile(lambda w: w in shellcmd.KEYWORDS or re.match(r'\w+=', w), s)]
-            block(f"no other run counts this test run's memory. Start it as `{' '.join(words)[:160]}`: it waits until the run fits beside the live ones "
-                  "(mergeworthy delegate/agent.md, Machine)")
+            block("no other run counts this test run's memory. Put `heavy` in front of it (`heavy npx vitest`), or of what systemd-run starts, passing PATH "
+                  "(`systemd-run --user -E PATH --unit=x heavy pnpm test`), with any `timeout` inside: it waits until the run fits beside the live ones (mergeworthy delegate/agent.md, Machine)")
 
 def check(t, has_cd):
     after = getattr(t, 'after', ())

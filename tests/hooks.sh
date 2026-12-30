@@ -7155,7 +7155,6 @@ hv() { local c out=; for c; do out="$out$(MERGEWORTHY_MIN_FREE_MEM_PCT=99.9 bg "
 check "BLOCK: a test run the shims don't see: by path, node on a runner's script, npx, npm, cargo, pytest, and any that systemd-run starts" "2 2 2 2 2 2 2 2 2 2 " \
   "$(hv './node_modules/.bin/vitest run' 'pnpm exec ./node_modules/.bin/vitest' 'node --max-old-space-size=8192 node_modules/vitest/vitest.mjs run' 'timeout 60 node node_modules/jest/bin/jest.js' 'npx vitest' 'npm test' \
     'cd x && cargo test --lib' 'pytest -q' 'systemd-run --user --scope vitest run' 'systemd-run --user --unit suite -p CPUQuota=50% node node_modules/vitest/vitest.mjs')"
-check "... the block names the command to type" "1 1" "$(bg 'CI=1 timeout 60 ./node_modules/.bin/vitest run a.spec.ts' "$GB2" >/dev/null; grep -c 'Start it as `heavy timeout 60 ./node_modules/.bin/vitest run a.spec.ts`' "$T/err") $(bg 'systemd-run --user --unit=x pnpm test' "$GB2" >/dev/null; grep -c 'Start it as `systemd-run -E PATH --user --unit=x heavy pnpm test`' "$T/err")"
 check "a test run the shims see, one through heavy, a dev server systemd-run starts, and what only names a runner pass" "0 0 0 0 0 0 0 0 0 0 0 0 0 " \
   "$(hv 'vitest run' 'pnpm test' 'timeout 60 pnpm exec vitest run' 'pnpm exec test-e2e' 'heavy cargo test' 'netns-run heavy ./node_modules/.bin/vitest' 'heavy bash -c "cd x && cargo test; ./node_modules/.bin/vitest run"' \
     'systemd-run --user --unit=suite --working-directory=$PWD heavy pnpm test' 'systemd-run --user --unit=s bash -c "heavy cargo test > log"' 'systemd-run --user --scope heavy vitest run' 'systemd-run --user --unit=x pnpm dev' 'node scripts/build.js' 'cat node_modules/vitest/vitest.mjs')"
@@ -7168,13 +7167,9 @@ check "BLOCK: a runner that runs tests, with no arguments or --version among oth
   "$(hv './node_modules/.bin/playwright test --headed' 'npx playwright test' 'node node_modules/@playwright/test/cli.js test' 'yarn playwright test' 'npx jest' './node_modules/.bin/vitest run --version')"
 check "BLOCK: a package manager's test script or runner, behind its options and workspace too" "2 2 2 2 2 2 2 2 " \
   "$(hv 'npm t' 'npm --prefix web run test:e2e' 'npm run -w web test' 'yarn vitest run' 'yarn workspace web test' 'yarn workspaces run test' 'npm exec -- vitest run')$(MERGEWORTHY_HOST=antigravity hv 'pnpm --filter web exec vitest')"
-check "BLOCK: a test run in a script systemd-run starts, naming where heavy goes" "2 2 2 2 2 1" \
+check "BLOCK: a test run in a script systemd-run starts" "2 2 2 2 2 " \
   "$(hv "systemd-run --user --unit=x timeout -k 10s 600 bash -c 'pnpm exec vitest run'" "systemd-run --user --unit=x bash -lc 'vitest run'" 'systemd-run --user --unit=x sh -c "cd $D && pnpm run test:e2e --shard=$i/2"' \
-    "systemd-run --user --unit=x bash -c 'bash -c \"pnpm test\"'" 'systemd-run --user --unit=x bash -c "pnpm test > log 2>&1"')$(grep -c 'Start it as `systemd-run -E PATH --user --unit=x heavy bash …`' "$T/err")"
-typed() { bg "$1" "$GB2" >/dev/null; sed -n 's/.*Start it as `\([^`]*\)`.*/\1/p' "$T/err"; }
-check "... right after systemd-run's own options, before every wrapper in the unit, with PATH passed once" \
-  "systemd-run -E PATH --user --unit x heavy timeout -k 10s 600 nice -n 19 pnpm test|systemd-run --user -E PATH heavy timeout 600 bash …|systemd-run --setenv=PATH=/x --user heavy npx vitest" \
-  "$(typed 'systemd-run --user --unit x timeout -k 10s 600 nice -n 19 pnpm test')|$(typed 'systemd-run --user -E PATH timeout 600 bash -c "pnpm test > log"')|$(typed 'systemd-run --setenv=PATH=/x --user npx vitest')"
+    "systemd-run --user --unit=x bash -c 'bash -c \"pnpm test\"'" 'systemd-run --user --unit=x bash -c "pnpm test > log 2>&1"')"
 check "a test run in such a script passes with heavy in front of the script, in it, or in a script inside it; so does a script without one" "0 0 0 0 " \
   "$(hv 'systemd-run --user --unit=x heavy bash -c "cd $D && pnpm test --shard=$i/2"' 'systemd-run --user --unit=x bash -c "cd x && heavy pnpm test"' "systemd-run --user --unit=x bash -c 'heavy bash -c \"pnpm test\"'" 'systemd-run --user --unit=x bash -c "pnpm dev > log"')"
 check "under Antigravity a test run needs heavy unless its instance carries the mark" "2 0 0" \
