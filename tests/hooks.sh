@@ -7159,6 +7159,10 @@ check "... the block names the command to type" "1 1" "$(bg 'CI=1 timeout 60 ./n
 check "a test run the shims see, one through heavy, a dev server systemd-run starts, and what only names a runner pass" "0 0 0 0 0 0 0 0 0 0 0 0 0 " \
   "$(hv 'vitest run' 'pnpm test' 'timeout 60 pnpm exec vitest run' 'pnpm exec test-e2e' 'heavy cargo test' 'netns-run heavy ./node_modules/.bin/vitest' 'heavy bash -c "cd x && cargo test; ./node_modules/.bin/vitest run"' \
     'systemd-run --user --unit=suite --working-directory=$PWD heavy pnpm test' 'systemd-run --user --unit=s bash -c "heavy cargo test > log"' 'systemd-run --user --scope heavy vitest run' 'systemd-run --user --unit=x pnpm dev' 'node scripts/build.js' 'cat node_modules/vitest/vitest.mjs')"
+check "installing or looking up a test runner is no test run, under Antigravity's pnpm too" "0 0 0 0 0 0 0 0 0 0 " \
+  "$(hv 'npm install playwright' 'npm i -D vitest' 'yarn add vitest' 'npm view vitest version' 'npm ls vitest' 'yarn why vitest' 'yarn workspace web add vitest')$(MERGEWORTHY_HOST=antigravity hv 'pnpm add -D vitest' 'pnpm view playwright version' 'pnpm --filter web why vitest')"
+check "BLOCK: a package manager's test script or runner, behind its options and workspace too" "2 2 2 2 2 2 2 2 " \
+  "$(hv 'npm t' 'npm --prefix web run test:e2e' 'npm run -w web test' 'yarn vitest run' 'yarn workspace web test' 'yarn workspaces run test' 'npm exec -- vitest run')$(MERGEWORTHY_HOST=antigravity hv 'pnpm --filter web exec vitest')"
 check "under Antigravity a test run needs heavy unless its instance carries the mark" "2 0 0" \
   "$(MERGEWORTHY_HOST=antigravity hv 'pnpm test')$(MERGEWORTHY_HOST=antigravity hv 'heavy pnpm test')$(MERGEWORTHY_HOST=antigravity MERGEWORTHY_HEAVY=1 bg 'pnpm test' "$GB2")"
 check "BLOCK: a command through heavy is still checked as itself (pkill)" 2 "$(bg 'heavy pkill -f x' "$GB2")"

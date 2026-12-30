@@ -1421,9 +1421,14 @@ def check_processes(segs):
             block("this signals processes a search picked (pkill, killall, or a kill of PIDs from pgrep, pidof, ps or /proc in this command, or -1, every process): they can be other sessions'. "
                   "Kill the PID you started (`<cmd> & pid=$!` … `kill $pid`), its children (`pkill -P $pid`), or a PID you looked up and checked in an earlier command (`kill 1234`)")
 
+PACKAGE_MANAGERS = {'npm': ('-C', '--prefix', '-w', '--workspace'), 'pnpm': ('-C', '--dir', '-F', '--filter'), 'yarn': ('--cwd', 'workspace')}  # each with its words that take a value
+
 def is_test_run(p, a):
-    return (p in ('vitest', 'jest', 'pytest', 'playwright', 'test-e2e') or p == 'cargo' and a[:1] == ['test']
-            or p in ('pnpm', 'npm', 'yarn') and any(x in ('test', 'test:e2e', 'test:units', 'vitest', 'playwright') for x in a[:3]))
+    if p in PACKAGE_MANAGERS:  # the script or program it runs: `npm test`, `yarn workspace web run test:e2e`; never a package it installs or looks up
+        while a and (a[0].startswith('-') or a[0] in ('run', 'run-script', 'exec', 'dlx', 'workspace', 'workspaces')):
+            a = a[2:] if a[0] in PACKAGE_MANAGERS[p] else a[1:]
+        return bool(a) and (a[0] in ('test', 't', 'test-e2e', 'vitest', 'playwright', 'jest') or a[0].startswith('test:'))
+    return p in ('vitest', 'jest', 'pytest', 'playwright', 'test-e2e') or p == 'cargo' and a[:1] == ['test']
 
 SHIMMED = ('vitest', 'jest', 'playwright')  # with pnpm, the names hooks/bin-links puts shims/test-runner on PATH as
 RUNNER_SCRIPT = re.compile(r'(?:^|/)node_modules/(?:\.bin/(?:vitest|jest|playwright)|(?:vitest|jest|jest-cli|playwright|@playwright/test)/(?:bin/)?[\w-]+\.[cm]?js)$')
