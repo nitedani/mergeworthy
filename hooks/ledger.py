@@ -1,16 +1,21 @@
 #!/usr/bin/env python3
-"""ledger.py [--post] <ledger> [<checkout> [<base>]]: exits 0 when a review loop's ledger (delegate §Review rounds: `<id> <label> <outcome>`, ids
-R<round>.<n> from a finding's first round, and a line `Round: <N>` naming the last completed round) closes a round 2 or later whose
-verdict wasn't clean — or, without --post, a round 1 where every finding is `declined: <why>` on unchanged code: the completed round is the larger of `Round: <N>` and the highest id round, each finding of every round is
-`fixed in <sha>` with the sha in the checkout's HEAD history (problems()'s `head` ref instead), `declined: <why>` or `listed: <where>`, and no blocker of any round
-is listed or open; a row whose id (a word starting with a letter, with a digit) isn't R<round>.<n> stands too. With --post
-(gate-pass) `fixed in r<N>`, a later round up to the completed one that confirmed the fix, closes a finding too. Without it,
-`fixed in <draft>.md` (ledger-relative) closes a finding while <draft>.md.gate's first line is its current sha256.
-`fixed in`'s word, less trailing `.,;:)`, is one form: .md, else sha, else r<N>. A blocker or should `fixed in <sha>` also carries
-`hit-by: <source>` (code §Earn every line): a URL, or a path with a :line it has: an absolute or ~ one outside ~/.mergeworthy/work, or a test or docs
-file of the repo, whose line is there at the fix commit and not added by it. With <base> (pr-steps: the PR's merge-base), one `declined:`
-because main has it too names where it comes from, as a RULED line does (main_too.excuse). Used by pr-steps and gate-pass (`--ledger`);
-else it prints what stands and exits 1."""
+"""ledger.py [--post] <ledger> [<checkout> [<base>]]: exits 0 when a review loop's ledger (delegate §Review rounds) closes its last
+completed round, else prints what stands and exits 1. problems() is the verdict of pr-steps (`--ledger`, this command), gate-pass
+(through review_launch.answers) and .githooks/cold-read; steward shipped counts the findings rows() reads.
+- row: `<id> <label> <outcome>`, one finding. Its id is R<round>.<n>, the round that first raised it; a row with another id (a word
+  starting with a letter, with a digit) stands. Its label is blocker, should or nit.
+- outcome: `fixed in <proof>`, `declined: <why>` or `listed: <where>` (never a blocker); anything else is open. With <base>
+  (pr-steps: the PR's merge-base), a blocker or should declined because main has it too names where it comes from, as a RULED line
+  does (main_too.excuse).
+- proof, the word after `fixed in` less trailing `.,;:)`: a draft, `<draft>.md` (ledger-relative) whose .gate's first line is its current
+  sha256; a commit, a sha in the checkout's HEAD history (problems()'s `head` ref instead); or a round, `r<N>`, a later one up to the
+  completed one that confirmed the fix.
+- dialect: a code loop's ledger takes a draft or a commit; a post's (--post, gate-pass) a commit or a round.
+- completed round: the larger of a line `Round: <N>` and the highest id round. It closes from round 2 on; a code loop's round 1 closes
+  too when every row is declined.
+- source: `hit-by: <source>` (code §Earn every line), which a blocker or should fixed in a commit also carries: a URL, or a path with a
+  :line it has, either an absolute or ~ one outside the repo and ~/.mergeworthy/work, or a test or docs file of the repo whose line is
+  there at the fix commit and not added by it."""
 import collections, hashlib, os, re, subprocess, sys
 import main_too, testpaths, work_folder
 
