@@ -20,7 +20,7 @@ import collections, hashlib, os, re, subprocess, sys
 import main_too, testpaths, work_folder
 
 LINE = re.compile(r'^[\s>*-]*`?(?:R(?P<round>\d+)\.\d+|[a-z][^\s`]*\d[^\s`]*)`?\s+`?(?P<label>blocker|should|nit)`?:?(?=\s|$)\s*(?P<outcome>.*?)\s*$', re.I)
-# A finding's line: text as written, round None when its id isn't R<round>.<n>, label in lower case, outcome the rest of the line,
+# A finding's line: text the line stripped, round None when its id isn't R<round>.<n>, label in lower case, outcome the rest of the line,
 # proof the word after its `fixed in`, else None
 Row = collections.namedtuple('Row', 'text round label outcome proof')
 # A decline saying main has the same defect; "the main panel", "main's bundle" and an aside ("it loads at startup, on main too, …") don't
