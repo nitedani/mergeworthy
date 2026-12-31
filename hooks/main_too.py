@@ -26,10 +26,10 @@ def changed(base):
     return out
 
 
-def excuse(why, base):
-    """None when a ruling's text, after its candidate, is a bug, a reason no user meets it, or says nothing of main; else why it excuses nothing."""
+def excuse(why, base, says=MAIN):
+    """None when a ruling's text, after its candidate, is a bug, a reason no user meets it, or says nothing of main (doesn't match says); else why it excuses nothing."""
     if re.search(r'earn every line|no realistic usage|contrived|staged race', why, re.I) or re.match(r'\s*(a bug|bug|fix(ed)?\b)', why, re.I): return None
-    return place(why, base) if MAIN.search(why) else None
+    return place(why, base) if says.search(why) else None
 
 
 @functools.cache

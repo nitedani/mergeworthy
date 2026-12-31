@@ -3253,12 +3253,12 @@ printf '# Loop B fix log\nfixed the README\n' > "$T/fixlog.md"
 std() { for f in "$@"; do { echo '## Standards read'; bash "$R/bin/pr-steps" standards; echo '## Report'; cat "$f"; } > "$f.s" && mv "$f.s" "$f"; done; }
 printf '\n\n' > "$T/blank.md"; check "BLOCK: an output of blank lines, saying what it lacks" 1 "$(cd "$G" && bash "$R/bin/pr-steps" verify "$T/blank.md" 2>&1 | grep -c 'does not end with a line NO BUGS')"
 # a round 2 that isn't clean records with the loop's ledger closing it: every finding fixed on HEAD, declined or listed, no blocker open
-GL="$T/prl"; git init -q -b main "$GL"; gl() { git -C "$GL" -c user.name=t -c user.email=t@t "$@"; }; gl commit -q --allow-empty -m a; ON=$(gl rev-parse --short HEAD)
+GL="$T/prl"; git init -q -b main "$GL"; gl() { git -C "$GL" -c user.name=t -c user.email=t@t "$@"; }; mkdir -p "$GL/docs" "$GL/tests"; echo use > "$GL/docs/use.md"; seq 5 > "$GL/README.md"; seq 40 > "$GL/tests/hooks.sh"; echo use > "$GL/panel.ts"; gl add docs README.md tests panel.ts; gl commit -q -m use; gl commit -q --allow-empty -m a; ON=$(gl rev-parse --short HEAD)
 gl checkout -q -b side; gl commit -q --allow-empty -m off; OFF=$(gl rev-parse --short HEAD); gl checkout -q main; gl commit -q --allow-empty -m b
 printf 'R2.1 should: the parser drops a field\n' > "$T/r2.md"; std "$T/r2.md"
 LR="$T/r2.md"; led() { printf '%s\n' "$@" > "$T/led.md"; (cd "$GL" && bash "$R/bin/pr-steps" verify "$LR" --ledger "$T/led.md" >/dev/null 2>"$T/err"; echo $?); }
 check "pr-steps verify: BLOCK a round-2 report without NO BUGS with no ledger, a round-1 ledger, a blocker left open, a fix not on HEAD; a ledger closing it records" "1 1 1 1 1 1 1 0" \
-  "$(cd "$GL" && bash "$R/bin/pr-steps" verify "$T/r2.md" >/dev/null 2>&1; echo $?) $(led 'R1.1 should listed: the PR body notes') $(grep -c 'closes round 1' "$T/err") $(led 'R2.1 blocker listed: the PR body notes') $(grep -c 'open blocker' "$T/err") $(led "R2.1 should fixed in $OFF hit-by: docs/use.md") $(grep -c "$OFF is not in HEAD" "$T/err") $(led "R1.1 blocker fixed in $ON hit-by: docs/use.md" 'R2.1 should listed: the PR body notes' 'R2.2 nit declined: wording')"
+  "$(cd "$GL" && bash "$R/bin/pr-steps" verify "$T/r2.md" >/dev/null 2>&1; echo $?) $(led 'R1.1 should listed: the PR body notes') $(grep -c 'closes round 1' "$T/err") $(led 'R2.1 blocker listed: the PR body notes') $(grep -c 'open blocker' "$T/err") $(led "R2.1 should fixed in $OFF hit-by: docs/use.md:1") $(grep -c "$OFF is not in HEAD" "$T/err") $(led "R1.1 blocker fixed in $ON hit-by: docs/use.md:1" 'R2.1 should listed: the PR body notes' 'R2.2 nit declined: wording')"
 cp "$T/r2.md" "$T/r2b.md"; LR="$T/r2b.md" # r2.md is recorded on this head above
 check "pr-steps verify: BLOCK a round 2 carrying only round-1 findings without a 'Round: 2' line, or with a carried finding left open; with the line it records" "1 1 1 1 0" \
   "$(led 'R1.1 should listed: the report') $(grep -c 'closes round 1' "$T/err") $(led 'Round: 2' 'R1.1 should disputed: x' 'R2.1 nit declined: y') $(grep -c 'R1.1 should disputed: x  <- not fixed' "$T/err") $(led 'Round: 2' 'R1.1 should listed: the report')"
@@ -3277,21 +3277,31 @@ check "pr-steps fresh: a body finding fixed in the gated pr-body.md records a re
 pl() { printf '%s\n' "$@" > "$T/pl.md"; (cd "$GL" && python3 "$R/hooks/ledger.py" --post "$T/pl.md" 2>/dev/null; echo $?); }
 check "BLOCK: a post's own ledger (gate-pass --post) closing a finding by a gated draft, which only its confirming round closes" 1 "$(pl 'Round: 2' 'R1.1 blocker fixed in d/b.md')"
 hb() { printf 'Round: 2\nR1.1 %s\n' "$1" > "$T/hb.md"; (cd "$GL" && python3 "$R/hooks/ledger.py" "$T/hb.md" 2>/dev/null; echo $?); }
-check "BLOCK: a should or blocker fixed in a commit with no hit-by, one naming no source, an absolute path without its line; a URL, a path:line, a test path or a docs path closes it, and a fixed nit needs none" "1 1 1 1 0 0 0 0 0 0" \
-  "$(hb "should fixed in $ON") $(hb "blocker fixed in $ON: reworded") $(hb "should fixed in $ON hit-by: reviewer") $(hb "should fixed in $ON hit-by: /var/log/app.log") $(hb "should fixed in $ON hit-by: https://github.com/o/r/issues/7") $(hb "should fixed in $ON hit-by: /var/log/app.log:12") $(hb "should fixed in $ON (hit-by: ~/logs/app.log:12)") $(hb "blocker fixed in $ON: reworded; hit-by: \`tests/hooks.sh:40\`") $(hb "should fixed in $ON hit-by: README.md:5.") $(hb "nit fixed in $ON")"
+mkdir -p "$HOME/logs"; seq 12 | tee "$T/app.log" > "$HOME/logs/app.log"
+check "BLOCK: a should or blocker fixed in a commit with no hit-by, one naming no source, an absolute path without its line; a URL, a path:line, a test or docs path:line closes it, and a fixed nit needs none" "1 1 1 1 0 0 0 0 0 0" \
+  "$(hb "should fixed in $ON") $(hb "blocker fixed in $ON: reworded") $(hb "should fixed in $ON hit-by: reviewer") $(hb "should fixed in $ON hit-by: /var/log/app.log") $(hb "should fixed in $ON hit-by: https://github.com/o/r/issues/7") $(hb "should fixed in $ON hit-by: $T/app.log:12") $(hb "should fixed in $ON (hit-by: ~/logs/app.log:12)") $(hb "blocker fixed in $ON: reworded; hit-by: \`tests/hooks.sh:40\`") $(hb "should fixed in $ON hit-by: README.md:5.") $(hb "nit fixed in $ON")"
 # the use has to exist without the fix: a file the fix commit changes counts only by a line that commit did not add
 mkdir -p "$GL/tests"; printf 'old use\nold expectation\nkept\n' > "$GL/tests/t.sh"; gl add tests/t.sh; gl commit -q -m use; printf 'old use\nnew expectation\nthe fix proves itself\nkept\n' > "$GL/tests/t.sh"; gl add tests/t.sh; gl commit -q -m fix; FIX=$(gl rev-parse --short HEAD)
 check "BLOCK: hit-by naming a test file the fix commit changes, bare or by a line that commit added, also by its absolute path; a line it left or edited, or a file it doesn't change, closes it" "1 1 1 0 0 0 0" \
-  "$(hb "should fixed in $FIX hit-by: tests/t.sh") $(hb "should fixed in $FIX hit-by: tests/t.sh:3") $(hb "should fixed in $FIX hit-by: $GL/tests/t.sh:3") $(hb "should fixed in $FIX hit-by: tests/t.sh:1") $(hb "should fixed in $FIX hit-by: $GL/tests/t.sh:1") $(hb "should fixed in $FIX hit-by: tests/t.sh:2") $(hb "should fixed in $FIX hit-by: docs/use.md")"
+  "$(hb "should fixed in $FIX hit-by: tests/t.sh") $(hb "should fixed in $FIX hit-by: tests/t.sh:3") $(hb "should fixed in $FIX hit-by: $GL/tests/t.sh:3") $(hb "should fixed in $FIX hit-by: tests/t.sh:1") $(hb "should fixed in $FIX hit-by: $GL/tests/t.sh:1") $(hb "should fixed in $FIX hit-by: tests/t.sh:2") $(hb "should fixed in $FIX hit-by: docs/use.md:1")"
+mkdir -p "$HOME/.mergeworthy/work/t/drafts"; seq 36 > "$HOME/.mergeworthy/work/t/drafts/verify-r1.md"
+check "BLOCK: hit-by naming a work folder's report by its line, a docs file the fix doesn't change without a line, a line past the file's end, a file the repo doesn't have" "1 1 1 1" \
+  "$(hb "should fixed in $FIX hit-by: ~/.mergeworthy/work/t/drafts/verify-r1.md:36") $(hb "should fixed in $FIX hit-by: docs/use.md") $(hb "should fixed in $FIX hit-by: docs/use.md:2") $(hb "should fixed in $FIX hit-by: docs/gone.md:1")"
+check "BLOCK: hit-by naming a code file of the repo, by its relative and its absolute path" "1 1" "$(hb "should fixed in $FIX hit-by: panel.ts:1") $(hb "should fixed in $FIX hit-by: $GL/panel.ts:1")"
+check "BLOCK: hit-by naming a file outside the repo that doesn't exist, or a line past its end" "1 1" "$(hb "should fixed in $FIX hit-by: $T/nope.log:1") $(hb "should fixed in $FIX hit-by: $T/app.log:13")"
+GW="$HOME/.mergeworthy/work/t/wt"; gl worktree add -q --detach "$GW" main
+check "hit-by naming the repo's docs line by the absolute path of its worktree in a work folder, or from a subfolder of the checkout, closes it" "0 0" \
+  "$(hb "should fixed in $FIX hit-by: $GW/docs/use.md:1") $(GL="$GL/docs"; hb "should fixed in $FIX hit-by: docs/use.md:1")"
+gl worktree remove "$GW"
 mkdir -p "$T/$ON"; printf 'body\n' > "$T/$ON/pr-body.md"; echo stale > "$T/$ON/pr-body.md.gate"
 check "BLOCK: a draft named like a round or a sha (fixed in r3.md, <sha>.md, r3/pr-body.md, <sha>/pr-body.md) closes only through its gate; a sha or round ending a sentence (fixed in <sha>., fixed in r3.) closes" "1 1 1 1 0 0" \
-  "$(pl 'Round: 3' 'R1.1 blocker fixed in r3.md') $(cp "$T/r2.md" "$T/r2e.md"; LR="$T/r2e.md"; led "R2.1 blocker fixed in $ON.md") $(pl 'Round: 3' 'R1.1 blocker fixed in r3/pr-body.md') $(LR="$T/r2e.md"; led "R2.1 blocker fixed in $ON/pr-body.md") $(pl 'Round: 3' 'R1.1 blocker fixed in r3.') $(cp "$T/r2.md" "$T/r2f.md"; LR="$T/r2f.md"; led "R2.1 blocker fixed in $ON. hit-by: docs/use.md")"
+  "$(pl 'Round: 3' 'R1.1 blocker fixed in r3.md') $(cp "$T/r2.md" "$T/r2e.md"; LR="$T/r2e.md"; led "R2.1 blocker fixed in $ON.md") $(pl 'Round: 3' 'R1.1 blocker fixed in r3/pr-body.md') $(LR="$T/r2e.md"; led "R2.1 blocker fixed in $ON/pr-body.md") $(pl 'Round: 3' 'R1.1 blocker fixed in r3.') $(cp "$T/r2.md" "$T/r2f.md"; LR="$T/r2f.md"; led "R2.1 blocker fixed in $ON. hit-by: docs/use.md:1")"
 # a claim the verifier lists as untested waits for a RULED line naming it, in round 2's ledger record as in a file ending NO BUGS (#190)
 printf '## Dropped\nNone.\n## Untested claims\n\n- `src/panel.tsx`: // The question the page opened on takes the focus as it shows. — Chrome — no probe recorded — UNVERIFIED\n' > "$T/uc.md"; std "$T/uc.md"; LR="$T/uc.md"
 { cat "$T/uc.md"; echo 'RULED: src/panel.tsx: // The question the page opened on takes the focus as it shows.: listed: the PR body says no probe saw it'; } > "$T/uc1.md"
 { cat "$T/uc.md"; echo 'NO BUGS'; } > "$T/uc2.md"; sed 's/^NO BUGS$/NO LOOP B COMMITS/' "$T/uc2.md" > "$T/uc3.md"
 check "BLOCK: pr-steps verify --ledger with an untested claim and no RULED line naming it, quoting it; a file ending NO BUGS, in verify and reverify; ruled, it records" "1 1 1 1 0" \
-  "$(led 'Round: 2' "R1.1 blocker fixed in $ON hit-by: docs/use.md") $(grep -c '^- `src/panel.tsx`: // The question' "$T/err") $(cd "$GL" && bash "$R/bin/pr-steps" verify "$T/uc2.md" >/dev/null 2>&1; echo $?) $(cd "$GL" && bash "$R/bin/pr-steps" reverify "$T/uc3.md" >/dev/null 2>&1; echo $?) $(LR="$T/uc1.md"; led 'Round: 2' "R1.1 blocker fixed in $ON hit-by: docs/use.md")"
+  "$(led 'Round: 2' "R1.1 blocker fixed in $ON hit-by: docs/use.md:1") $(grep -c '^- `src/panel.tsx`: // The question' "$T/err") $(cd "$GL" && bash "$R/bin/pr-steps" verify "$T/uc2.md" >/dev/null 2>&1; echo $?) $(cd "$GL" && bash "$R/bin/pr-steps" reverify "$T/uc3.md" >/dev/null 2>&1; echo $?) $(LR="$T/uc1.md"; led 'Round: 2' "R1.1 blocker fixed in $ON hit-by: docs/use.md:1")"
 { sed '/^RULED/d' "$T/uc1.md"; echo '- `src/panel.tsx`: // The answer picked keeps the focus. — Chrome — no probe recorded — UNVERIFIED'; grep '^RULED' "$T/uc1.md"; } > "$T/uc4.md"
 check "BLOCK: a RULED line naming one untested claim leaves the same file's other claim unruled" 1 "$(cd "$GL" && bash "$R/bin/pr-steps" verify "$T/uc4.md" --ledger "$T/led.md" >/dev/null 2>&1; echo $?)"
 { sed '/^RULED/d; /^- `src/d' "$T/uc1.md"; printf -- '- `src/panel.tsx`: Focus stays — Chrome — no probe recorded — UNVERIFIED\n- `src/panel.tsx`: Focus stays after navigation — Chrome — no probe recorded — UNVERIFIED\nRULED: src/panel.tsx: Focus stays after navigation: listed: the PR body notes it\n'; } > "$T/uc5.md"
@@ -3300,8 +3310,8 @@ check "BLOCK: a RULED line naming one untested claim leaves the same file's othe
 { sed '/^RULED/d; /^- `src/d' "$T/uc1.md"; printf 'Focus stays — Chrome — no probe — UNVERIFIED\nFocus stays: after navigation — Chrome — no probe — UNVERIFIED\nRULED: Focus stays: after navigation: listed: the body notes it\n'; } > "$T/uc8.md"
 { cat "$T/uc8.md"; echo 'RULED: Focus stays: listed: the body notes it'; } > "$T/uc9.md"
 printf 'slice 1\n## Dropped\n- abort leaks: rare\n- abort leaks a listener: rare\nRULED: abort leaks a listener: no realistic usage\nNO BUGS\n' > "$T/vr21.md"; std "$T/vr21.md"
-check "BLOCK: a ruling for a longer claim or candidate leaves the shorter one it starts with unruled; an unbulleted claim line needs a ruling too; ruled, a file ending NO BUGS records" "1 1 1 0" "$(LR="$T/uc5.md"; led 'Round: 2' "R1.1 blocker fixed in $ON hit-by: docs/use.md") $(LR="$T/uc6.md"; led 'Round: 2' "R1.1 blocker fixed in $ON hit-by: docs/use.md") $(prs verify "$T/vr21.md") $(cd "$GL" && bash "$R/bin/pr-steps" verify "$T/uc7.md" >/dev/null 2>&1; echo $?)"
-check "BLOCK: a ruling rules one item, the longest name it starts with, so 'Focus stays: after navigation' leaves 'Focus stays' unruled; each ruled once, both record" "1 0" "$(LR="$T/uc8.md"; led 'Round: 2' "R1.1 blocker fixed in $ON hit-by: docs/use.md") $(LR="$T/uc9.md"; led 'Round: 2' "R1.1 blocker fixed in $ON hit-by: docs/use.md")"
+check "BLOCK: a ruling for a longer claim or candidate leaves the shorter one it starts with unruled; an unbulleted claim line needs a ruling too; ruled, a file ending NO BUGS records" "1 1 1 0" "$(LR="$T/uc5.md"; led 'Round: 2' "R1.1 blocker fixed in $ON hit-by: docs/use.md:1") $(LR="$T/uc6.md"; led 'Round: 2' "R1.1 blocker fixed in $ON hit-by: docs/use.md:1") $(prs verify "$T/vr21.md") $(cd "$GL" && bash "$R/bin/pr-steps" verify "$T/uc7.md" >/dev/null 2>&1; echo $?)"
+check "BLOCK: a ruling rules one item, the longest name it starts with, so 'Focus stays: after navigation' leaves 'Focus stays' unruled; each ruled once, both record" "1 0" "$(LR="$T/uc8.md"; led 'Round: 2' "R1.1 blocker fixed in $ON hit-by: docs/use.md:1") $(LR="$T/uc9.md"; led 'Round: 2' "R1.1 blocker fixed in $ON hit-by: docs/use.md:1")"
 check "BLOCK: a fix log recorded as the shape pass, saying what a pass needs" "1 1" "$(prs shape "$T/fixlog.md") $(cd "$G" && bash "$R/bin/pr-steps" shape "$T/fixlog.md" 2>&1 | grep -c "lacks the ✅ coverage list")"
 # a ratings report in the form a session wrote for #3609 (one rating per item, a summary of the changed ones, no ✅ list) is told all it lacks
 printf '## Files\n\n| # | File | Rating | Reason |\n|---|---|---|---|\n| 1 | `docs/headings.ts` | 9 | One entry, last. |\n| 8 | `packages/vike/package.json` | 6 | Refactor 1. |\n\n## Summary\n\n| Item | Old => new | Commit |\n|---|---|---|\n| File 8 `packages/vike/package.json` | 6 => 9 | f3e4b44bd4 |\n\nGates on f3e4b44bd4:\n- `pnpm run test:types` -> exit 0\n' > "$T/ratings.md"
@@ -3632,6 +3642,10 @@ check "BLOCK: a ruling wrapped onto indented lines, in verify, reverify and on o
   "$(mw mw1 ' the same classes are\n  already on main panel.tsx:2') $(mw mw2 ' main too\n  from panel.tsx:6') $(mw mw3 '\n  main too panel.tsx:2') $(prs4 verify "$T/mw4.md")"
 wk() { printf 'slice 1: no bug\n## Dropped\nNone.\n## Dropped by the main session\n- search padding: text overlaps\nRULED: search padding: already on main %s\nNO BUGS\n' "$2" > "$T/$1.md"; std "$T/$1.md"; prs4 verify "$T/$1.md"; }
 check "BLOCK: a defect the main session saw itself and leaves, added under a second Dropped heading of the verifier's file, ruled main's from inside a changed function; from outside one, it records" "1 0" "$(wk wk1 panel.tsx:2) $(wk wk2 panel.tsx:6)"
+# a ledger's declined finding is excused by main as a RULED line is
+lm() { printf 'R2.1 should: the name is wrong\n' > "$T/$1.md"; std "$T/$1.md"; printf 'Round: 2\nR1.1 %s\n' "$2" > "$T/$1.ledger.md"; prs4 verify "$T/$1.md" --ledger "$T/$1.ledger.md"; }
+check "BLOCK: a ledger's should declined because main has it too, naming no line or one inside a changed function; from outside one, a nit, a listed row, or a reason that only mentions main, it records" "1 1 1 0 0 0 0 0" \
+  "$(lm lm1 'should declined: `main` gives one of the two names the wrong key too') $(grep -c 'wrong key too  <- main having it excuses nothing here' "$T/prs4.err") $(lm lm2 'blocker declined: main has it too, from src/panel.tsx:2') $(lm lm3 'should declined: main has it too, from src/panel.tsx:6') $(lm lm4 'nit declined: main has it too') $(lm lm5 'should listed: the bid label, main too: its own PR') $(lm lm6 'should declined: the schema is unreleased (main has no Python package)') $(lm lm7 "should declined: main's page bundle carries no notice, the main panel shows none too")"
 # only the file a step is given is read: the task's work folder also holds other changes' notes, briefs that quote a ruling, another repo's layout check
 LW="$HOME/.mergeworthy/work/lay"; mkdir -p "$LW/repo-b-walk"; printf 'slice 1: no bug\nNO BUGS\n' | tee "$LW/b2.md" "$LW/b3.md" "$LW/r2.md" >/dev/null; std "$LW/b2.md" "$LW/b3.md" "$LW/r2.md"
 printf -- '## Dropped\n- stale cache: old entries stay\nRULED: stale cache: nothing on main held these\n' > "$LW/other.md"; r1=$(prs4 verify "$LW/b2.md")
@@ -4981,7 +4995,7 @@ kill "$GPID"
 git init -q --bare "$T/cr.git"; git init -q -b main "$T/cr"; mkdir -p "$T/cr/skills/a" "$T/crh"
 printf '#!/bin/sh\nexec "%s/.githooks/cold-read"\n' "$R" > "$T/crh/pre-push"; chmod +x "$T/crh/pre-push"
 git -C "$T/cr" config core.hooksPath "$T/crh"; git -C "$T/cr" remote add origin "$T/cr.git"
-echo a > "$T/cr/README"; git -C "$T/cr" add README; git -C "$T/cr" commit -qm base
+mkdir -p "$T/cr/docs"; echo a > "$T/cr/README"; echo use > "$T/cr/docs/use.md"; git -C "$T/cr" add README docs/use.md; git -C "$T/cr" commit -qm base
 crpush() { git -C "$T/cr" push -q origin main > "$T/cr.out" 2>&1; echo $?; }
 echo one > "$T/cr/skills/a/SKILL.md"; git -C "$T/cr" add skills; git -C "$T/cr" commit -qm 'skill: one'
 echo two > "$T/cr/always-on.md"; git -C "$T/cr" add always-on.md; git -C "$T/cr" commit -qm 'rules: two' -m "Cold-read: $T/missing.md"
@@ -5003,7 +5017,7 @@ git -C "$T/cr" checkout -qb g origin/main; echo seven > "$T/cr/skills/a/SKILL.md
 git -C "$T/cr" commit -qam 'skill: seven' -m "Cold-read: $T/open.md"
 crpushg() { git -C "$T/cr" push -q origin g > "$T/cr.out" 2>&1; echo $?; }
 check "BLOCK: a trailer naming a findings report with no ledger, naming the record and what it lacks" "1 1 1" "$(crpushg) $(grep -c "$T/open.md: no line that is exactly CLEAN" "$T/cr.out") $(grep -c 'skill: seven' "$T/cr.out")"
-printf 'R1.1 blocker fixed in %s hit-by: docs/use.md\nR2.1 should declined: harmless\nRound: 2\n' "$(git -C "$T/cr" rev-parse --short HEAD~1)" > "$T/open.ledger.md"
+printf 'R1.1 blocker fixed in %s hit-by: docs/use.md:1\nR2.1 should declined: harmless\nRound: 2\n' "$(git -C "$T/cr" rev-parse --short HEAD~1)" > "$T/open.ledger.md"
 check "the same record with a closing ledger beside it passes" 0 "$(crpushg)"
 printf 'R1.1 blocker open\nRound: 2\n' > "$T/open.ledger.md"
 git -C "$T/cr" commit -q --allow-empty -m 'skill: eight' -m "Cold-read: $T/open.md"; echo eight > "$T/cr/skills/a/SKILL.md"; git -C "$T/cr" commit -qam 'skill: nine' -m "Cold-read: $T/open.md"
@@ -5012,7 +5026,7 @@ check "BLOCK: a ledger that leaves a blocker open, naming the ledger's first pro
 git -C "$T/cr" checkout -q -b h1 origin/main; git -C "$T/cr" commit -q --allow-empty -m other; OTH=$(git -C "$T/cr" rev-parse --short HEAD)
 git -C "$T/cr" checkout -q -b h2 origin/main; git -C "$T/cr" commit -q --allow-empty -m own; OWN=$(git -C "$T/cr" rev-parse --short HEAD)
 echo ten > "$T/cr/skills/a/SKILL.md"; git -C "$T/cr" commit -qam 'skill: ten' -m "Cold-read: $T/dv.md"
-printf 'Two blockers remain\n' > "$T/dv.md"; printf 'R1.1 blocker fixed in %s hit-by: docs/use.md\nRound: 2\n' "$OTH" > "$T/dv.ledger.md"
+printf 'Two blockers remain\n' > "$T/dv.md"; printf 'R1.1 blocker fixed in %s hit-by: docs/use.md:1\nRound: 2\n' "$OTH" > "$T/dv.ledger.md"
 git -C "$T/cr" checkout -q h1
 # a round-numbered record shares the loop's one ledger
 git -C "$T/cr" checkout -q -b h3 origin/main; echo eleven > "$T/cr/skills/a/SKILL.md"; git -C "$T/cr" commit -qam 'skill: eleven' -m "Cold-read: $T/shape-r2.out"
@@ -5031,10 +5045,10 @@ check "BLOCK: eight skill commits with no trailer read each commit's trailers on
 rq4=$(cd "$RQ" && python3 "$R/.githooks/cold-read" HEAD..HEAD 2> "$T/rq.err"; echo $?)
 check "BLOCK: an empty range exits 1 without a traceback" "1 0" "$rq4 $(grep -c Traceback "$T/rq.err")"
 check "BLOCK: a named push of a branch that isn't checked out, whose ledger cites a commit only the checked-out branch holds" "1 1" "$(git -C "$T/cr" push -q origin h2 > "$T/cr.out" 2>&1; echo $?) $(grep -c "$OTH is not in .*history" "$T/cr.out")"
-printf 'R1.1 blocker fixed in %s hit-by: docs/use.md\nRound: 2\n' "$OWN" > "$T/dv.ledger.md"
+printf 'R1.1 blocker fixed in %s hit-by: docs/use.md:1\nRound: 2\n' "$OWN" > "$T/dv.ledger.md"
 check "the same push passes when the ledger cites a commit of the pushed branch" 0 "$(git -C "$T/cr" push -q origin h2 > "$T/cr.out" 2>&1; echo $?)"
 # pre-push on a checkout without node_modules: tests/all.sh names the install command, and each push keeps its own log
-mkdir -p "$T/pp/tests" "$T/pp/hooks"; cp -r "$R/.githooks" "$T/pp/"; cp "$R/hooks/ledger.py" "$R/hooks/testpaths.py" "$T/pp/hooks/"; cp "$R/tests/all.sh" "$R/tests/one-at-a-time.sh" "$T/pp/tests/"
+mkdir -p "$T/pp/tests" "$T/pp/hooks"; cp -r "$R/.githooks" "$T/pp/"; cp "$R"/hooks/*.py "$T/pp/hooks/"; cp "$R/tests/all.sh" "$R/tests/one-at-a-time.sh" "$T/pp/tests/"
 pp() { TMPDIR="$T/pplogs" sh "$T/pp/.githooks/pre-push" </dev/null | sed -n 's/.*see //p'; }
 mkdir -p "$T/pplogs"; L1=$(pp); L2=$(pp)
 check "pre-push: two failed pushes keep two logs, each naming the install command" "2 1 1" "$(ls "$T/pplogs" | wc -l) $(grep -c 'pnpm install' "$L1") $([ -n "$L1" ] && [ "$L1" != "$L2" ] && grep -c 'pnpm install' "$L2")"
@@ -6870,6 +6884,9 @@ printf '| `src/load.ts` | 5 ⇒ 9 | abc | clean |\n✅ src/load.ts\n## Root caus
 printf '| `src/load.ts` | 5 ⇒ 7 ⇒ 9 | abc | clean |\n✅ src/load.ts\n## Root cause\n- none\nPre-1.0 shims: none\n## 10-second pass\n- none\n## Deleted assertions\n- src/load.ts: ok\nCLEAN\n' > "$T/qs-ok.md"; std "$T/qs-ok.md"
 check "pr-steps shape: BLOCK item below 8 on CLEAN and missing '## 10-second pass'; pass with multi-step 5 ⇒ 7 ⇒ 9 and 10-second pass" "1 1 1 1 0" \
   "$(prsq shape "$T/qs-low.md") $(grep -c 'rated below 8' "$T/prsq.err") $(prsq shape "$T/qs-no10.md") $(grep -c "has no '## 10-second pass'" "$T/prsq.err") $(prsq shape "$T/qs-ok.md")"
+cp "$T/qs-low.md" "$T/qs-low2.md"; printf 'Round: 2\nR1.1 should declined: contrived\n' > "$T/qs.ledger.md"
+check "pr-steps shape: BLOCK an item below 8 on CLEAN with a --ledger file that doesn't exist; with a ledger that closes the loop, it records" "1 1 0" \
+  "$(prsq shape "$T/qs-low.md" --ledger "$T/qs-gone.ledger.md") $(grep -c 'rated below 8' "$T/prsq.err") $(prsq shape "$T/qs-low2.md" --ledger "$T/qs.ledger.md")"
 # #322: project-file Hot paths: need base-vs-head benchmark in gates.log, and Runtimes: need parity
 mkdir -p "$GQ/src/transport" "$HOME/.mergeworthy/projects/o"
 echo 'export const ws = 1' > "$GQ/src/transport/WsTransport.ts"
