@@ -45,7 +45,7 @@ case_placement() {
 case_no_agents_slice() {
   export MERGEWORTHY_AGENTS_CGROUP=$C/none
   check "without T3's agents slice the command runs directly, with its own status, and nothing is stored" "0 5 " \
-    "$("$H" sh -c 'grep -c /heavy- /proc/self/cgroup; exit 5' | paste -sd' ') $("$H" sh -c 'exit 5'; echo $?) $(peaks)"
+    "$("$H" sh -c 'grep -c "/$MERGEWORTHY_HEAVY_SLICE/" /proc/self/cgroup; exit 5' | paste -sd' ') $("$H" sh -c 'exit 5'; echo $?) $(peaks)"
 }
 case_two_starters() {
   measured A 15; measured B 15; start A; start B
@@ -97,7 +97,7 @@ case_nested() {
 }
 case_shims() {
   mkdir "$C/links" "$C/real"; local a n out=
-  for n in pnpm vitest; do ln -s "$R/shims/test-runner" "$C/links/$n"; printf '#!/bin/sh\necho "$(grep -c /heavy- /proc/self/cgroup) ${0##*/} $*"; exit 4\n' > "$C/real/$n"; chmod +x "$C/real/$n"; done
+  for n in pnpm vitest; do ln -s "$R/shims/test-runner" "$C/links/$n"; printf '#!/bin/sh\necho "$(grep -c /$MERGEWORTHY_HEAVY_SLICE/ /proc/self/cgroup) ${0##*/} $*"; exit 4\n' > "$C/real/$n"; chmod +x "$C/real/$n"; done
   export PATH="$C/links:$C/real:$PATH"
   for a in 'vitest run' 'pnpm test' 'pnpm exec vitest run --shard=1/2' 'pnpm --dir . exec playwright test' 'pnpm run test:e2e' 'pnpm run build' 'pnpm add -D vitest' 'pnpm list vitest'; do out="$out$(MERGEWORTHY_HEAVY=1 timeout 10 $a), "; done
   check "in a marked session test runs go through heavy, other pnpm commands don't" "1 vitest run, 1 pnpm test, 1 pnpm exec vitest run --shard=1/2, 1 pnpm --dir . exec playwright test, 1 pnpm run test:e2e, 0 pnpm run build, 0 pnpm add -D vitest, 0 pnpm list vitest, " "$out"
@@ -106,7 +106,7 @@ case_shims() {
   rm "$C/real/vitest"; check "a tool only the link provides isn't found" 127 "$(timeout 10 vitest run 2>/dev/null; echo $?)"
 }
 case_unit() {
-  mkdir "$C/bin"; ln -s "$H" "$C/bin/heavy"; printf '#!/bin/sh\necho "$(grep -c /heavy- /proc/self/cgroup) $*"\n' > "$C/bin/vitest"
+  mkdir "$C/bin"; ln -s "$H" "$C/bin/heavy"; printf '#!/bin/sh\necho "$(grep -c /$MERGEWORTHY_HEAVY_SLICE/ /proc/self/cgroup) $*"\n' > "$C/bin/vitest"
   printf '#!/bin/sh\nexec "%s" -E XDG_CACHE_HOME -E MERGEWORTHY_MEMINFO -E MERGEWORTHY_AGENTS_CGROUP -E MERGEWORTHY_HEAVY_SLICE "$@"\n' "$T/bin/systemd-run" > "$C/bin/systemd-run"
   chmod +x "$C/bin/vitest" "$C/bin/systemd-run"; export PATH="$C/bin:$PATH"
   check "a unit given the caller's PATH runs a tool only that has, counted" "1 run" "$(timeout 20 systemd-run --user -E PATH --quiet --wait --pipe heavy vitest run 2>&1)"
@@ -137,6 +137,7 @@ case_memory_kill() { # the limit is set on this run's own scope, by a systemd-ru
 }
 
 run_case() {
+  unset MERGEWORTHY_HEAVY  # each case sets the mark itself, whatever session runs the suite
   export C=$T/$1 XDG_CACHE_HOME=$T/$1/cache MERGEWORTHY_MEMINFO=$T/$1/meminfo MERGEWORTHY_AGENTS_CGROUP=$T/$1/agents MERGEWORTHY_HEAVY_SLICE=app-t3code-agents-heavy-test$$x${1//_/}.slice
   mkdir -p "$C/agents"; : > "$C/log"; readings 30 2 0; cd "$C" || exit 1; "case_$1"
 }
