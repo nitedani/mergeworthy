@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """ledger.py [--post] <ledger> [<checkout> [<base>]]: exits 0 when a review loop's ledger (delegate §Review rounds) closes its last
 completed round, else prints what stands and exits 1. problems() is the verdict of pr-steps (`--ledger`, this command), gate-pass
-(through review_launch.answers) and .githooks/cold-read; steward shipped counts the findings rows() reads.
+and pre-agent-dedupe (through review_launch.answers) and .githooks/cold-read; steward shipped counts the findings rows() reads.
 - row: `<id> <label> <outcome>`, one finding. Its id is R<round>.<n>, the round that first raised it; a row with another id (a word
   starting with a letter, with a digit) stands. Its label is blocker, should or nit.
 - outcome: `fixed in <proof>`, `declined: <why>` or `listed: <where>` (never a blocker); anything else is open. With <base>
