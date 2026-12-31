@@ -58,7 +58,8 @@ def worktree_top(file, checkout):
     at = os.path.dirname(file)
     if not os.path.isdir(at): return None
     common = lambda d: git(d, 'rev-parse', '--path-format=absolute', '--git-common-dir').stdout.strip()
-    if not common(at) or common(at) != common(checkout): return None
+    here = common(at)
+    if not here or here != common(checkout): return None
     return git(at, 'rev-parse', '--show-toplevel').stdout.strip()
 
 
