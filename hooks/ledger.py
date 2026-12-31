@@ -54,7 +54,7 @@ def lines(path):
 
 
 def worktree_top(file, checkout):
-    """The top of the worktree holding file, when it is one of checkout's repo; else None."""
+    """The top of the worktree holding file when it is one of checkout's repo, '' in its .git folder; else None."""
     at = os.path.dirname(file)
     if not os.path.isdir(at): return None
     common = lambda d: git(d, 'rev-parse', '--path-format=absolute', '--git-common-dir').stdout.strip()
@@ -83,6 +83,7 @@ def sourced(outcome, checkout, fixed):
         file = os.path.expanduser(path)
         top = worktree_top(file, checkout)
         if top is None: return not work_folder.of(file) and 1 <= int(line) <= lines(file)
+        if top == '': return False  # in the repo's .git folder, which no commit holds
         path = os.path.relpath(file, top)
     return bool(re.search(testpaths.NOT_CODE, path)) and there_before(fixed, path, int(line), checkout)
 
