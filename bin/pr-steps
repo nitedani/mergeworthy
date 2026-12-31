@@ -246,10 +246,10 @@ fi
 # A pass rates every item afresh: a row whose rating is copied ("10 =", "=", "unchanged since") is a re-rating of a delta, not a pass
 is_pass() { grep -q '✅' "$1" && grep -Eq '([0-9]+|\bnew) *(⇒|=>) *([0-9]+|removed|new|n/a)' "$1" && ! grep -Eiq '\| *([0-9]+ *)?= *\||unchanged since' "$1"; }
 # A pass's report rates one item per rating row (each table cell before the rating, or the text before it), has the '## Root cause' of code §Root cause,
-# has '## 10-second pass', and when ending CLEAN without a ledger has no item finishing below 8 (legacy 'refactor' skips the new checks)
+# has '## 10-second pass', and when ending CLEAN without a ledger that closes the loop has no item finishing below 8 (legacy 'refactor' skips the new checks)
 one_per_row_root_cause() { python3 - "$1" "${2:-}" "${3:-shape}" <<'EOF' || exit 1
 import keyword, re, sys
-path, has_ledger, step = sys.argv[1], bool(sys.argv[2]), sys.argv[3]
+path, closed, step = sys.argv[1], bool(sys.argv[2]), sys.argv[3]
 s = open(path).read()
 ask = '(mergeworthy delegate/shape.md)'
 count = re.compile(r'\(\s*\d+\s+(fns?|functions?|helpers?|methods?|files?)\b[^)]*\)', re.I)
@@ -293,7 +293,7 @@ for line in s.splitlines():
     finals = re.findall(r'(?:⇒|=>)\s*([0-9]+|removed|new|n/a)', rated)
     if finals and finals[-1].isdigit() and int(finals[-1]) < 8:
         low.append(line.strip())
-if step != 'refactor' and not has_ledger and low and [l.strip() for l in s.splitlines() if l.strip()][-1:] == ['CLEAN']:
+if step != 'refactor' and not closed and low and [l.strip() for l in s.splitlines() if l.strip()][-1:] == ['CLEAN']:
     sys.exit(f"{path} ends CLEAN with item(s) still rated below 8 (reshape to 8+/9+ or close through round 2's ledger) {ask}:\n" + '\n'.join(low[:5]))
 # the section is its bullets and the shims line: the first other line or heading ends it
 sec = re.search(r'^## Root cause[ \t]*\n((?:[ \t]*(?:[-*] .*|Pre-1\.0 shims:.*)?\n)*)', s + '\n', re.M)
@@ -533,10 +533,11 @@ EOF
   shape|refactor)
     if is_pass "$out"; then
       [ "$step" = refactor ] || old_pipeline || read_standards
-      one_per_row_root_cause "$out" "$ledger" "$step"
+      closed=; ! ledger_ok || closed=1
+      one_per_row_root_cause "$out" "$closed" "$step"
       [ "$step" = refactor ] || deleted_assertions "$(pbase)"
       [ "$step" = refactor ] ||
-      [ "$last" = CLEAN ] || ledger_ok || { echo "$out does not end with a line CLEAN: land what its review and shape pass found worth changing, then continue the same agent for round 2; after round 2, record it with --ledger <the loop's ledger> (mergeworthy:converge step 2)" >&2; exit 1; }
+      [ "$last" = CLEAN ] || [ -n "$closed" ] || { echo "$out does not end with a line CLEAN: land what its review and shape pass found worth changing, then continue the same agent for round 2; after round 2, record it with --ledger <the loop's ledger> (mergeworthy:converge step 2)" >&2; exit 1; }
     else
       carried=$(grep -Eo 'carries the pass of [0-9a-f]{7,40}' "$out" | head -n1 | awk '{print $NF}' || true)
       copied=$(grep -Eio '\| *([0-9]+ *)?= *\||unchanged since' "$out" | head -n1 || true)

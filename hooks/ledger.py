@@ -42,7 +42,7 @@ def sourced(outcome, checkout, fixed):
         if not line or not common(at) or common(at) != common(checkout): return bool(line) and not work_folder.of(full) and 1 <= int(line) <= lines(full)
         path = os.path.relpath(full, git('rev-parse', '--show-toplevel', at=at))  # a file of this repo, in any of its worktrees
     elif re.match(r'https?://\S', m[1]): return True
-    elif not re.search(testpaths.NOT_CODE, path): return False
+    if not re.search(testpaths.NOT_CODE, path): return False
     count = git('grep', '-ac', '', fixed, '--', f':/{path}').rpartition(':')[2]  # the file's lines at the fix commit
     if not line or not 1 <= int(line) <= int(count or 0): return False
     # the use exists without the fix: in a file the fix commit changes, only a line it didn't add (one it left or edited)

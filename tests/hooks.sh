@@ -3252,7 +3252,7 @@ printf '# Loop B fix log\nfixed the README\n' > "$T/fixlog.md"
 std() { for f in "$@"; do { echo '## Standards read'; bash "$R/bin/pr-steps" standards; echo '## Report'; cat "$f"; } > "$f.s" && mv "$f.s" "$f"; done; }
 printf '\n\n' > "$T/blank.md"; check "BLOCK: an output of blank lines, saying what it lacks" 1 "$(cd "$G" && bash "$R/bin/pr-steps" verify "$T/blank.md" 2>&1 | grep -c 'does not end with a line NO BUGS')"
 # a round 2 that isn't clean records with the loop's ledger closing it: every finding fixed on HEAD, declined or listed, no blocker open
-GL="$T/prl"; git init -q -b main "$GL"; gl() { git -C "$GL" -c user.name=t -c user.email=t@t "$@"; }; mkdir -p "$GL/docs" "$GL/tests"; echo use > "$GL/docs/use.md"; seq 5 > "$GL/README.md"; seq 40 > "$GL/tests/hooks.sh"; gl add docs README.md tests; gl commit -q -m use; gl commit -q --allow-empty -m a; ON=$(gl rev-parse --short HEAD)
+GL="$T/prl"; git init -q -b main "$GL"; gl() { git -C "$GL" -c user.name=t -c user.email=t@t "$@"; }; mkdir -p "$GL/docs" "$GL/tests"; echo use > "$GL/docs/use.md"; seq 5 > "$GL/README.md"; seq 40 > "$GL/tests/hooks.sh"; echo use > "$GL/panel.ts"; gl add docs README.md tests panel.ts; gl commit -q -m use; gl commit -q --allow-empty -m a; ON=$(gl rev-parse --short HEAD)
 gl checkout -q -b side; gl commit -q --allow-empty -m off; OFF=$(gl rev-parse --short HEAD); gl checkout -q main; gl commit -q --allow-empty -m b
 printf 'R2.1 should: the parser drops a field\n' > "$T/r2.md"; std "$T/r2.md"
 LR="$T/r2.md"; led() { printf '%s\n' "$@" > "$T/led.md"; (cd "$GL" && bash "$R/bin/pr-steps" verify "$LR" --ledger "$T/led.md" >/dev/null 2>"$T/err"; echo $?); }
@@ -3286,6 +3286,7 @@ check "BLOCK: hit-by naming a test file the fix commit changes, bare or by a lin
 mkdir -p "$HOME/.mergeworthy/work/t/drafts"; seq 36 > "$HOME/.mergeworthy/work/t/drafts/verify-r1.md"
 check "BLOCK: hit-by naming a work folder's report by its line, a docs file the fix doesn't change without a line, a line past the file's end, a file the repo doesn't have" "1 1 1 1" \
   "$(hb "should fixed in $FIX hit-by: ~/.mergeworthy/work/t/drafts/verify-r1.md:36") $(hb "should fixed in $FIX hit-by: docs/use.md") $(hb "should fixed in $FIX hit-by: docs/use.md:2") $(hb "should fixed in $FIX hit-by: docs/gone.md:1")"
+check "BLOCK: hit-by naming a code file of the repo, by its relative and its absolute path" "1 1" "$(hb "should fixed in $FIX hit-by: panel.ts:1") $(hb "should fixed in $FIX hit-by: $GL/panel.ts:1")"
 check "BLOCK: hit-by naming a file outside the repo that doesn't exist, or a line past its end" "1 1" "$(hb "should fixed in $FIX hit-by: $T/nope.log:1") $(hb "should fixed in $FIX hit-by: $T/app.log:13")"
 GW="$HOME/.mergeworthy/work/t/wt"; gl worktree add -q --detach "$GW" main
 check "hit-by naming the repo's docs line by the absolute path of its worktree in a work folder, or from a subfolder of the checkout, closes it" "0 0" \
@@ -6882,6 +6883,9 @@ printf '| `src/load.ts` | 5 ⇒ 9 | abc | clean |\n✅ src/load.ts\n## Root caus
 printf '| `src/load.ts` | 5 ⇒ 7 ⇒ 9 | abc | clean |\n✅ src/load.ts\n## Root cause\n- none\nPre-1.0 shims: none\n## 10-second pass\n- none\n## Deleted assertions\n- src/load.ts: ok\nCLEAN\n' > "$T/qs-ok.md"; std "$T/qs-ok.md"
 check "pr-steps shape: BLOCK item below 8 on CLEAN and missing '## 10-second pass'; pass with multi-step 5 ⇒ 7 ⇒ 9 and 10-second pass" "1 1 1 1 0" \
   "$(prsq shape "$T/qs-low.md") $(grep -c 'rated below 8' "$T/prsq.err") $(prsq shape "$T/qs-no10.md") $(grep -c "has no '## 10-second pass'" "$T/prsq.err") $(prsq shape "$T/qs-ok.md")"
+cp "$T/qs-low.md" "$T/qs-low2.md"; printf 'Round: 2\nR1.1 should declined: contrived\n' > "$T/qs.ledger.md"
+check "pr-steps shape: BLOCK an item below 8 on CLEAN with a --ledger file that doesn't exist; with a ledger that closes the loop, it records" "1 1 0" \
+  "$(prsq shape "$T/qs-low.md" --ledger "$T/qs-gone.ledger.md") $(grep -c 'rated below 8' "$T/prsq.err") $(prsq shape "$T/qs-low2.md" --ledger "$T/qs.ledger.md")"
 # #322: project-file Hot paths: need base-vs-head benchmark in gates.log, and Runtimes: need parity
 mkdir -p "$GQ/src/transport" "$HOME/.mergeworthy/projects/o"
 echo 'export const ws = 1' > "$GQ/src/transport/WsTransport.ts"
