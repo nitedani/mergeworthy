@@ -21,7 +21,7 @@ that `round` writes <folder>'s watcher files, `metrics` appends its records to <
 - metrics: the PRs the author opened (default: each github.com account gh is logged in to; of the active one's, only those whose body
   starts with an agent's badge) settled (merged or closed)
   since --since (default: the time on the last line of <folder>/passes.txt, the last pass's first read, else 60 days), in the window as long before it, and still open:
-  outcome, hours to merge, corrections (the human comments, reviews with a body and inline review comments posted after it opened,
+  outcome, hours to merge, corrections (the human comments, reviews with a body and inline review comments posted while it was open,
   an agent's badged post and a bot's left out), first-pass acceptance (merged with no change request, no correction and no commit
   after the PR was first ready for review (opened or marked so), the first maintainer review or a correction, but a merge of the base; unknown when its author or an account in ~/.mergeworthy/own-accounts merged it with no such commit and no other maintainer's review nor correction, and left out of the count), review rounds, a maintainer's asks for a pass (a refactor, simplify or review round, or a linked prompt; quotes and code left out),
   FOLLOW-UP MISS/TASTE verdicts, and the tokens (cache reads left out) of the local sessions that name the PR more than any other
@@ -260,14 +260,16 @@ def own_words(body):
 
 
 def corrections(p):
-    """The times of a PR's corrections: its comments, its reviews with a body and their inline comments, posted after it opened
+    """The times of a PR's corrections: its comments, its reviews with a body and their inline comments, posted while it was open
     by a person (not a bot) and not an agent's badged post."""
     posts = [(c, c.get('createdAt')) for c in (p.get('comments') or {}).get('nodes') or []]
     for v in p['reviews']['nodes']:
         posts += [(v, v.get('submittedAt'))] if (v.get('body') or '').strip() else []
         posts += [(c, c.get('createdAt')) for c in (v.get('comments') or {}).get('nodes') or []]
+    settled = p['mergedAt'] or p['closedAt']
     person = lambda a: a.get('__typename') != 'Bot' and not (a.get('login') or '').endswith('[bot]')
-    return sorted(at for c, at in posts if at and at > p['createdAt'] and person(c.get('author') or {}) and not BADGE.match(c.get('body') or ''))
+    return sorted(at for c, at in posts if at and at > p['createdAt'] and (not settled or at <= settled)  # closing with a comment posts it in the same second
+                  and person(c.get('author') or {}) and not BADGE.match(c.get('body') or ''))
 
 
 def pr_record(repo, num):
