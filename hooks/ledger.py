@@ -22,6 +22,8 @@ Row = collections.namedtuple('Row', 'text round label outcome proof')
 MAIN_HAS_IT = re.compile(r"(?<!\bthe )(?<!, on )\b(main|master)\b(?!')[^.,;:]*\b(too|as well)\b(?=\s*($|[.,;:()—–-]|from\b))|\bsame as (on )?(main|master)\b"
                          r"|(^\W*(\S+ )?|[(,:]\s*|\b(is|are|was) )pre-?existing\b|(^\W*|[(,:]\s*)not a regression\b(?=\s*($|[.,;:)]|vs\b|against\b))", re.I)
 ROUND = re.compile(r'^[\s>*-]*`?Round:\s*(\d+)', re.I | re.M)
+SOURCE = ('a URL, or the use it breaks as a path with a :line it has: an absolute or ~ one outside ~/.mergeworthy/work, '
+          'or a test or docs file of the repo, whose line is there at {fixed} and not added by it')
 
 
 def rows(text):
@@ -46,25 +48,38 @@ def lines(path):
     except OSError: return 0
 
 
-def sourced(outcome, checkout, fixed):
-    m = re.search(r'\bhit-by:\s*`?([^\s`]+)', outcome)
-    if not m: return False
-    path, line = re.fullmatch(r'(.*?)(?::(\d+)\S*)?', m[1].rstrip('.,;:)')).groups()
-    out = lambda *a, at=checkout: git(at, *a).stdout.strip()
-    if path.startswith(('/', '~')):
-        full = os.path.expanduser(path); at = os.path.dirname(full)
-        common = lambda d: out('rev-parse', '--path-format=absolute', '--git-common-dir', at=d) if os.path.isdir(d) else ''
-        if not line or not common(at) or common(at) != common(checkout): return bool(line) and not work_folder.of(full) and 1 <= int(line) <= lines(full)
-        path = os.path.relpath(full, out('rev-parse', '--show-toplevel', at=at))  # a file of this repo, in any of its worktrees
-    elif re.match(r'https?://\S', m[1]): return True
-    if not re.search(testpaths.NOT_CODE, path): return False
-    count = out('grep', '-ac', '', fixed, '--', f':/{path}').rpartition(':')[2]  # the file's lines at the fix commit
-    if not line or not 1 <= int(line) <= int(count or 0): return False
-    # the use exists without the fix: in a file the fix commit changes, only a line it didn't add (one it left or edited)
-    hunks = out('show', '--format=', '-U0', fixed, '--', f':/{path}')
+def worktree_top(file, checkout):
+    """The top of the worktree holding file, when it is one of checkout's repo; else None."""
+    at = os.path.dirname(file)
+    if not os.path.isdir(at): return None
+    common = lambda d: git(d, 'rev-parse', '--path-format=absolute', '--git-common-dir').stdout.strip()
+    if not common(at) or common(at) != common(checkout): return None
+    return git(at, 'rev-parse', '--show-toplevel').stdout.strip()
+
+
+def there_before(fixed, path, line, checkout):
+    """Whether the repo's path has that line at the commit fixed, and the commit didn't add it: it left the line or edited it."""
+    count = git(checkout, 'grep', '-ac', '', fixed, '--', f':/{path}').stdout.strip().rpartition(':')[2]  # <sha>:<path>:<lines>
+    if not 1 <= line <= int(count or 0): return False
+    hunks = git(checkout, 'show', '--format=', '-U0', fixed, '--', f':/{path}').stdout
     # a hunk replacing b lines with d: its first b new lines are edits, the rest additions
     hunk = [(int(b or 1), int(c), int(d or 1)) for b, c, d in re.findall(r'^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@', hunks, re.M)]
-    return not any(c + b <= int(line) < c + d for b, c, d in hunk)
+    return not any(c + b <= line < c + d for b, c, d in hunk)
+
+
+def sourced(outcome, checkout, fixed):
+    """Whether outcome's `hit-by:` names a SOURCE that exists without the commit fixed."""
+    m = re.search(r'\bhit-by:\s*`?([^\s`]+)', outcome)
+    if not m: return False
+    if re.match(r'https?://\S', m[1]): return True
+    path, line = re.fullmatch(r'(.*?)(?::(\d+)\S*)?', m[1]).groups()
+    if not line: return False
+    if path.startswith(('/', '~')):
+        file = os.path.expanduser(path)
+        top = worktree_top(file, checkout)
+        if top is None: return not work_folder.of(file) and 1 <= int(line) <= lines(file)
+        path = os.path.relpath(file, top)
+    return bool(re.search(testpaths.NOT_CODE, path)) and there_before(fixed, path, int(line), checkout)
 
 
 def problems(path, checkout='.', base=None, post=False, head='HEAD'):
@@ -92,7 +107,7 @@ def problems(path, checkout='.', base=None, post=False, head='HEAD'):
         """Why r keeps the round open, the first reason in the rules' order; None when it is closed."""
         kind, holds = closing(r)
         if kind == 'commit' and holds and r.label != 'nit' and not sourced(r.outcome, checkout, r.proof):
-            return f'no `hit-by: <source>` saying who hits it without the fix (a URL, or the use it breaks as a path with a :line it has: an absolute or ~ one outside ~/.mergeworthy/work, or a test or docs file of the repo, whose line is there at {r.proof} and not added by it): add it, or relabel the finding nit and write `declined: contrived`'
+            return f'no `hit-by: <source>` saying who hits it without the fix ({SOURCE.format(fixed=r.proof)}): add it, or relabel the finding nit and write `declined: contrived`'
         if holds: return None
         if kind == 'draft': return f'{r.proof} has no gate-pass record of its current text'
         if kind == 'commit': return f"{r.proof} is not in {head}'s history"
