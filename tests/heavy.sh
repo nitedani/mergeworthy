@@ -137,6 +137,7 @@ case_memory_kill() { # the limit is set on this run's own scope, by a systemd-ru
 }
 
 run_case() {
+  unset MERGEWORTHY_HEAVY  # each case sets the mark itself, whatever session runs the suite
   export C=$T/$1 XDG_CACHE_HOME=$T/$1/cache MERGEWORTHY_MEMINFO=$T/$1/meminfo MERGEWORTHY_AGENTS_CGROUP=$T/$1/agents MERGEWORTHY_HEAVY_SLICE=app-t3code-agents-heavy-test$$x${1//_/}.slice
   mkdir -p "$C/agents"; : > "$C/log"; readings 30 2 0; cd "$C" || exit 1; "case_$1"
 }

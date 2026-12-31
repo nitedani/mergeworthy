@@ -8,6 +8,7 @@ R=$(readlink -f "${1:-$(dirname "$0")/..}")
 . "$(dirname "$0")/one-at-a-time.sh"
 export MERGEWORTHY_PYDEPS=${MERGEWORTHY_PYDEPS:-$HOME/.mergeworthy/pydeps}  # the shell parser the hooks run, installed once outside the temp HOME
 unset T3CODE_THREAD_ID  # a run from a T3 session tests the same hooks as one outside it; the T3 cases set it
+unset MERGEWORTHY_HEAVY  # likewise a run from a session marked for the test-runner shims; the heavy cases set it
 T=$(mktemp -d); export HOME="$T/home"; mkdir -p "$HOME/.claude" "$T/bin" "$T/fx"
 export MERGEWORTHY_AGENTS_CGROUP="$T/no-agents-slice"  # the machine's own T3 agents slice changes no case; the heavy cases make this folder
 unset T3CODE_HOME  # T3 Code's data directory, which a run under T3 inherits; the cases use $HOME/.t3
