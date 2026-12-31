@@ -11,14 +11,20 @@ is listed or open; a row whose id (a word starting with a letter, with a digit) 
 file of the repo, whose line is there at the fix commit and not added by it. With <base> (pr-steps: the PR's merge-base), one `declined:`
 because main has it too names where it comes from, as a RULED line does (main_too.excuse). Used by pr-steps and gate-pass (`--ledger`);
 else it prints what stands and exits 1."""
-import hashlib, os, re, subprocess, sys
+import collections, hashlib, os, re, subprocess, sys
 import main_too, testpaths, work_folder
 
-LINE = re.compile(r'^[\s>*-]*`?(?:R(\d+)\.\d+|[a-z][^\s`]*\d[^\s`]*)`?\s+`?(blocker|should|nit)`?:?(?=\s|$)\s*(.*?)\s*$', re.I)
+LINE = re.compile(r'^[\s>*-]*`?(?:R(?P<round>\d+)\.\d+|[a-z][^\s`]*\d[^\s`]*)`?\s+`?(?P<label>blocker|should|nit)`?:?(?=\s|$)\s*(?P<outcome>.*?)\s*$', re.I)
+# A finding's line: text as written, round None when its id isn't R<round>.<n>, label in lower case, outcome the rest of the line
+Row = collections.namedtuple('Row', 'text round label outcome')
 # A decline saying main has the same defect; "the main panel", "main's bundle" and an aside ("it loads at startup, on main too, …") don't
 MAIN_HAS_IT = re.compile(r"(?<!\bthe )(?<!, on )\b(main|master)\b(?!')[^.,;:]*\b(too|as well)\b(?=\s*($|[.,;:()—–-]|from\b))|\bsame as (on )?(main|master)\b"
                          r"|(^\W*(\S+ )?|[(,:]\s*|\b(is|are|was) )pre-?existing\b|(^\W*|[(,:]\s*)not a regression\b(?=\s*($|[.,;:)]|vs\b|against\b))", re.I)
 ROUND = re.compile(r'^[\s>*-]*`?Round:\s*(\d+)', re.I | re.M)
+
+
+def rows(text):
+    return [Row(m[0].strip(), m['round'] and int(m['round']), m['label'].lower(), m['outcome']) for m in map(LINE.match, text.splitlines()) if m]
 
 
 def gated(draft):
@@ -56,32 +62,32 @@ def problems(path, checkout='.', base=None, post=False, head='HEAD'):
     fix = 'fixed in r<N>' if post else 'fixed in <sha>'
     try: text = open(path, errors='replace').read()
     except OSError as e: return [f'{path}: {e.strerror}']
-    lines = [m for m in map(LINE.match, text.splitlines()) if m]
-    rows = [m for m in lines if m[1]]
-    misnamed = [f'{m[0].strip()}  <- its id is not R<round>.<n>' for m in lines if not m[1]]
-    if not rows: return misnamed + [f"{path} has no '<id> <label> <outcome>' lines (R<round>.<n> blocker|should|nit {fix}|declined: <why>|listed: <where>)"]
-    last = max(int(n) for n in [m[1] for m in rows] + ROUND.findall(text))
-    all_declined = all(re.match(r'declined:\s*\S', m[3]) for m in rows)
+    found = rows(text)
+    named = [r for r in found if r.round is not None]
+    misnamed = [f'{r.text}  <- its id is not R<round>.<n>' for r in found if r.round is None]
+    if not named: return misnamed + [f"{path} has no '<id> <label> <outcome>' lines (R<round>.<n> blocker|should|nit {fix}|declined: <why>|listed: <where>)"]
+    last = max([r.round for r in named] + [int(n) for n in ROUND.findall(text)])
+    all_declined = all(re.match(r'declined:\s*\S', r.outcome) for r in named)
     out = misnamed + ([] if last >= 2 or (not post and last == 1 and all_declined) else [f'{path} closes round {last}: a verdict that is not clean gets round 2 first'])
-    for m in rows:
-        op = (o := re.match(r'fixed in (\S+)', m[3])) and o[1].rstrip('.,;:)')
+    for r in named:
+        op = (o := re.match(r'fixed in (\S+)', r.outcome)) and o[1].rstrip('.,;:)')
         body = fixed = confirmed = None
         if op and op.endswith('.md'): body = not post and os.path.join(os.path.dirname(path), op)
         elif op and re.fullmatch(r'[0-9a-f]{7,40}', op): fixed = op
-        elif op and post and (r := re.fullmatch(r'r(\d+)', op)): confirmed = int(m[1]) < int(r[1]) <= last
+        elif op and post and (n := re.fullmatch(r'r(\d+)', op)): confirmed = r.round < int(n[1]) <= last
         closed = confirmed or body and gated(body) or fixed and subprocess.run(['git', '-C', checkout, 'merge-base', '--is-ancestor', fixed, head], capture_output=True).returncode == 0
         if body and not closed:
-            out.append(f'{m[0].strip()}  <- {op} has no gate-pass record of its current text')
+            out.append(f'{r.text}  <- {op} has no gate-pass record of its current text')
         elif fixed and not closed:
-            out.append(f'{m[0].strip()}  <- {fixed} is not in {head}\'s history')
-        elif m[2].lower() == 'blocker' and not closed and not m[3].startswith('declined:'):
-            out.append(f'{m[0].strip()}  <- an open blocker keeps the PR in draft')
-        elif not closed and not re.match(r'(declined|listed):\s*\S', m[3]):
-            out.append(f'{m[0].strip()}  <- not {fix}, declined: <why> or listed: <where>')
-        elif fixed and m[2].lower() != 'nit' and not sourced(m[3], checkout, fixed):
-            out.append(f'{m[0].strip()}  <- no `hit-by: <source>` saying who hits it without the fix (a URL, or the use it breaks as a path with a :line it has: an absolute or ~ one outside ~/.mergeworthy/work, or a test or docs file of the repo, whose line is there at {fixed} and not added by it): add it, or relabel the finding nit and write `declined: contrived`')
-        elif base is not None and m[2].lower() != 'nit' and m[3].startswith('declined:') and (bad := main_too.excuse(re.sub(r'^declined:|[*`]', '', m[3]), base, MAIN_HAS_IT)):
-            out.append(f'{m[0].strip()}  <- main having it excuses nothing here: {bad}')
+            out.append(f'{r.text}  <- {fixed} is not in {head}\'s history')
+        elif r.label == 'blocker' and not closed and not r.outcome.startswith('declined:'):
+            out.append(f'{r.text}  <- an open blocker keeps the PR in draft')
+        elif not closed and not re.match(r'(declined|listed):\s*\S', r.outcome):
+            out.append(f'{r.text}  <- not {fix}, declined: <why> or listed: <where>')
+        elif fixed and r.label != 'nit' and not sourced(r.outcome, checkout, fixed):
+            out.append(f'{r.text}  <- no `hit-by: <source>` saying who hits it without the fix (a URL, or the use it breaks as a path with a :line it has: an absolute or ~ one outside ~/.mergeworthy/work, or a test or docs file of the repo, whose line is there at {fixed} and not added by it): add it, or relabel the finding nit and write `declined: contrived`')
+        elif base is not None and r.label != 'nit' and r.outcome.startswith('declined:') and (bad := main_too.excuse(re.sub(r'^declined:|[*`]', '', r.outcome), base, MAIN_HAS_IT)):
+            out.append(f'{r.text}  <- main having it excuses nothing here: {bad}')
     return out
 
 
