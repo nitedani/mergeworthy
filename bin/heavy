@@ -96,7 +96,8 @@ class Run:
         # close_fds=False: the caller's own descriptors reach the command
         self.process = subprocess.Popen(
             ['systemd-run', '--user', '--scope', '--quiet', '--expand-environment=no', f'--slice={SLICE}', f'--unit={self.unit}',
-             '-p', 'OOMPolicy=kill', f"--description=heavy booking={'all' if booking == ALL else booking}", '--',
+             # KillSignal: systemd's stop after a kernel OOM kill sends it, and a SIGTERM would end the run as 143, not 137
+             '-p', 'OOMPolicy=kill', '-p', 'KillSignal=SIGKILL', f"--description=heavy booking={'all' if booking == ALL else booking}", '--',
              'bash', '-c', RUN, 'heavy', str(life), str(report), IN_HEAVY, *command], close_fds=False)
         os.close(life)
         os.close(report)
