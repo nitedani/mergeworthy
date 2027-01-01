@@ -17,7 +17,7 @@ from shellcmd import rlines
 JOBS = os.path.expanduser('~/.claude/agent-jobs')
 REPORTED = os.path.expanduser('~/.claude/agent-jobs-reported')  # <job file>-<transcript mtime>: reported once per finish
 LAUNCHED = os.path.expanduser('~/.claude/agent-jobs-launch')  # <job file>: pre-agent-dedupe's decision on a launch it let through (its docstring lists the fields)
-LAUNCH = re.compile(rb'"name": ?"(Agent|Task|mcp__[^"]*(delegate_task|t3_thread_launch))"')  # pre-agent-dedupe's matcher
+LAUNCH = re.compile(rb'"name": ?"(Agent|Task|mcp__[^"]*(delegate_task|t3_thread_launch))"')  # the launches in pre-agent-dedupe's matcher
 CIDS = os.path.expanduser('~/.claude/agent-client-request-ids.json')  # {clientRequestId, or one with its request's hash: when its launch registered}
 ROUNDS = os.path.expanduser('~/.claude/review-rounds.json')  # {loop: [[round, heads its brief pinned], ...]}
 QUIET, LONG, OPEN = 180, 660, 24 * 3600  # OPEN: pre-agent-dedupe's window, after which a job no longer counts

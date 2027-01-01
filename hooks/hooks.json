@@ -45,7 +45,7 @@
         ]
       },
       {
-        "matcher": "^(Agent|Task|mcp__.*(delegate_task|t3_thread_launch))$",
+        "matcher": "^(Agent|Task|mcp__.*(delegate_task|t3_thread_launch|t3_thread_send))$",
         "hooks": [
           {
             "type": "command",

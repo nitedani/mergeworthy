@@ -2375,6 +2375,15 @@ rh_moved() { # loop from to lines: r1 and r2 on the head, then r3 on the rename 
 check "a rename counts each side by its real path: 81 code lines moved to tests pass by the delete side, 80 BLOCK; 81 new lines in a file moved from tests or within the code pass; BLOCK 81 lines of a test moved between test paths" "0 2 0 0 2" "$(rh_moved rh-m81 src/m81.py tests/m81.py 0) $(rh_moved rh-m80 src/m80.py tests/m80.py 0) $(rh_moved rh-h tests/helper.py src/runtime.py 81) $(rh_moved rh-c src/code.py src/renamed.py 81) $(rh_moved rh-t tests/x.py spec/x.py 81)"
 HQ=$(git -C "$T/rh" rev-parse HEAD); rh_rnd rh-q-r1 "$HQ" >/dev/null; rh_rnd rh-q-r2 "$HQ" >/dev/null
 check "BLOCK: r3 on 81 new lines only in tests/café.py: a path git would quote is still a test" 2 "$(rh_rnd rh-q-r3 "$(rh_commit 'tests/café.py' 81)")"
+tsend() { # threadId review-rounds.json [tool]: a t3_thread_send's exit code from the PreToolUse command hooks.json gives it, 0 when it gives none
+  mkdir -p "$T/tsend/.claude"; printf '%s' "$2" > "$T/tsend/.claude/review-rounds.json"
+  HOME="$T/tsend" python3 -c 'import json,re,subprocess,sys
+call = {"tool_name": sys.argv[3], "tool_input": {"threadId": sys.argv[2], "message": "Review the new head", "mode": "queue"}}
+hooked = any(re.search(g.get("matcher", ""), call["tool_name"]) and "pre-agent-dedupe.py" in h["command"] for g in json.load(open(sys.argv[1] + "/hooks/hooks.json"))["hooks"]["PreToolUse"] for h in g["hooks"])
+print(subprocess.run(["python3", sys.argv[1] + "/hooks/pre-agent-dedupe.py"], input=json.dumps(call), text=True, capture_output=True).returncode if hooked else 0)' "$R" "$1" "${3:-mcp__t3-code__t3_thread_send}"; }
+DT='thread:delegated-task:command%3Amcp%3A0817edbb-9025-4a3a-b2a7-19ca1da97c2c%3Adelegate-task%3A'; RB='{"room-wait-B": [[6, []]]}'
+check "BLOCK: a t3_thread_send to a recorded review round's thread, under agy's tool name too; to one of that name with no record, an implementer's -r1 thread or a plain project thread it passes" "2 2 0 0 0" \
+  "$(tsend "${DT}room-wait-B-r6" "$RB") $(tsend "${DT}room-wait-B-r6" "$RB" mcp__t3-code_t3_thread_send) $(tsend "${DT}room-wait-B-r6" '{}') $(tsend "${DT}impl-283-f1-r1" "$RB") $(tsend 'thread:project:be78b1fb-ae32-44c2-bbfb-99e206b21da8:8fddbac0-5c1b-45ea-b031-97267abddf33' "$RB")"
 mkdir -p "$HOME/.mergeworthy/projects/o"; echo "- a lesson from $OLD" > "$HOME/.mergeworthy/projects/o/gwnotes.md"
 check "a project notes file the brief names is read, not pinned: its history SHAs block nothing" 0 "$(ag "$OC" "Fix it in $T/gw; notes $HOME/.mergeworthy/projects/o/gwnotes.md")"
 check "the user's own checkout is read at any commit" 0 "$(ag "$OC" "Read $T/gr at $MAINOLD once more")"
@@ -6835,7 +6844,7 @@ mine = json.load(open(sys.argv[2]))["mergeworthy"]
 # the one exception: pre-answer-gate hooks every tool, and agy.py rewrites its whole transcript on each call it gets, so agy sends it only the calls its other checks take
 hooked = lambda ev, name: [a for a in agy.matched(ev, name) if a != ["pre-answer-gate.py"]]
 for ev in ("PreToolUse", "PostToolUse"):
-    for name in [*agy.TOOLS, "swarm", "call_mcp_tool", "mcp_t3-code_delegate_task", "mcp_t3-code_t3_thread_launch", "mcp_t3-code_create_threads", "mcp_t3-code_tool_call"]:
+    for name in [*agy.TOOLS, "swarm", "call_mcp_tool", "mcp_t3-code_delegate_task", "mcp_t3-code_t3_thread_launch", "mcp_t3-code_t3_thread_send", "mcp_t3-code_create_threads", "mcp_t3-code_tool_call"]:
         wants = name in ("call_mcp_tool", "mcp_t3-code_tool_call") or name in agy.OWN_AGENTS and ev == "PreToolUse" or bool(hooked(ev, agy.claude_name(name))) or ev == "PostToolUse" and bool(agy.matched("PostToolUseFailure", agy.claude_name(name)))
         if wants != any(re.search(g["matcher"], name) for g in mine[ev]): print(ev, name, wants)
 if [h["command"] for h in mine.get("PostInvocation", [])] != ["python3 ../hooks/agy.py PostInvocation"]: print("PostInvocation", mine.get("PostInvocation"))' "$R" "$1" 2>&1; echo "exit $?"; }

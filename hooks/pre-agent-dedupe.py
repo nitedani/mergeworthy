@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Claude Code PreToolUse hook (matcher: Agent, Task, delegate_task, t3_thread_launch). Exit 2 blocks the launch; stderr goes to the agent.
+"""Claude Code PreToolUse hook (matcher: Agent, Task, delegate_task, t3_thread_launch, t3_thread_send). Exit 2 blocks the launch; stderr goes to the agent.
+A t3_thread_send is no launch: one to the thread of a review round in agent_jobs.ROUNDS is refused, any other passes with no check.
 With the argument `register` it runs as the PostToolUse hook: only a launch that ran is registered, so one another hook blocked leaves no job.
 The PreToolUse call decides; the PostToolUse call only records what ran and makes no admission check (a failure writing its
 records still fails it). An admitted launch leaves its decision as a pending record in agent_jobs.LAUNCHED (when it was let
@@ -10,7 +11,7 @@ of the same key is blocked until `agent-job done <key>` releases the job, or for
 in an open job's (the same work under another title: an agent already on the job gets a message, not a twin, mergeworthy:delegate
 step 1) is blocked until that job's agent has finished (agent_jobs.finished). A turn that ended is not a finished agent: on T3 a
 child wakes again when its background commands end."""
-import datetime, fcntl, functools, glob, hashlib, itertools, json, os, re, shlex, subprocess, sys, time
+import datetime, fcntl, functools, glob, hashlib, itertools, json, os, re, shlex, subprocess, sys, time, urllib.parse
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import failclosed
 import agent_jobs, change, launch, memory_file, project_file, review_launch, steward, t3_tasks, testpaths
@@ -18,7 +19,22 @@ from post_words import fence_spans
 from shellcmd import segments, prog, git_argv, rlines, Where
 from work_folder import decisions, git_top
 register = sys.argv[1:] == ['register']
-req = launch.Request(json.load(sys.stdin))
+call = launch.obj(json.load(sys.stdin))
+def round_of(name):
+    """(loop, N) of a review round's name `<loop>-r<N>`, a date or head SHA before or after `-r<N>` aside, else None."""
+    m = re.fullmatch(r'(.+)-r(\d+)(?:-\d{4}-\d{2}-\d{2}|-[0-9a-f]{7,40})*', name)
+    return (re.sub(r'(?:-\d{4}-\d{2}-\d{2}|-(?=[0-9a-f]*\d)[0-9a-f]{7,40})+$', '', m[1]), int(m[2])) if m else None
+if str(call.get('tool_name')).endswith('t3_thread_send'):
+    # T3 names a delegated task's thread after its launch's clientRequestId
+    child = re.fullmatch(r'thread:delegated-task:.*:delegate-task:(.+)', urllib.parse.unquote(str(launch.obj(call.get('tool_input')).get('threadId'))))
+    if (sent := child and round_of(child[1])) and os.path.exists(agent_jobs.ROUNDS):
+        loop, n = sent
+        if any(m == n for m, *_ in json.load(open(agent_jobs.ROUNDS)).get(loop, [])):
+            sys.stderr.write(f"BLOCKED: {child[1]} is a review round's thread, and a message to it runs another round that no count sees. A review round in T3 Code "
+                             "is a new delegate_task whose prompt carries the earlier report and what changed (mergeworthy:delegate §Continue); the round count applies there.\n")
+            sys.exit(2)
+    sys.exit(0)
+req = launch.Request(call)
 blocked = False
 def refused():
     """After a check wrote its refusal: the remaining checks still run, so the launch gets every refusal in one message."""
@@ -102,9 +118,8 @@ class Kinds:
         # Two rounds per loop on one head (delegate §Review rounds): a review round `<loop>-r<N>`, maybe followed by the date or head SHA
         # the reuse block below asks for, once the heads its brief pins show the branch hasn't moved since two earlier rounds of its loop, is refused;
         # a post's review is refused only once gate-pass's own check (review_launch.answers) already passes every draft it reviews
-        rnd = re.fullmatch(r'(.+)-r(\d+)(?:-\d{4}-\d{2}-\d{2}|-[0-9a-f]{7,40})*', req.round_name)
-        self.round = (re.sub(r'(?:-\d{4}-\d{2}-\d{2}|-(?=[0-9a-f]*\d)[0-9a-f]{7,40})+$', '', rnd[1]), int(rnd[2])) if rnd else None
-        self.review = bool(rnd and (req.role == 'review' or not req.role and re.search(r'\bexactly (CLEAN|NO BUGS)\b', brief)))
+        self.round = round_of(req.round_name)
+        self.review = bool(self.round and (req.role == 'review' or not req.role and re.search(r'\bexactly (CLEAN|NO BUGS)\b', brief)))
         # a post's review: a gate review of a named draft whose brief asks for no code verdict (a small review's pr-body.review.out comes with one)
         self.post_review = self.review and bool(reviewed_drafts(brief)) and not re.search(r'\b(NO BUGS|MERGE AS IS)\b', own_brief)
         self.drafter = 'thread-context.md' in brief  # it reads the thread record
