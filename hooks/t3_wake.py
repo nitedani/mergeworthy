@@ -128,9 +128,11 @@ Hold = collections.namedtuple('Hold', 'run upto resends resent_at tid')
 
 def read_hold(path, tid):
     """The Hold at path for thread tid; its run is '' without one or when it is held for a thread the folder was bound to before."""
-    fields = steward.read_stripped(path).split() or ['']
-    run, upto, resends, resent_at, owner = fields + ['0', '0', '0', tid][len(fields) - 1:]  # a hold written before the last three fields keeps working
-    return Hold(run, upto, int(resends), resent_at, tid) if owner == tid else Hold('', 0, 0, 0, tid)
+    fields = steward.read_stripped(path).split()
+    if fields[4:] != [tid]:
+        return Hold('', 0, 0, 0, tid)
+    run, upto, resends, resent_at, _ = fields
+    return Hold(run, int(upto), int(resends), int(resent_at), tid)
 
 
 def write(path, text):
@@ -214,7 +216,7 @@ def run_pass(wd, hold, t3, missing_twice, worked, fail, unbound):
         if outcome == 'pending':
             return True, hold._replace(upto=start + len(data))
         if outcome == 'started':  # the session read events.log up to upto when that run started
-            write(cursor, str(max(start, int(hold.upto))))
+            write(cursor, str(max(start, hold.upto)))
             start, data = unsent(wd)
             worked(f"t3 wake {tid}")
             hold = hold._replace(run='', resends=0)
