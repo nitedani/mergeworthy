@@ -13,15 +13,17 @@ SEND_TIMEOUT = 60  # seconds a `t3 thread send` gets before it is stopped and T3
 
 
 class View:
-    """What T3's database says of the thread now, over one connection: a question is asked when it is read, started and queued,
+    """What T3's database says of the thread now, over one connection: a question is asked when it is read, queued,
     which a pass reads again, only the first time. One it can't answer gives the default beside it."""
     def __init__(self, c, tid, run, head):
         self._c, self._tid, self._run, self._head = c, tid, run, head
 
-    @functools.cached_property
-    def started(self):
-        """True once T3 started the held run, False while it can still start, None when it ended without starting, is gone or can't be read."""
-        return _answer(self._c, lambda c: steward._started(c, self._run), None)
+    @property
+    def outcome(self):
+        """What became of the held run: 'pending' while it can still start, 'started' once T3 started it, 'ended' when it ended without
+        starting, is gone or can't be read."""
+        started = _answer(self._c, lambda c: steward._started(c, self._run), None)
+        return {False: 'pending', True: 'started', None: 'ended'}[started]
 
     @functools.cached_property
     def queued(self):
@@ -126,9 +128,11 @@ Hold = collections.namedtuple('Hold', 'run upto resends resent_at tid')
 
 def read_hold(path, tid):
     """The Hold at path for thread tid; its run is '' without one or when it is held for a thread the folder was bound to before."""
-    fields = steward.read_stripped(path).split() or ['']
-    run, upto, resends, resent_at, owner = fields + ['0', '0', '0', tid][len(fields) - 1:]  # a hold written before the last three fields keeps working
-    return Hold(run, upto, int(resends), resent_at, tid) if owner == tid else Hold('', 0, 0, 0, tid)
+    fields = steward.read_stripped(path).split()
+    if fields[4:] != [tid]:
+        return Hold('', 0, 0, 0, tid)
+    run, upto, resends, resent_at, _ = fields
+    return Hold(run, int(upto), int(resends), int(resent_at), tid)
 
 
 def write(path, text):
@@ -137,8 +141,12 @@ def write(path, text):
     os.replace(path + '.tmp', path)
 
 
-def write_hold(path, hold):
-    write(path, ' '.join(map(str, hold)))
+def save_hold(path, hold):
+    """Keep hold at path, or nothing once it holds no run."""
+    if hold.run:
+        write(path, ' '.join(map(str, hold)))
+    else:
+        os.remove(path)
 
 
 def waits(at, n):
@@ -162,9 +170,9 @@ def unsent(wd):
     return start, data[:data.rfind(b'\n') + 1]  # a line still being written goes with the next pass
 
 
-def reviews_due(wd, view):
+def reviews_due(wd, view, quiet):
     """The MAINTAINER REVIEW lines still unsorted 30 minutes after their time, once they are due again (t3-wake.resent); none in a steward's dir."""
-    late = [] if steward.quiet(wd) else [l for l, _, at in steward.unsorted(wd, 1800) if time.time() - at < 60 * 86400]
+    late = [] if quiet else [l for l, _, at in steward.unsorted(wd, 1800) if time.time() - at < 60 * 86400]
     resent = os.path.join(wd, 't3-wake.resent')
     if not late:
         with contextlib.suppress(FileNotFoundError): os.remove(resent)
@@ -187,58 +195,64 @@ def deliver(wd, tid, t3, missing_twice, worked, fail, unbound):
     """One pass to T3 thread tid ('' for none), with t3 the path of its command line: True while it still owes the thread something, so the
     watcher must not retire. It calls worked(call), fail(call, error) and unbound(its WATCH ERROR line) as each happens: the run of a resend
     reads in events.log why it was sent again."""
-    cursor, held, resent = (os.path.join(wd, f't3-wake.{x}') for x in ('cursor', 'held', 'resent'))
     if not tid:
         return False
-    backoff = False
+    path = os.path.join(wd, 't3-wake.held')
+    held = read_hold(path, tid)
+    owed, hold = run_pass(wd, held, t3, missing_twice, worked, fail, unbound)
+    if hold != held:
+        save_hold(path, hold)
+    return owed
+
+
+def run_pass(wd, hold, t3, missing_twice, worked, fail, unbound):
+    """deliver()'s pass, with hold the thread's wake held so far: (True while it still owes the thread something, the Hold to keep)."""
+    tid, cursor, resent = hold.tid, os.path.join(wd, 't3-wake.cursor'), os.path.join(wd, 't3-wake.resent')
     start, data = unsent(wd)
-    hold = read_hold(held, tid)
     head = f"Watcher events in {wd}/events.log (mergeworthy:reply):\n"
+    backoff = False
     with thread_view(tid, hold.run, head) as view:
-        if hold.run:
-            if view.started is False:
-                write_hold(held, hold._replace(upto=start + len(data)))
-                return True
-            backoff = not view.started and hold.resends > 0 and waits(hold.resent_at, hold.resends)
+        outcome = view.outcome if hold.run else None
+        if outcome == 'pending':
+            return True, hold._replace(upto=start + len(data))
+        if outcome == 'started':  # the session read events.log up to upto when that run started
+            write(cursor, str(max(start, hold.upto)))
+            start, data = unsent(wd)
+            worked(f"t3 wake {tid}")
+            hold = hold._replace(run='', resends=0)
+        if outcome == 'ended':
+            backoff = hold.resends > 0 and waits(hold.resent_at, hold.resends)
             if not backoff:
-                os.remove(held)
-            if view.started:  # the session read events.log up to upto when that run started
-                with open(cursor, 'w') as f:
-                    f.write(f"{max(start, int(hold.upto))}\n")
-                start, data = unsent(wd)
-                worked(f"t3 wake {tid}")
-                hold = hold._replace(resends=0)
-            elif not backoff:
                 fail(f"t3 wake {tid}", f"run {hold.run} ended without starting")
-                hold = hold._replace(resends=hold.resends + 1, resent_at=int(time.time()))
+                hold = hold._replace(run='', resends=hold.resends + 1, resent_at=int(time.time()))
         end = start + len(data)
-        lines = [l for l in data.decode(errors='replace').splitlines() if (WAKES if steward.quiet(wd) else EVENT).match(l)]
-        late = [l for l in reviews_due(wd, view) if l not in lines]
+        quiet = steward.quiet(wd)
+        lines = [l for l in data.decode(errors='replace').splitlines() if (WAKES if quiet else EVENT).match(l)]
+        late = [l for l in reviews_due(wd, view, quiet) if l not in lines]
         action = decide(view, lines, late, backoff)
         if action == 'queued':
-            write_hold(held, hold._replace(run=view.queued, upto=end))
-    if action in ('queued', 'wait'):
-        return True
+            return True, hold._replace(run=view.queued, upto=end)
+    if action == 'wait':
+        return True, hold
     if action == 'park':
-        return False
+        return False, hold
     if action == 'send':
         msg = head + '\n'.join(lines + (['Unsorted after 30 minutes (mergeworthy:rules step 6):'] + late if late else []))
-        outcome, detail = send(t3, tid, msg)
-        deleted, call = outcome == 'deleted', f"t3 thread send {tid}"
-        if deleted or outcome == 'no tool' and missing_twice:
+        result, detail = send(t3, tid, msg)
+        deleted, call = result == 'deleted', f"t3 thread send {tid}"
+        if deleted or result == 'no tool' and missing_twice:
             unbound(f"WATCH ERROR {call}: {detail[:200]}; the watcher no longer sends to T3, events.log keeps every event")
             unbind(wd, tid, deleted)
-            return False
-        if outcome not in ('sent', 'accepted'):
+            return False, hold
+        if result not in ('sent', 'accepted'):
             fail(call, detail[:200])
-            return True
+            return True, hold
         worked(call)
         if late:
             _, _, n = steward.read_stripped(resent).partition(' ')
             write(resent, f"{int(time.time())} {int(n or 0) + 1}")
-        if outcome == 'sent':  # a run can still fail before it starts, and the session reads nothing then
-            write_hold(held, hold._replace(run=detail, upto=end))
-            return True
+        if result == 'sent':  # a run can still fail before it starts, and the session reads nothing then
+            return True, hold._replace(run=detail, upto=end)
     if steward.read_stripped(cursor) != str(end):
         write(cursor, str(end))
-    return False
+    return False, hold

@@ -73,17 +73,16 @@ EOF
 )
 check "a wake still queued that no t3-wake.held names (a crash after the send) is held, not sent again" "False t3-wake.cursor='0\n' t3-wake.held='q1 14 0 0 thr\n' []" "$got"
 
-for held in 'old 7' 'old 7 2 1799999000' 'old 7 2 1799999000 thr' 'old 7 2 1799999000 other'; do
+for held in 'old 7 2 1799999000 thr' 'old 7 2 1799999000 other'; do
   got="$(HELD=$held py <<'EOF'
 run('old', 'starting'); log('### e1\n### e2\n'); put('t3-wake.held', os.environ['HELD'] + '\n'); print(wake(), files(), len(sent()))
 EOF
 )"
   case $held in
-    'old 7') want="False t3-wake.cursor='0\n' t3-wake.held='old 14 0 0 thr\n' 0" ;;
     *other) want="False t3-wake.cursor='0\n' t3-wake.held='r1 14 0 0 thr\n' 1" ;;
     *) want="False t3-wake.cursor='0\n' t3-wake.held='old 14 2 1799999000 thr\n' 0" ;;
   esac
-  check "t3-wake.held '$held': each layout is read, and a hold for another thread is no hold" "$want" "$got"
+  check "t3-wake.held '$held': a hold keeps its count, and one for another thread is no hold" "$want" "$got"
 done
 
 got=$(py <<'EOF'
