@@ -21,9 +21,8 @@ class View:
     @property
     def outcome(self):
         """What became of the held run: 'pending' while it can still start, 'started' once T3 started it, 'ended' when it ended without
-        starting, is gone or can't be read."""
-        started = _answer(self._c, lambda c: steward._started(c, self._run), None)
-        return {False: 'pending', True: 'started', None: 'ended'}[started]
+        starting or is gone, 'unknown' while T3's database can't be read."""
+        return _answer(self._c, lambda c: {False: 'pending', True: 'started', None: 'ended'}[steward._started(c, self._run)], 'unknown')
 
     @functools.cached_property
     def queued(self):
@@ -213,6 +212,8 @@ def run_pass(wd, hold, t3, missing_twice, worked, fail, unbound):
     backoff = False
     with thread_view(tid, hold.run, head) as view:
         outcome = view.outcome if hold.run else None
+        if outcome == 'unknown':
+            return True, hold
         if outcome == 'pending':
             return True, hold._replace(upto=start + len(data))
         if outcome == 'started':  # the session read events.log up to upto when that run started

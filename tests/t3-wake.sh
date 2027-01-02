@@ -86,6 +86,16 @@ EOF
 done
 
 got=$(py <<'EOF'
+log('### e1\n'); wake(); became('r1', 'failed'); log('### e2\n')
+c.execute('begin exclusive'); print(wake(), files(), repr(out.getvalue())); c.execute('commit')
+print(wake(), len(sent()))
+EOF
+)
+check "while T3's database is locked, a pass keeps the open wake as it is and owes its events; the next one that can read it sends them again" \
+"False t3-wake.cursor='0\n' t3-wake.held='r1 7 0 0 thr\n' ''
+False 2" "$got"
+
+got=$(py <<'EOF'
 settle(); run('stop', 'interrupted'); log('### PR CHANGED o/r#5: open -> merged\n'); print(wake(), files(), len(sent()))
 log('### o/r#5 comment 1 by bob\n'); print(wake(), files(), len(sent()))
 EOF
