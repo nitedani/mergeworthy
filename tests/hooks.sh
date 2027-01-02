@@ -50,6 +50,7 @@ f="$FX/$(printf '%s' "$2" | tr '/?&=' '____')"
 for a in "$@"; do case "$a" in o=*|id=*) [ -f "${f}_${a#*=}" ] && f="${f}_${a#*=}";; esac; done  # graphql: $FX/graphql_<owner> or $FX/graphql_<node id> answers for it
 # GH_STUB_403=1 rate-limits every call, GH_STUB_403=<path> that path's; `gh api rate_limit` answers, as GitHub's doesn't count
 [ -n "$GH_STUB_403" ] && [ "$2" != rate_limit ] && { [ "$GH_STUB_403" = 1 ] || [ "$GH_STUB_403" = "$2" ]; } && { echo 'gh: API rate limit exceeded for user ID 1. (HTTP 403)' >&2; exit 1; }
+case "$*" in *states:MERGED,last:20*) f="$FX/bot_reviews"; [ -f "$f" ] || [ -f "$f.err" ] || { echo '{"data":{"repository":{"defaultBranchRef":{"name":"main"},"pullRequests":{"nodes":[]},"pullRequest":{"baseRefName":"main","reviews":{"nodes":[]}},"object":{"checkSuites":{"nodes":[]}}}}}'; exit; };; esac  # check_bot_review's read: $FX/bot_reviews, else a repo with no bot
 [ -f "$f.hang" ] && exec sleep 30  # $FX/<path>.hang: gh hangs past the caller's timeout
 [ -f "$f" ] || [ ! -f "$f.err" ] || { cat "$f.err" >&2; exit 1; }  # $FX/<path>.err, with no $FX/<path>: gh fails, printing it
 [ -f "$f" ] || { printf '{"message":"Not Found","status":"404"}'; echo 'gh: Not Found (HTTP 404)' >&2; exit 1; }  # gh prints the error's JSON body too
@@ -3979,6 +3980,38 @@ check "a fork's checkout at the PR's head passes a bare gh pr ready N, read as g
 git -C "$G2" remote remove origin
 check "BLOCK: GH_REPO=o/r gh pr ready N from another checkout reads the PR with GH_REPO, and the retry names its URL" "2 1 1" \
   "$(GH_STUB_ENV="$T/rdy.env" rdy 'GH_REPO=o/r gh pr ready 5' "$GO") $(grep -cx 'pr view GH_REPO=o/r' "$T/rdy.env") $(grep -c 'cd <its checkout> && gh pr ready https://github.com/o/r/pull/5`' "$T/err")"
+# gh pr ready waits for the repo's review bot to review the head: a review with a body or an approval, or CodeRabbit's success check run (merging step 2)
+prhead "$G2" "$FX/pr_view_5" https://github.com/o/r/pull/5
+botr() { # <account type of a merged PR's reviewer> <review on #5: head|approval|old|reply|none> <its app's check run there: conclusion|IN_PROGRESS|none> [merged PRs of 4 with its review: 2] [login: coderabbitai] [how many of the others have only its success check: 0] [#5's base: main, the default branch]: gh pr ready 5
+  python3 -c 'import json, sys
+kind, review, run, head, of4, login, clean, base = sys.argv[1:]
+by = {"__typename": kind, "login": login}
+given = lambda body, oid=head, state="COMMENTED": [{"body": body, "state": state, "commit": {"oid": oid}}]
+reviews = {"head": given("1 finding"), "approval": given("", state="APPROVED"), "old": given("1 finding", "0" * 40), "reply": given(""), "none": []}[review]
+runs = [] if run == "none" else [{"status": "IN_PROGRESS", "conclusion": None, "title": None}] if run == "IN_PROGRESS" else [{"status": "COMPLETED", "conclusion": run, "title": "Review title"}]
+print(json.dumps({"data": {"repository": {"defaultBranchRef": {"name": "main"}, "pullRequests": {"nodes": [{"reviews": {"nodes": [{"author": None}] + [{"author": by}] * 2 * (i < int(of4))},
+    "commits": {"nodes": [{"commit": {"checkSuites": {"nodes": [{"app": {"slug": login}, "conclusion": "SUCCESS" if 0 <= i - int(of4) < int(clean) else "NEUTRAL"}]}}}]}} for i in range(4)]},
+  "pullRequest": {"baseRefName": base, "reviews": {"nodes": [{**r, "author": by} for r in reviews]}},
+  "object": {"checkSuites": {"nodes": [{"app": {"slug": "github-actions"}, "checkRuns": {"nodes": [{"status": "COMPLETED", "conclusion": "SUCCESS", "title": None}]}}, {"app": {"slug": login}, "checkRuns": {"nodes": runs}}]}}}}}))' "$1" "$2" "$3" "$H" "${4:-2}" "${5:-coderabbitai}" "${6:-0}" "${7:-main}" > "$FX/bot_reviews"
+  rdy 'gh pr ready 5 -R o/r' "$G2"; }
+refusal() { grep -c "o/r's review bot coderabbitai hasn't reviewed o/r#5's head ${H:0:10} (its check run there: $1).*\`@coderabbitai full review\`" "$T/err"; }
+check "BLOCK: gh pr ready while the repo's review bot has no review of the head (none, one of an older head, only a thread reply), naming the bot, the head and what to comment" "2 1 2 1 2 1" \
+  "$(botr Bot none none) $(refusal 'none yet') $(botr Bot old none) $(refusal 'none yet') $(botr Bot reply none) $(refusal 'none yet')"
+check "BLOCK: its check run on the head being neutral, skipped, cancelled or still running, naming that state" "2 1 2 1 2 1 2 1" \
+  "$(botr Bot none NEUTRAL) $(refusal 'neutral, Review title') $(botr Bot none SKIPPED) $(refusal 'skipped, Review title') $(botr Bot none CANCELLED) $(refusal 'cancelled, Review title') $(botr Bot none IN_PROGRESS) $(refusal in_progress)"
+check "the bot's review of the head passes, and so does its success check run alone (a review that found nothing)" "0 0" "$(botr Bot head none) $(botr Bot none SUCCESS)"
+check "the bot's approval of the head passes with no body" 0 "$(botr Bot approval none 2 otherbot)"
+check "a bot that reviewed 1 of 4 merged PRs is not the repo's review bot: passes with no review of the head; BLOCK: one that reviewed 2 of 4, another than CodeRabbit asked for by name" "0 2 1 0" \
+  "$(botr Bot none none 1) $(botr Bot none none 2 otherbot) $(grep -c "review bot otherbot hasn't reviewed.*by asking otherbot for a review of that head" "$T/err") $(grep -c 'full review' "$T/err")"
+check "BLOCK: CodeRabbit with its review on 1 of 4 merged PRs and only its success check on another reviewed half of them" "2 1" "$(botr Bot none none 1 coderabbitai 1) $(refusal 'none yet')"
+check "another app's success checks are no review: with 1 review and success checks on the other 3 merged PRs it is no review bot; BLOCK: with reviews on 2 and a success check on the head" "0 2 1" \
+  "$(botr Bot none none 1 otherbot 3) $(botr Bot none SUCCESS 2 otherbot) $(grep -c "review bot otherbot hasn't reviewed o/r#5's head ${H:0:10}: ask" "$T/err")"
+check "a PR onto another branch than the default one, which CodeRabbit skips, passes with no bot review" 0 "$(botr Bot none SKIPPED 4 coderabbitai 0 stack-base)"
+: > "$T/rdy.args"
+check "a repo whose merged PRs only people reviewed passes, with one read for it" "0 1" "$(botr User none none) $(grep -c '^api graphql' "$T/rdy.args")"
+rm "$FX/bot_reviews"; echo 'gh: API rate limit exceeded for user ID 1. (HTTP 403)' > "$FX/bot_reviews.err"
+check "BLOCK: gh failing to read the reviews, asking to retry" "2 1" "$(rdy 'gh pr ready 5 -R o/r' "$G2") $(grep -c "couldn't read the reviews of o/r#5.*retry once gh answers" "$T/err")"
+rm "$FX/bot_reviews.err"
 rm "$FX/pr_view_5"
 check "BLOCK: a PR gh can't read, asking to retry" "2 1" "$(GH_STUB_403=1 rdy 'gh pr ready 5 -R o/r' "$G2") $(grep -c "couldn't read the head this command makes ready.*retry once gh answers" "$T/err")"
 check "BLOCK: a number gh finds no PR for, saying to check the repository and number" "2 1 0" "$(rdy 'gh pr ready 1 -R o/r' "$G2") $(grep -c "finds no PR (no pull requests found.*name no PR this account can see, so check them" "$T/err") $(grep -c 'retry once' "$T/err")"
