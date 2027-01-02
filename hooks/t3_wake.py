@@ -34,6 +34,11 @@ class View:
             "from orchestration_v2_projection_runs r where r.run_id = ?", (self._run,)).fetchone(), None)
         return ' '.join(r[0].split())[:200] if r else 'T3 gives no reason'
 
+    def started_since(self, at):
+        """True once a run of the thread started after at (UTC, ISO)."""
+        return bool(_answer(self._c, lambda c: c.execute("select 1 from orchestration_v2_projection_runs where thread_id = ? and json_extract(payload_json, '$.startedAt') > ? limit 1",
+                                                         (self._tid, at)).fetchone(), None))
+
     @functools.cached_property
     def queued(self):
         """The run still queued for a message starting with head, or None."""
@@ -239,6 +244,8 @@ def run_pass(wd, hold, t3, missing_twice, worked, fail, emit, unbound):
         if outcome == 'ended':
             hold = hold._replace(run='', failures=hold.failures + 1, since=hold.since or iso(time.time()), reason=view.reason)
             emit(f"note: t3 wake {tid} failed {hold.failures} times since {hold.since}: {hold.reason}")  # no WATCH ERROR: a resend would carry it
+        if hold.failures and view.started_since(hold.since):  # not a wake's own run, none of which started: the thread works again
+            hold = Hold('', 0, 0, 0, tid)
         backoff = hold.failures > 1 and waits(hold.resent_at, hold.failures - 1)
         end = start + len(data)
         quiet = steward.quiet(wd)

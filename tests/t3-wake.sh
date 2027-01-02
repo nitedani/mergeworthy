@@ -131,6 +131,16 @@ note: t3 wake thr failed 3 times since 2027-01-15T08:00:00Z: no such model
 4 {'Watcher events in <wd>/events.log (mergeworthy:reply):\\n### e1'} []" "$got"
 
 got=$(py <<'EOF'
+log('### e1\n'); run('before', 'completed', startedAt=m.iso(NOW - 60)); put('t3-wake.held', f'- 7 6 {NOW} thr {m.iso(NOW)} no such model\n')
+later(60); print(wake(), files(), len(sent()))
+run('person', 'running', 200, startedAt=m.iso(NOW + 61)); later(10); print(wake(), files(), sent())
+EOF
+)
+check "a run of the thread that started since its wakes began to fail ends the wait and the count, and the waiting events go on that pass; one that started before doesn't" \
+"False t3-wake.cursor='0\n' t3-wake.held='- 7 6 1800000000 thr 2027-01-15T08:00:00Z no such model\n' 0
+False t3-wake.cursor='0\n' t3-wake.held='r1 7 0 0 thr\n' ['Watcher events in <wd>/events.log (mergeworthy:reply):\n### e1']" "$got"
+
+got=$(py <<'EOF'
 settle(); run('stop', 'interrupted'); log('### PR CHANGED o/r#5: open -> merged\n'); print(wake(), files(), len(sent()))
 log('### o/r#5 comment 1 by bob\n'); print(wake(), files(), len(sent()))
 EOF
