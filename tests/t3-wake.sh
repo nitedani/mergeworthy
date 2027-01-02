@@ -32,7 +32,7 @@ NOW = 1800000000; os.environ['NOW'] = str(NOW); time.time = lambda: int(os.envir
 with contextlib.suppress(FileNotFoundError): os.remove(DB)
 c = sqlite3.connect(DB, isolation_level=None)
 for table, columns in {'runs': 'run_id, thread_id, status, payload_json', 'messages': 'message_id, thread_id, role, created_at, payload_json', 'threads': 'thread_id, archived_at, deleted_at, payload_json',
-                       'subagents': 'subagent_id, thread_id, child_thread_id, status', 'provider_threads': 'thread_id, payload_json'}.items():
+                       'subagents': 'subagent_id, thread_id, child_thread_id, status', 'provider_threads': 'thread_id, payload_json', 'turn_items': 'run_id, ordinal, type, status, payload_json'}.items():
     c.execute(f'create table orchestration_v2_projection_{table} ({columns})')
 c.execute("insert into orchestration_v2_projection_threads values ('thr', null, null, '{}')")
 out = io.StringIO()
@@ -41,7 +41,9 @@ def put(name, text): open(os.path.join(m.HERE, name), 'w').write(text)
 def log(text): open(os.path.join(m.HERE, 'events.log'), 'a').write(text)
 def run(rid, status, ordinal=1, **payload): c.execute('insert into orchestration_v2_projection_runs values (?, ?, ?, ?)', (rid, 'thr', status, json.dumps({'ordinal': ordinal, **payload})))
 def became(rid, status, **payload): c.execute('update orchestration_v2_projection_runs set status = ?, payload_json = json_patch(payload_json, ?) where run_id = ?', (status, json.dumps(payload), rid))
-def settle(): c.execute("update orchestration_v2_projection_threads set payload_json = ?", (json.dumps({'settledOverride': 'settled'}),))
+def failed(rid, message):  # as T3 ends a run whose provider session didn't open
+    became(rid, 'failed'); c.execute("insert into orchestration_v2_projection_turn_items values (?, 2, 'error', 'failed', ?)", (rid, json.dumps({'failure': {'class': 'provider_error', 'message': message}})))
+def settle(how='settled'): c.execute("update orchestration_v2_projection_threads set payload_json = ?", (json.dumps({'settledOverride': how}),))
 def later(seconds): os.environ['NOW'] = str(time.time() + seconds)
 def wake():
     with contextlib.redirect_stdout(out): return m.wake_thread()
@@ -96,6 +98,25 @@ check "while T3's database is locked, a pass keeps the open wake as it is and ow
 False 2" "$got"
 
 got=$(py <<'EOF'
+def step(): print(wake(), files(), len(sent()))
+log('### e1\n'); wake(); failed('r1', 'The agent did not accept\nthe model "x".'); later(16); step()
+became('r2', 'cancelled'); later(16); step()
+later(3600); open(REFUSE, 'w').write('T3 is restarting'); step(); os.remove(REFUSE)
+run('stop', 'interrupted', 200); step(); became('stop', 'completed')
+settle(); step(); settle(None); step()
+became('r3', 'running', startedAt='now'); step()
+EOF
+)
+check "a wake that ended without starting is recorded on the next pass with T3's reason, else its run's status; the count, its start and the reason stay through a refused send, a stop and a settle, until a run starts" \
+"False t3-wake.cursor='0\n' t3-wake.held='r2 7 1 1800000016 thr 2027-01-15T08:00:16Z The agent did not accept the model \"x\".\n' 2
+False t3-wake.cursor='0\n' t3-wake.held='- 7 2 1800000016 thr 2027-01-15T08:00:16Z run cancelled\n' 2
+False t3-wake.cursor='0\n' t3-wake.held='- 7 2 1800000016 thr 2027-01-15T08:00:16Z run cancelled\n' 2
+False t3-wake.cursor='0\n' t3-wake.held='- 7 2 1800000016 thr 2027-01-15T08:00:16Z run cancelled\n' 2
+True t3-wake.cursor='0\n' t3-wake.held='- 7 2 1800000016 thr 2027-01-15T08:00:16Z run cancelled\n' 2
+False t3-wake.cursor='0\n' t3-wake.held='r3 7 2 1800003632 thr 2027-01-15T08:00:16Z run cancelled\n' 3
+True t3-wake.cursor='7\n' 3" "$got"
+
+got=$(py <<'EOF'
 settle(); run('stop', 'interrupted'); log('### PR CHANGED o/r#5: open -> merged\n'); print(wake(), files(), len(sent()))
 log('### o/r#5 comment 1 by bob\n'); print(wake(), files(), len(sent()))
 EOF
@@ -112,9 +133,9 @@ later(1); print(wake(), files(), sent(), failing()); print(out.getvalue(), end='
 EOF
 )
 check "an unsorted review waits while the last wake's back-off runs, then goes alone, under its own line" \
-"False t3-wake.cursor='71\n' t3-wake.held='old 71 1 1800000000 thr\n' 0 []
-False t3-wake.cursor='71\n' t3-wake.held='r1 71 2 1800003600 thr\n' t3-wake.resent='1800003600 1\n' ['Watcher events in <wd>/events.log (mergeworthy:reply):\nUnsorted after 30 minutes (mergeworthy:rules step 6):\n### MAINTAINER REVIEW o/r#5: abcdef1 by carol  at 2027-01-15T07:20:00Z'] ['t3 wake thr']
-note: t3 wake thr failed: run old ended without starting" "$got"
+"False t3-wake.cursor='71\n' t3-wake.held='- 71 2 1800000000 thr 2027-01-15T08:59:59Z run failed\n' 0 ['t3 wake thr']
+False t3-wake.cursor='71\n' t3-wake.held='r1 71 2 1800003600 thr 2027-01-15T08:59:59Z run failed\n' t3-wake.resent='1800003600 1\n' ['Watcher events in <wd>/events.log (mergeworthy:reply):\nUnsorted after 30 minutes (mergeworthy:rules step 6):\n### MAINTAINER REVIEW o/r#5: abcdef1 by carol  at 2027-01-15T07:20:00Z'] ['t3 wake thr']
+note: t3 wake thr failed: run failed" "$got"
 
 got=$(py <<'EOF'
 put('t3', f'#!/bin/sh\ncp {m.HERE}/events.log {m.HERE}/at-send; exec {T3} "$@"\n'); os.chmod(f'{m.HERE}/t3', 0o755); put('t3-thread', f'thr\n{m.HERE}/t3\n')
@@ -125,16 +146,16 @@ EOF
 )
 check "a wake whose run ended without starting is reported before it is sent again, so the run that reads events.log sees why" \
 "### e1
-note: t3 wake thr failed: run old ended without starting" "$got"
+note: t3 wake thr failed: run failed" "$got"
 
 got=$(py <<'EOF'
 settle(); run('old', 'failed'); log('### closed\n'); put('t3-wake.held', f'old 11 1 {NOW} thr\n'); print(wake(), files(), len(sent()))
 log('### o/r#5 comment 1 by bob\n'); print(wake(), files(), len(sent()))
 EOF
 )
-check "during a back-off, a settled thread still lets the watcher retire (True) while no person's line waits; with one it waits (False); the hold stays" \
-"True t3-wake.cursor='0\n' t3-wake.held='old 11 1 1800000000 thr\n' 0
-False t3-wake.cursor='0\n' t3-wake.held='old 11 1 1800000000 thr\n' 0" "$got"
+check "during a back-off, a settled thread still lets the watcher retire (True) while no person's line waits; with one it waits (False); the failure stays recorded" \
+"True t3-wake.cursor='0\n' t3-wake.held='- 11 2 1800000000 thr 2027-01-15T08:00:00Z run failed\n' 0
+False t3-wake.cursor='0\n' t3-wake.held='- 11 2 1800000000 thr 2027-01-15T08:00:00Z run failed\n' 0" "$got"
 
 got=$(py <<'EOF'
 bound = lambda: os.path.exists(os.path.join(m.HERE, 't3-thread'))

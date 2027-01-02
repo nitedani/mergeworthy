@@ -3,6 +3,7 @@
 wake_thread runs and reports. What depends on T3's database and command line is in View and send(); decide() orders the reasons not to send."""
 import collections, contextlib, functools, os, re, subprocess, time
 import steward
+from gh_common import iso
 from t3_tasks import _answer, _db, _state
 
 EVENT = re.compile(r'###|WATCH ERROR')  # the lines gh-watch-start's Monitor delivers
@@ -23,6 +24,15 @@ class View:
         """What became of the held run: 'pending' while it can still start, 'started' once T3 started it, 'ended' when it ended without
         starting or is gone, 'unknown' while T3's database can't be read."""
         return _answer(self._c, lambda c: {False: 'pending', True: 'started', None: 'ended'}[steward._started(c, self._run)], 'unknown')
+
+    @property
+    def reason(self):
+        """Why the held run ended without starting, on one line: T3's message on its error, else its status."""
+        r = _answer(self._c, lambda c: c.execute(
+            "select coalesce((select json_extract(payload_json, '$.failure.message') from orchestration_v2_projection_turn_items "
+            "where run_id = r.run_id and type = 'error' and status = 'failed' order by ordinal desc limit 1), 'run ' || r.status) "
+            "from orchestration_v2_projection_runs r where r.run_id = ?", (self._run,)).fetchone(), None)
+        return ' '.join(r[0].split())[:200] if r else 'T3 gives no reason'
 
     @functools.cached_property
     def queued(self):
@@ -120,18 +130,19 @@ def send(t3, tid, msg):
     return ('sent', run) if run else ('accepted', None)
 
 
-# <wd>/t3-wake.held: the wake whose run hasn't been seen to start, how far the events it will read go, how many times in a row a wake was
-# sent again and when last, and the thread
-Hold = collections.namedtuple('Hold', 'run upto resends resent_at tid')
+# <wd>/t3-wake.held: the run of the wake in flight ('-' once it ended without starting), how far the events it will read go, how many wakes in
+# a row ended that way, when one was last sent again, and the thread; then, since the first of them, when that was and T3's reason for the last
+Hold = collections.namedtuple('Hold', 'run upto failures resent_at tid since reason', defaults=('', ''))
 
 
 def read_hold(path, tid):
-    """The Hold at path for thread tid; its run is '' without one or when it is held for a thread the folder was bound to before."""
-    fields = steward.read_stripped(path).split()
-    if fields[4:] != [tid]:
+    """The Hold at path for thread tid, its run '' when no wake is in flight; an empty one without a file or when that is for a thread the
+    folder was bound to before."""
+    fields = steward.read_stripped(path).split(maxsplit=6)
+    if fields[4:5] != [tid]:
         return Hold('', 0, 0, 0, tid)
-    run, upto, resends, resent_at, _ = fields
-    return Hold(run, int(upto), int(resends), int(resent_at), tid)
+    run, upto, failures, resent_at, _, *failure = fields
+    return Hold(run if run != '-' else '', int(upto), int(failures), int(resent_at), tid, *failure)
 
 
 def write(path, text):
@@ -141,9 +152,9 @@ def write(path, text):
 
 
 def save_hold(path, hold):
-    """Keep hold at path, or nothing once it holds no run."""
-    if hold.run:
-        write(path, ' '.join(map(str, hold)))
+    """Keep hold at path, or nothing once it holds neither a run nor a failure."""
+    if hold.run or hold.failures:
+        write(path, ' '.join(map(str, hold._replace(run=hold.run or '-'))).rstrip())
     else:
         os.remove(path)
 
@@ -205,11 +216,11 @@ def deliver(wd, tid, t3, missing_twice, worked, fail, unbound):
 
 
 def run_pass(wd, hold, t3, missing_twice, worked, fail, unbound):
-    """deliver()'s pass, with hold the thread's wake held so far: (True while it still owes the thread something, the Hold to keep)."""
+    """deliver()'s pass, with hold the thread's wake held so far: (True while it still owes the thread something, the Hold to keep). The
+    first wake after one that ended without starting goes at once, the next ones by waits()."""
     tid, cursor, resent = hold.tid, os.path.join(wd, 't3-wake.cursor'), os.path.join(wd, 't3-wake.resent')
     start, data = unsent(wd)
     head = f"Watcher events in {wd}/events.log (mergeworthy:reply):\n"
-    backoff = False
     with thread_view(tid, hold.run, head) as view:
         outcome = view.outcome if hold.run else None
         if outcome == 'unknown':
@@ -220,12 +231,12 @@ def run_pass(wd, hold, t3, missing_twice, worked, fail, unbound):
             write(cursor, str(max(start, hold.upto)))
             start, data = unsent(wd)
             worked(f"t3 wake {tid}")
-            hold = hold._replace(run='', resends=0)
+            hold = Hold('', 0, 0, 0, tid)
         if outcome == 'ended':
-            backoff = hold.resends > 0 and waits(hold.resent_at, hold.resends)
-            if not backoff:
-                fail(f"t3 wake {tid}", f"run {hold.run} ended without starting")
-                hold = hold._replace(run='', resends=hold.resends + 1, resent_at=int(time.time()))
+            reason = view.reason
+            fail(f"t3 wake {tid}", reason)
+            hold = hold._replace(run='', failures=hold.failures + 1, since=hold.since or iso(time.time()), reason=reason)
+        backoff = hold.failures > 1 and waits(hold.resent_at, hold.failures - 1)
         end = start + len(data)
         quiet = steward.quiet(wd)
         lines = [l for l in data.decode(errors='replace').splitlines() if (WAKES if quiet else EVENT).match(l)]
@@ -253,7 +264,7 @@ def run_pass(wd, hold, t3, missing_twice, worked, fail, unbound):
             _, _, n = steward.read_stripped(resent).partition(' ')
             write(resent, f"{int(time.time())} {int(n or 0) + 1}")
         if result == 'sent':  # a run can still fail before it starts, and the session reads nothing then
-            return True, hold._replace(run=detail, upto=end)
+            return True, hold._replace(run=detail, upto=end, resent_at=int(time.time()) if hold.failures else 0)
     if steward.read_stripped(cursor) != str(end):
         write(cursor, str(end))
     return False, hold
