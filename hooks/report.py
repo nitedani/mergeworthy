@@ -190,16 +190,39 @@ def asserted(sentence, i):
     return not any(rx.search(where[k]) for k, rx in TAKE_BACK.items())
 
 
-DONE = r"\b(?:(?:is|are|all|work's|it's) (?:done|finished|complete)\b|ready (?:for review|to merge)|kész\b|elkészült|befejeztem)"
+DONE = (r"\b(?:(?:is|are|all|work's|it's) (?:done|finished|complete)\b(?!\s+(?:locally|on this machine)\b)|ready (?:for review|to merge)|"
+        r"kész\b|elkészült|befejeztem)")
 LINK = r'https://(github\.com|gitlab\.[\w.]+)/([\w.-]+/[\w./-]+?)(?:/-)?/(?:pull|merge_requests)/(\d+)'
 SENTENCE = r'(?<=[.!?])\s+|\n+'
 
 
+# What stands before a done phrase about the work or a PR: nothing ("All done"), a subject opening with "everything", or one whose
+# noun is one of these words or a PR's number
+WORK = (r"(?:work|tasks?|everything|it|this|that|these|those|they|them|I|we|you|both|all(?:\s+(?:two|three|four|five|\d+))?|"
+        r"(?:PR|MR|pull request|merge request)s?(?:-\w+)?|[\w./-]*[#!]\d+(?:-\w+)?|minden\w*|mindkettő|ez\w*|munk\w*)")
+ADVERBS = r"(?:[\W_]*\b(?:is|are|am|s|re|m|now|already|finally|már|most|végre|teljesen)\b)*"
+OPEN = r"[\W_]*(?:(?:and|but|so|és|de|ezért|viszont)\b[\W_]*)?"
+WORK_LEAD = re.compile(rf"{OPEN}(?:{ADVERBS}[\W_]*|(?:everything(?!\s+except\b)|minden\w*)\b.*)|(?:.*[^\w#!])?{WORK}{ADVERBS}[\W_]*", re.I)
+# What follows the noun isn't the subject ("the records for #641", "the work you asked for"), except the PR it ends with in
+# parentheses ("the rework of the panel (#8)")
+AFTER_NOUN = re.compile(r"(?<=\S)(?<!\ball)(?<!\bboth)\s+(?:(?:for|of|on|in|to|from|with|about|at|by)\s|(?:(?:that|which)\s+)?(?:I|you|we)\s+(?!are\b|am\b)\w)"
+                        r".*?(?=\([^()]*[#!]\d+\D*$|$)", re.I)
+ASIDE = re.compile(r"\([^()#!]*\)")  # "#8 (version update)"
+
+
+def about_work(sentence, done):
+    """Whether the DONE match is about the work or a PR, not a step of it ("the Redis review is complete")."""
+    if re.match(r"ready|it's|work's", done[0], re.I): return True  # what is ready to merge is a PR
+    lead = CLAUSE.split(PART.split(ASIDE.sub('', sentence[:done.start()]))[-1])[-1]
+    return bool(WORK_LEAD.fullmatch(AFTER_NOUN.sub('', re.split(r"\s[—–-]\s", lead)[-1])))
+
+
 def done_links(message):
     """(host, path, number) of each PR or MR the opening sentence calls done, at most 10: those it links ("#1 is ready for
-    review", while #26 is a draft), else every one the message links; [] when it calls nothing done."""
+    review", while #26 is a draft), else every one the message links; [] when it calls neither the work nor a PR done."""
     first = re.split(SENTENCE, authored(message).strip())[0]
-    if not any(asserted(first, m.start()) for m in re.finditer(DONE, first, re.I)): return []
+    named = re.sub(rf'(?:\[[^\]\n]*\]\()?{LINK}(?![\w/#?])\)?', r'#\3', first)  # a PR's link reads as #N
+    if not any(asserted(named, m.start()) and about_work(named, m) for m in re.finditer(DONE, named, re.I)): return []
     return list(dict.fromkeys(re.findall(LINK, first) or re.findall(LINK, message)))[:10]
 
 
