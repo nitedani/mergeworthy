@@ -1312,33 +1312,36 @@ def ready_head(p, repo, num, run_dir, a, env):
     return sha, pr_base, pr_repo, url.rstrip('/').rsplit('/', 1)[-1]
 
 def check_bot_review(repo, num, head):
-    """Each review bot of repo has reviewed head, the one `gh pr ready` makes ready (merging step 2): by a review of it with a body (a bot's
-    thread reply, which GitHub lists as a review too, has none), or by a success check run of its app, all CodeRabbit leaves when it finds
-    nothing. A review bot is a Bot account that reviewed, in either way, at least half of repo's last 20 merged PRs. gh not answering blocks."""
-    q = ('query($o:String!,$n:String!,$num:Int!,$head:GitObjectID!){repository(owner:$o,name:$n){'
+    """Each review bot of repo has reviewed head, the one `gh pr ready` makes ready (merging step 2), by a review of it with a body (a bot's
+    thread reply, which GitHub lists as a review too, has none). A review bot is a Bot account that reviewed at least half of repo's last 20
+    merged PRs. CodeRabbit's success check counts as its review in both, being all it leaves when it finds nothing; another app's may be CI.
+    A PR onto another branch than the default one needs none: CodeRabbit skips those. gh not answering blocks."""
+    q = ('query($o:String!,$n:String!,$num:Int!,$head:GitObjectID!){repository(owner:$o,name:$n){defaultBranchRef{name} '
          'pullRequests(states:MERGED,last:20){nodes{reviews(first:50){nodes{author{__typename login}}} '
          'commits(last:1){nodes{commit{checkSuites(first:100){nodes{app{slug} conclusion}}}}}}} '
-         'pullRequest(number:$num){reviews(last:100){nodes{author{login} body commit{oid}}}} '
+         'pullRequest(number:$num){baseRefName reviews(last:100){nodes{author{login} body commit{oid}}}} '
          'object(oid:$head){... on Commit{checkSuites(first:100){nodes{app{slug} checkRuns(last:10){nodes{status conclusion title}}}}}}}}')
     owner, name = repo.rsplit('/', 1)
     try:
         r = subprocess.run(['gh', 'api', 'graphql', '-f', f'query={q}', '-f', f'o={owner}', '-f', f'n={name}', '-F', f'num={num}', '-f', f'head={head}'],
                            capture_output=True, text=True, timeout=30, check=True)
         got = json.loads(r.stdout)['data']['repository']
+        if got['pullRequest']['baseRefName'] != got['defaultBranchRef']['name']: return
         merged = got['pullRequests']['nodes']
-        by = [{a['login'] for v in p['reviews']['nodes'] if (a := v['author']) and a['__typename'] == 'Bot'} for p in merged]  # a deleted account's author is null
-        clean = [{(s['app'] or {}).get('slug') for c in p['commits']['nodes'] for s in c['commit']['checkSuites']['nodes'] if s['conclusion'] == 'SUCCESS'} for p in merged]
+        by = [{a['login'] for v in p['reviews']['nodes'] if (a := v['author']) and a['__typename'] == 'Bot'}  # a deleted account's author is null
+              | {'coderabbitai' for c in p['commits']['nodes'] for s in c['commit']['checkSuites']['nodes'] if (s['app'] or {}).get('slug') == 'coderabbitai' and s['conclusion'] == 'SUCCESS'}
+              for p in merged]
         reviewed = {(v['author'] or {}).get('login') for v in got['pullRequest']['reviews']['nodes'] if v['body'] and (v['commit'] or {}).get('oid') == head}
-        runs = [((s['app'] or {}).get('slug'), c) for s in got['object']['checkSuites']['nodes'] for c in s['checkRuns']['nodes']]
+        runs = [c for s in got['object']['checkSuites']['nodes'] if (s['app'] or {}).get('slug') == 'coderabbitai' for c in s['checkRuns']['nodes']]
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
         block(f"gh couldn't read the reviews of {repo}#{num}, so whether the repo's review bot reviewed its head {head[:10]} can't be checked: retry once gh answers")
-    bots = {b for b in set().union(*by) if 2 * sum(b in r | c for r, c in zip(by, clean)) >= len(merged)}
-    for bot in sorted(bots - reviewed):
-        mine = [c for slug, c in runs if slug == bot]
-        if any(c['conclusion'] == 'SUCCESS' for c in mine): continue
-        state = ', '.join(filter(None, [(mine[-1]['conclusion'] or mine[-1]['status']).lower(), mine[-1]['title']])) if mine else 'none yet'
-        how = 'with `@coderabbitai full review`' if bot == 'coderabbitai' else f'by asking {bot} for a review of that head'
-        block(f"{repo}'s review bot {bot} hasn't reviewed {repo}#{num}'s head {head[:10]} (its check run there: {state}): ask for it on the draft {how}, "
+    if any(c['conclusion'] == 'SUCCESS' for c in runs): reviewed.add('coderabbitai')
+    for bot in sorted({b for b in set().union(*by) if 2 * sum(b in p for p in by) >= len(merged)} - reviewed):
+        state, how = '', f'by asking {bot} for a review of that head'
+        if bot == 'coderabbitai':
+            last = ', '.join(filter(None, [(runs[-1]['conclusion'] or runs[-1]['status']).lower(), runs[-1]['title']])) if runs else 'none yet'
+            state, how = f' (its check run there: {last})', 'with `@coderabbitai full review`'
+        block(f"{repo}'s review bot {bot} hasn't reviewed {repo}#{num}'s head {head[:10]}{state}: ask for it on the draft {how}, "
               "and once its review of that head is in and its findings are settled, make the PR ready (mergeworthy:merging step 2)")
 
 GLAB_UPDATE_VALUED = {'-a', '--assignee', '--attach', '-d', '--description', '--description-file', '-l', '--label', '-m', '--milestone',
