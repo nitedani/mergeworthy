@@ -201,21 +201,21 @@ def unbind(wd, tid, deleted):
             os.remove(os.path.join(wd, f))
 
 
-def deliver(wd, tid, t3, missing_twice, worked, fail, unbound):
+def deliver(wd, tid, t3, missing_twice, worked, fail, emit, unbound):
     """One pass to T3 thread tid ('' for none), with t3 the path of its command line: True while it still owes the thread something, so the
-    watcher must not retire. It calls worked(call), fail(call, error) and unbound(its WATCH ERROR line) as each happens: the run of a resend
-    reads in events.log why it was sent again."""
+    watcher must not retire. It calls worked(call), fail(call, error), emit(a line for events.log) and unbound(its WATCH ERROR line) as each
+    happens: the run of a resend reads in events.log why it was sent again."""
     if not tid:
         return False
     path = os.path.join(wd, 't3-wake.held')
     held = read_hold(path, tid)
-    owed, hold = run_pass(wd, held, t3, missing_twice, worked, fail, unbound)
+    owed, hold = run_pass(wd, held, t3, missing_twice, worked, fail, emit, unbound)
     if hold != held:
         save_hold(path, hold)
     return owed
 
 
-def run_pass(wd, hold, t3, missing_twice, worked, fail, unbound):
+def run_pass(wd, hold, t3, missing_twice, worked, fail, emit, unbound):
     """deliver()'s pass, with hold the thread's wake held so far: (True while it still owes the thread something, the Hold to keep). The
     first wake after one that ended without starting goes at once, the next ones by waits()."""
     tid, cursor, resent = hold.tid, os.path.join(wd, 't3-wake.cursor'), os.path.join(wd, 't3-wake.resent')
@@ -230,12 +230,10 @@ def run_pass(wd, hold, t3, missing_twice, worked, fail, unbound):
         if outcome == 'started':  # the session read events.log up to upto when that run started
             write(cursor, str(max(start, hold.upto)))
             start, data = unsent(wd)
-            worked(f"t3 wake {tid}")
             hold = Hold('', 0, 0, 0, tid)
         if outcome == 'ended':
-            reason = view.reason
-            fail(f"t3 wake {tid}", reason)
-            hold = hold._replace(run='', failures=hold.failures + 1, since=hold.since or iso(time.time()), reason=reason)
+            hold = hold._replace(run='', failures=hold.failures + 1, since=hold.since or iso(time.time()), reason=view.reason)
+            emit(f"note: t3 wake {tid} failed {hold.failures} times since {hold.since}: {hold.reason}")  # no WATCH ERROR: a resend would carry it
         backoff = hold.failures > 1 and waits(hold.resent_at, hold.failures - 1)
         end = start + len(data)
         quiet = steward.quiet(wd)

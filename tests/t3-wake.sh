@@ -117,6 +117,20 @@ False t3-wake.cursor='0\n' t3-wake.held='r3 7 2 1800003632 thr 2027-01-15T08:00:
 True t3-wake.cursor='7\n' 3" "$got"
 
 got=$(py <<'EOF'
+log('### e1\n'); out = open(f'{m.HERE}/events.log', 'a')  # the daemon's stdout
+wake(); failed('r1', 'no such model'); wake(); failed('r2', 'no such model'); wake()
+later(3600); wake(); failed('r3', 'no such model'); wake(); later(7200); wake()
+print(open(f'{m.HERE}/events.log').read(), end=''); print(len(sent()), set(sent()), failing())
+EOF
+)
+check "each wake that ended without starting is a note in the log, with the count, its start and T3's reason; no resend carries it, and the watcher's failed calls don't count it" \
+"### e1
+note: t3 wake thr failed 1 times since 2027-01-15T08:00:00Z: no such model
+note: t3 wake thr failed 2 times since 2027-01-15T08:00:00Z: no such model
+note: t3 wake thr failed 3 times since 2027-01-15T08:00:00Z: no such model
+4 {'Watcher events in <wd>/events.log (mergeworthy:reply):\\n### e1'} []" "$got"
+
+got=$(py <<'EOF'
 settle(); run('stop', 'interrupted'); log('### PR CHANGED o/r#5: open -> merged\n'); print(wake(), files(), len(sent()))
 log('### o/r#5 comment 1 by bob\n'); print(wake(), files(), len(sent()))
 EOF
@@ -133,9 +147,9 @@ later(1); print(wake(), files(), sent(), failing()); print(out.getvalue(), end='
 EOF
 )
 check "an unsorted review waits while the last wake's back-off runs, then goes alone, under its own line" \
-"False t3-wake.cursor='71\n' t3-wake.held='- 71 2 1800000000 thr 2027-01-15T08:59:59Z run failed\n' 0 ['t3 wake thr']
-False t3-wake.cursor='71\n' t3-wake.held='r1 71 2 1800003600 thr 2027-01-15T08:59:59Z run failed\n' t3-wake.resent='1800003600 1\n' ['Watcher events in <wd>/events.log (mergeworthy:reply):\nUnsorted after 30 minutes (mergeworthy:rules step 6):\n### MAINTAINER REVIEW o/r#5: abcdef1 by carol  at 2027-01-15T07:20:00Z'] ['t3 wake thr']
-note: t3 wake thr failed: run failed" "$got"
+"False t3-wake.cursor='71\n' t3-wake.held='- 71 2 1800000000 thr 2027-01-15T08:59:59Z run failed\n' 0 []
+False t3-wake.cursor='71\n' t3-wake.held='r1 71 2 1800003600 thr 2027-01-15T08:59:59Z run failed\n' t3-wake.resent='1800003600 1\n' ['Watcher events in <wd>/events.log (mergeworthy:reply):\nUnsorted after 30 minutes (mergeworthy:rules step 6):\n### MAINTAINER REVIEW o/r#5: abcdef1 by carol  at 2027-01-15T07:20:00Z'] []
+note: t3 wake thr failed 2 times since 2027-01-15T08:59:59Z: run failed" "$got"
 
 got=$(py <<'EOF'
 put('t3', f'#!/bin/sh\ncp {m.HERE}/events.log {m.HERE}/at-send; exec {T3} "$@"\n'); os.chmod(f'{m.HERE}/t3', 0o755); put('t3-thread', f'thr\n{m.HERE}/t3\n')
@@ -146,7 +160,7 @@ EOF
 )
 check "a wake whose run ended without starting is reported before it is sent again, so the run that reads events.log sees why" \
 "### e1
-note: t3 wake thr failed: run failed" "$got"
+note: t3 wake thr failed 1 times since 2027-01-15T08:00:00Z: run failed" "$got"
 
 got=$(py <<'EOF'
 settle(); run('old', 'failed'); log('### closed\n'); put('t3-wake.held', f'old 11 1 {NOW} thr\n'); print(wake(), files(), len(sent()))

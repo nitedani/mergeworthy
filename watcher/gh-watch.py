@@ -810,7 +810,7 @@ def wake_thread():
     def unbound(line):
         emit(line)
         _t3_missing[0] = None
-    return not t3_wake.deliver(HERE, tid, t3, _t3_missing[0] is not None and _t3_missing[0] < _ticks[0], worked, fail, unbound)
+    return not t3_wake.deliver(HERE, tid, t3, _t3_missing[0] is not None and _t3_missing[0] < _ticks[0], worked, fail, emit, unbound)
 
 
 def waiting_keys(d=None):
