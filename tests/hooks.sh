@@ -3206,11 +3206,16 @@ a=; for m in "**You can merge #7 now.** All 43 CI checks are green, all reviews 
              "The \`doc.leave()\` fix is finished and in its second review. CI is running on [#8]($P8)." \
              "Calls are as fast as on \`main\` with each of the three pull requests, so the speed check for them is done: $P8" \
              "**The website's last review is done.** [#8]($P8) then waits only for the other merges." \
-             "The records for [#8]($P8) are complete except for the last reader, who is still at work."; do tr_file "$m"; a="$a $(stop "$T")"; done
-check "a step called done (a review, a check, the records for a PR) or a PR done on this machine is no claim about a linked PR" " 0 0 0 0 0 0 0 0 0 0" "$a"
+             "The records for [#8]($P8) are complete except for the last reader, who is still at work." \
+             "For [#8]($P8), everything except the final body review is done."; do tr_file "$m"; a="$a $(stop "$T")"; done
+check "a step called done (a review, a check, the records for a PR) or a PR done on this machine is no claim about a linked PR" " 0 0 0 0 0 0 0 0 0 0 0" "$a"
 a=; for m in "All done. The draft is $P8" "#8 is ready to merge: $P8" "[#8: a call waits for the server]($P8) is done." "The version update ([#8]($P8)) is finished." \
              "The work on [#8]($P8) is complete." "All three are done: $P8"; do tr_file "$m"; a="$a $(stop "$T") $(grep -c 'pull/8 (draft)' "$T/err")"; done
 check "BLOCK: the work or a PR called done while the linked PR is a draft" " 2 1 2 1 2 1 2 1 2 1 2 1" "$a"
+a=; for m in "Everything you asked for today is done. $P8" "All of them are done. $P8" "The work you asked for is done. $P8" "I'm all done. $P8" "Yes — all done. $P8" "I think everything is done. $P8"; do tr_file "$m"; a="$a $(stop "$T")"; done
+check "BLOCK: all the work called done, whatever words follow its subject, while the linked PR is a draft" " 2 2 2 2 2 2" "$a"
+a=; for m in "The rework of the versions panel ([#8]($P8)) is done." "[#8]($P8) (version update) is finished." "o/r#8 is complete. $P8"; do tr_file "$m"; a="$a $(stop "$T")"; done
+check "BLOCK: a PR named in the subject called done: in parentheses after it, before a parenthesis, as owner/repo#N" " 2 2 2" "$a"
 echo '{"check_runs":[{"name":"test","conclusion":null}]}' > "$FX/repos_o_r_commits_h1_check-runs"
 tr_file 'All done, https://github.com/o/r/pull/7 is ready for review.'
 check "BLOCK: a PR whose checks are still running" 2 "$(stop "$T")"

@@ -196,20 +196,25 @@ LINK = r'https://(github\.com|gitlab\.[\w.]+)/([\w.-]+/[\w./-]+?)(?:/-)?/(?:pull
 SENTENCE = r'(?<=[.!?])\s+|\n+'
 
 
-# What stands before a done phrase about the work or a PR: nothing ("All done"), or a subject ending in one of these words
-WORK = (r"(?:work|tasks?|everything|it|this|that|these|those|they|we|you|both|all(?:\s+(?:two|three|four|five|\d+))?|"
-        r"(?:PR|MR|pull request|merge request)s?(?:-\w+)?|[#!]\d+(?:-\w+)?|minden\w*|mindkettő|ez\w*|munk\w*)")
-ADVERBS = r"(?:[\W_]*\b(?:is|are|s|re|now|already|finally|már|most|végre|teljesen)\b)*"
-WORK_LEAD = re.compile(rf"(?:[\W_]*(?:and|but|so|és|de|ezért|viszont))?{ADVERBS}[\W_]*|(?:.*[^\w#!])?{WORK}{ADVERBS}[\W_]*", re.I)
-# "the records for #641", "the speed check for them": what follows the noun isn't the subject
-AFTER_NOUN = re.compile(r"(?<=\S)(?<!\ball)(?<!\bboth)\s+(?:for|of|on|in|to|from|with|about|at|by)\s.*", re.I)
+# What stands before a done phrase about the work or a PR: nothing ("All done"), a subject opening with "everything", or one whose
+# noun is one of these words or a PR's number
+WORK = (r"(?:work|tasks?|everything|it|this|that|these|those|they|them|I|we|you|both|all(?:\s+(?:two|three|four|five|\d+))?|"
+        r"(?:PR|MR|pull request|merge request)s?(?:-\w+)?|[\w./-]*[#!]\d+(?:-\w+)?|minden\w*|mindkettő|ez\w*|munk\w*)")
+ADVERBS = r"(?:[\W_]*\b(?:is|are|am|s|re|m|now|already|finally|már|most|végre|teljesen)\b)*"
+OPEN = r"[\W_]*(?:(?:and|but|so|és|de|ezért|viszont)\b[\W_]*)?"
+WORK_LEAD = re.compile(rf"{OPEN}(?:{ADVERBS}[\W_]*|(?:everything(?!\s+except\b)|minden\w*)\b.*)|(?:.*[^\w#!])?{WORK}{ADVERBS}[\W_]*", re.I)
+# What follows the noun isn't the subject ("the records for #641", "the work you asked for"), except the PR it ends with in
+# parentheses ("the rework of the panel (#8)")
+AFTER_NOUN = re.compile(r"(?<=\S)(?<!\ball)(?<!\bboth)\s+(?:(?:for|of|on|in|to|from|with|about|at|by)\s|(?:(?:that|which)\s+)?(?:I|you|we)\s+(?!are\b|am\b)\w)"
+                        r".*?(?=\([^()]*[#!]\d+\D*$|$)", re.I)
+ASIDE = re.compile(r"\([^()#!]*\)")  # "#8 (version update)"
 
 
 def about_work(sentence, done):
     """Whether the DONE match is about the work or a PR, not a step of it ("the Redis review is complete")."""
     if re.match(r"ready|it's|work's", done[0], re.I): return True  # what is ready to merge is a PR
-    lead = CLAUSE.split(PART.split(sentence[:done.start()])[-1])[-1]
-    return bool(WORK_LEAD.fullmatch(AFTER_NOUN.sub('', lead)))
+    lead = CLAUSE.split(PART.split(ASIDE.sub('', sentence[:done.start()]))[-1])[-1]
+    return bool(WORK_LEAD.fullmatch(AFTER_NOUN.sub('', re.split(r"\s[—–-]\s", lead)[-1])))
 
 
 def done_links(message):
