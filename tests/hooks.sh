@@ -3196,6 +3196,21 @@ tr_file 'All done: https://github.com/o/r/pull/8 is up.'
 check "BLOCK: a claim about a draft PR" "2 1" "$(stop "$T") $(grep -c 'pull/8 (draft)' "$T/err")"
 tr_file $'All done.\n\nhttps://github.com/o/r/pull/8 needs a look.'
 check "BLOCK: an opening sentence calling the work done, naming no PR, is about every linked PR" 2 "$(stop "$T")"
+P8='https://github.com/o/r/pull/8'
+a=; for m in "**You can merge #7 now.** All 43 CI checks are green, all reviews are done with nothing left. [#8]($P8) goes in last." \
+             "Three of the reviews are done, and **I need one decision from you about the security review.** [#8]($P8) comes after it." \
+             "The Redis review is complete. CI for [#8]($P8) is still running." \
+             "Both notices are about reviews I've already read: the test review is complete, and the security review stopped halfway. [#8]($P8) is moving along." \
+             "The version update ([#8]($P8)) is finished on this machine." \
+             "The fix for lost documents is finished, and its two reviews are running. On [#8]($P8), still a draft, one CI job failed." \
+             "The \`doc.leave()\` fix is finished and in its second review. CI is running on [#8]($P8)." \
+             "Calls are as fast as on \`main\` with each of the three pull requests, so the speed check for them is done: $P8" \
+             "**The website's last review is done.** [#8]($P8) then waits only for the other merges." \
+             "The records for [#8]($P8) are complete except for the last reader, who is still at work."; do tr_file "$m"; a="$a $(stop "$T")"; done
+check "a step called done (a review, a check, the records for a PR) or a PR done on this machine is no claim about a linked PR" " 0 0 0 0 0 0 0 0 0 0" "$a"
+a=; for m in "All done. The draft is $P8" "#8 is ready to merge: $P8" "[#8: a call waits for the server]($P8) is done." "The version update ([#8]($P8)) is finished." \
+             "The work on [#8]($P8) is complete." "All three are done: $P8"; do tr_file "$m"; a="$a $(stop "$T") $(grep -c 'pull/8 (draft)' "$T/err")"; done
+check "BLOCK: the work or a PR called done while the linked PR is a draft" " 2 1 2 1 2 1 2 1 2 1 2 1" "$a"
 echo '{"check_runs":[{"name":"test","conclusion":null}]}' > "$FX/repos_o_r_commits_h1_check-runs"
 tr_file 'All done, https://github.com/o/r/pull/7 is ready for review.'
 check "BLOCK: a PR whose checks are still running" 2 "$(stop "$T")"
