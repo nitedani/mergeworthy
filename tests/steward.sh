@@ -34,6 +34,13 @@ check "owed: a folder whose session wrote its log in the last 2 hours is left to
 touch -d '-3 hours' "$HOME/.claude/projects/q/sess-b.jsonl"
 check "owed: once that session is idle, its owed reply is listed with the idle hours" 1 "$(python3 "$R/bin/steward" owed | grep -c '^~/.mergeworthy/work/b (no watcher, session idle 3h)'$'\t''reply'$'\t''o/r#2 comment 21')"
 rm -r "$B" "$HOME/.claude/projects/q"
+mkdir -p "$B"; printf 'thr\n/bin/t3\n' > "$B/t3-thread"; printf '### sent\n### o/r#2 comment 21 by bob\n    the body\nnote: x\n### CI o/r#2\n' > "$B/events.log"; echo 9 > "$B/t3-wake.cursor"
+echo '- 72 5 1800000000 thr 2026-12-26T07:25:04Z The agent did not accept the model "x".' > "$B/t3-wake.held"
+check "owed: a folder whose thread's wakes end without starting is one wake row: the thread, the count, since when, T3's reason and the event lines that wait" \
+  "~/.mergeworthy/work/b (no watcher, session unknown)"$'\twake\t''thr failed 5 times since 2026-12-26T07:25:04Z: The agent did not accept the model "x".; 2 event lines wait' "$(python3 "$R/bin/steward" owed | grep '/work/b ')"
+echo 'r1 72 0 0 thr' > "$B/t3-wake.held"
+check "owed: a wake still waiting for its run to start is no row" 0 "$(python3 "$R/bin/steward" owed | grep -c '/work/b ')"
+rm -r "$B"
 
 # ---------- sessions: tokens, turns, PRs and the user's corrections, Claude Code and Codex alike ----------
 python3 - "$HOME" "$(iso '-2 hours')" "$(iso '-1 hours')" <<'EOF'
@@ -271,7 +278,7 @@ check "done: an owner turn typed after the pass's first read, before done, is in
 ST=$(cat "$S/pass-read"); PATH="$T/bin:$PATH" python3 "$R/bin/steward" done "$S" $'merged two PRs\nreviewed one'  # the check above was this pass's first read
 check "done: a two-line summary is written on one line, so the stamped time stays the next window's start" "1|$ST merged two PRs reviewed one" "$(python3 "$R/bin/steward" sessions "$S" | grep -c "^# feedback memory written since $ST:")|$(tail -1 "$S/passes.txt")"
 # round: gh-watch-start --round on the folder with each open PR of yours (steward_line adds the mergeworthy repo for a declared folder)
-SB="$T/sbin"; mkdir -p "$SB" "$T/hooks"; cp "$R/bin/steward" "$SB/"; cp "$R/hooks/gh_common.py" "$R/hooks/agy.py" "$R/hooks/steward.py" "$R/hooks/t3_tasks.py" "$R/hooks/session_catalog.py" "$R/hooks/ledger.py" "$R/hooks/testpaths.py" "$R/hooks/work_folder.py" "$R/hooks/main_too.py" "$T/hooks/"; printf '#!/bin/sh
+SB="$T/sbin"; mkdir -p "$SB" "$T/hooks"; cp "$R/bin/steward" "$SB/"; cp "$R/hooks/gh_common.py" "$R/hooks/agy.py" "$R/hooks/steward.py" "$R/hooks/t3_tasks.py" "$R/hooks/t3_wake.py" "$R/hooks/session_catalog.py" "$R/hooks/ledger.py" "$R/hooks/testpaths.py" "$R/hooks/work_folder.py" "$R/hooks/main_too.py" "$T/hooks/"; printf '#!/bin/sh
 echo "$@" > "%s/args"
 ' "$T" > "$SB/gh-watch-start"; chmod +x "$SB/gh-watch-start"
 printf '#!/bin/sh

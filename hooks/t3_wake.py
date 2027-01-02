@@ -180,6 +180,11 @@ def unsent(wd):
     return start, data[:data.rfind(b'\n') + 1]  # a line still being written goes with the next pass
 
 
+def events(data, quiet):
+    """The lines of data (unsent()'s bytes) that wake a thread, quiet for a steward's dir."""
+    return [l for l in data.decode(errors='replace').splitlines() if (WAKES if quiet else EVENT).match(l)]
+
+
 def reviews_due(wd, view, quiet):
     """The MAINTAINER REVIEW lines still unsorted 30 minutes after their time, once they are due again (t3-wake.resent); none in a steward's dir."""
     late = [] if quiet else [l for l, _, at in steward.unsorted(wd, 1800) if time.time() - at < 60 * 86400]
@@ -237,7 +242,7 @@ def run_pass(wd, hold, t3, missing_twice, worked, fail, emit, unbound):
         backoff = hold.failures > 1 and waits(hold.resent_at, hold.failures - 1)
         end = start + len(data)
         quiet = steward.quiet(wd)
-        lines = [l for l in data.decode(errors='replace').splitlines() if (WAKES if quiet else EVENT).match(l)]
+        lines = events(data, quiet)
         late = [l for l in reviews_due(wd, view, quiet) if l not in lines]
         action = decide(view, lines, late, backoff)
         if action == 'queued':
