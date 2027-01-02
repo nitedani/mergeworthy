@@ -11,7 +11,8 @@ that `round` writes <folder>'s watcher files, `metrics` appends its records to <
   with an agent's badge: one watcher round, no daemon; the round watches
   nitedani/mergeworthy whole when <folder> is the steward's (gh-watch.py's steward_line).
 - owed: the leftovers of every work folder whose session is idle (its log unwritten for 2 hours, or unknown): replies-owed.md
-  lines not done nor held (a holding or drafting line whose ETA is ahead), FOLLOW-UP and MAINTAINER REVIEW events without a verdict in followups-sorted.txt, PROMISED lines not DONE.
+  lines not done nor held (a holding or drafting line whose ETA is ahead), FOLLOW-UP and MAINTAINER REVIEW events without a verdict in followups-sorted.txt, PROMISED lines not DONE,
+  and a T3 thread whose wakes end without starting (t3-wake.held), with T3's reason and how many event lines wait for it.
   One `<folder> (<watcher>, <session>)\t<kind>\t<line>` per item.
 - sessions: this machine's Claude Code, Codex and Antigravity logs written since --since (default: the folder's last pass's first read, else 7 days):
   tokens, turns, hours, the PRs they name, and each message the owner typed since --since (Codex's archived logs too), with its line, marked `correction` when it likely
@@ -30,10 +31,10 @@ that `round` writes <folder>'s watcher files, `metrics` appends its records to <
 import glob, json, os, re, socket, statistics, subprocess, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', 'hooks'))
 from gh_common import BADGE, MAINTAINER, epoch, gh_output, gh_pages, iso, own_accounts, read, search
-from steward import sorted_as, sorted_verdicts
+from steward import first, quiet, sorted_as, sorted_verdicts
 from agy import REQUEST
 from t3_tasks import typed as owner_text
-import ledger
+import ledger, t3_wake
 
 HOME = os.path.expanduser('~')
 NOW = time.time()
@@ -97,6 +98,10 @@ def owed():
             for l in read(po).splitlines():
                 if l.startswith('PROMISED'):
                     print(f"{tag}\tpromise\t{l.strip()}")
+        wake = t3_wake.read_hold(os.path.join(d, 't3-wake.held'), first(os.path.join(d, 't3-thread')))
+        if wake.failures:
+            lines = t3_wake.events(t3_wake.unsent(d)[1], quiet(d))
+            print(f"{tag}\twake\t{wake.tid} failed {wake.failures} times since {wake.since}: {wake.reason}; {len(lines)} event lines wait")
 
 
 def typed(e, agy=False):

@@ -1036,7 +1036,7 @@ out = io.StringIO()
 got = [wake(), wake()]; last("failed"); got += [wake()]  # sent; its run not started yet; failed: sent again on the next pass
 last("failed"); got += [wake(), wake(3400), wake(200)]  # failed again: an hour after that send, not before
 last("failed"); got += [wake(3700), wake(3600)]  # and again: two hours
-errors = out.getvalue().count("WATCH ERROR t3 wake thr-f: failed 3 times in a row")
+errors = out.getvalue().count("note: t3 wake thr-f failed 3 times since ")
 last("running", startedAt="now"); open(log, "a").write("### later 2\n"); got += [wake()]; recorded = on_file("t3 wake thr-f")  # it started: only the new event goes
 last("failed"); got += [wake()]  # the count started over: the next pass again
 last("running", startedAt="now"); got += [wake(), wake()]
@@ -1044,7 +1044,7 @@ texts = [json.loads(p)["text"].split("\n", 1)[1] for p, in c.execute("select pay
 os.remove(os.path.join(m.HERE, "t3-thread")); os.remove(db)
 print(*got, errors, recorded, *texts, sep=";")
 ')
-check "wake_thread: a wake whose run fails before it starts is sent again on the next pass, then 1 and 2 hours after the last such send, a WATCH ERROR at the third failure; a run that starts moves the cursor and starts the count over" \
+check "wake_thread: a wake whose run fails before it starts is sent again on the next pass, then 1 and 2 hours after the last such send, each failure a note with the count; a run that starts moves the cursor and starts the count over" \
   "1;1;2;2;2;3;3;4;5;6;6*;6*;1;False;### lost 1;### lost 1;### lost 1;### lost 1;### later 2;### later 2" "$got"
 : > "$T/t3.log"
 got=$(py '
