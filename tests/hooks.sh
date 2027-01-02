@@ -3960,13 +3960,14 @@ check "a fork's checkout at the PR's head passes a bare gh pr ready N, read as g
 git -C "$G2" remote remove origin
 check "BLOCK: GH_REPO=o/r gh pr ready N from another checkout reads the PR with GH_REPO, and the retry names its URL" "2 1 1" \
   "$(GH_STUB_ENV="$T/rdy.env" rdy 'GH_REPO=o/r gh pr ready 5' "$GO") $(grep -cx 'pr view GH_REPO=o/r' "$T/rdy.env") $(grep -c 'cd <its checkout> && gh pr ready https://github.com/o/r/pull/5`' "$T/err")"
-# gh pr ready waits for the repo's review bot to review the head: a review with a body, or CodeRabbit's success check run (merging step 2)
+# gh pr ready waits for the repo's review bot to review the head: a review with a body or an approval, or CodeRabbit's success check run (merging step 2)
 prhead "$G2" "$FX/pr_view_5" https://github.com/o/r/pull/5
-botr() { # <account type of a merged PR's reviewer> <review on #5: head|old|reply|none> <its app's check run there: conclusion|IN_PROGRESS|none> [merged PRs of 4 with its review: 2] [login: coderabbitai] [how many of the others have only its success check: 0] [#5's base: main, the default branch]: gh pr ready 5
+botr() { # <account type of a merged PR's reviewer> <review on #5: head|approval|old|reply|none> <its app's check run there: conclusion|IN_PROGRESS|none> [merged PRs of 4 with its review: 2] [login: coderabbitai] [how many of the others have only its success check: 0] [#5's base: main, the default branch]: gh pr ready 5
   python3 -c 'import json, sys
 kind, review, run, head, of4, login, clean, base = sys.argv[1:]
 by = {"__typename": kind, "login": login}
-reviews = {"head": [{"body": "1 finding", "commit": {"oid": head}}], "old": [{"body": "1 finding", "commit": {"oid": "0" * 40}}], "reply": [{"body": "", "commit": {"oid": head}}], "none": []}[review]
+given = lambda body, oid=head, state="COMMENTED": [{"body": body, "state": state, "commit": {"oid": oid}}]
+reviews = {"head": given("1 finding"), "approval": given("", state="APPROVED"), "old": given("1 finding", "0" * 40), "reply": given(""), "none": []}[review]
 runs = [] if run == "none" else [{"status": "IN_PROGRESS", "conclusion": None, "title": None}] if run == "IN_PROGRESS" else [{"status": "COMPLETED", "conclusion": run, "title": "Review title"}]
 print(json.dumps({"data": {"repository": {"defaultBranchRef": {"name": "main"}, "pullRequests": {"nodes": [{"reviews": {"nodes": [{"author": None}] + [{"author": by}] * 2 * (i < int(of4))},
     "commits": {"nodes": [{"commit": {"checkSuites": {"nodes": [{"app": {"slug": login}, "conclusion": "SUCCESS" if 0 <= i - int(of4) < int(clean) else "NEUTRAL"}]}}}]}} for i in range(4)]},
@@ -3979,6 +3980,7 @@ check "BLOCK: gh pr ready while the repo's review bot has no review of the head 
 check "BLOCK: its check run on the head being neutral, skipped, cancelled or still running, naming that state" "2 1 2 1 2 1 2 1" \
   "$(botr Bot none NEUTRAL) $(refusal 'neutral, Review title') $(botr Bot none SKIPPED) $(refusal 'skipped, Review title') $(botr Bot none CANCELLED) $(refusal 'cancelled, Review title') $(botr Bot none IN_PROGRESS) $(refusal in_progress)"
 check "the bot's review of the head passes, and so does its success check run alone (a review that found nothing)" "0 0" "$(botr Bot head none) $(botr Bot none SUCCESS)"
+check "the bot's approval of the head passes with no body" 0 "$(botr Bot approval none 2 otherbot)"
 check "a bot that reviewed 1 of 4 merged PRs is not the repo's review bot: passes with no review of the head; BLOCK: one that reviewed 2 of 4, another than CodeRabbit asked for by name" "0 2 1 0" \
   "$(botr Bot none none 1) $(botr Bot none none 2 otherbot) $(grep -c "review bot otherbot hasn't reviewed.*by asking otherbot for a review of that head" "$T/err") $(grep -c 'full review' "$T/err")"
 check "BLOCK: CodeRabbit with its review on 1 of 4 merged PRs and only its success check on another reviewed half of them" "2 1" "$(botr Bot none none 1 coderabbitai 1) $(refusal 'none yet')"

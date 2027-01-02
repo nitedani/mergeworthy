@@ -1312,14 +1312,14 @@ def ready_head(p, repo, num, run_dir, a, env):
     return sha, pr_base, pr_repo, url.rstrip('/').rsplit('/', 1)[-1]
 
 def check_bot_review(repo, num, head):
-    """Each review bot of repo has reviewed head, the one `gh pr ready` makes ready (merging step 2), by a review of it with a body (a bot's
-    thread reply, which GitHub lists as a review too, has none). A review bot is a Bot account that reviewed at least half of repo's last 20
+    """Each review bot of repo has reviewed head, the one `gh pr ready` makes ready (merging step 2), by a review of it that has a body or
+    approves it (a bot's thread reply, which GitHub lists as a review too, does neither). A review bot is a Bot account that reviewed at least half of repo's last 20
     merged PRs. CodeRabbit's success check counts as its review in both, being all it leaves when it finds nothing; another app's may be CI.
     A PR onto another branch than the default one needs none: CodeRabbit skips those. gh not answering blocks."""
     q = ('query($o:String!,$n:String!,$num:Int!,$head:GitObjectID!){repository(owner:$o,name:$n){defaultBranchRef{name} '
          'pullRequests(states:MERGED,last:20){nodes{reviews(first:50){nodes{author{__typename login}}} '
          'commits(last:1){nodes{commit{checkSuites(first:100){nodes{app{slug} conclusion}}}}}}} '
-         'pullRequest(number:$num){baseRefName reviews(last:100){nodes{author{login} body commit{oid}}}} '
+         'pullRequest(number:$num){baseRefName reviews(last:100){nodes{author{login} body state commit{oid}}}} '
          'object(oid:$head){... on Commit{checkSuites(first:100){nodes{app{slug} checkRuns(last:10){nodes{status conclusion title}}}}}}}}')
     owner, name = repo.rsplit('/', 1)
     try:
@@ -1331,7 +1331,7 @@ def check_bot_review(repo, num, head):
         by = [{a['login'] for v in p['reviews']['nodes'] if (a := v['author']) and a['__typename'] == 'Bot'}  # a deleted account's author is null
               | {'coderabbitai' for c in p['commits']['nodes'] for s in c['commit']['checkSuites']['nodes'] if (s['app'] or {}).get('slug') == 'coderabbitai' and s['conclusion'] == 'SUCCESS'}
               for p in merged]
-        reviewed = {(v['author'] or {}).get('login') for v in got['pullRequest']['reviews']['nodes'] if v['body'] and (v['commit'] or {}).get('oid') == head}
+        reviewed = {(v['author'] or {}).get('login') for v in got['pullRequest']['reviews']['nodes'] if (v['body'] or v['state'] == 'APPROVED') and (v['commit'] or {}).get('oid') == head}
         runs = [c for s in got['object']['checkSuites']['nodes'] if (s['app'] or {}).get('slug') == 'coderabbitai' for c in s['checkRuns']['nodes']]
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
         block(f"gh couldn't read the reviews of {repo}#{num}, so whether the repo's review bot reviewed its head {head[:10]} can't be checked: retry once gh answers")
